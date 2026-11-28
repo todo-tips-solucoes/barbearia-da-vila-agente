@@ -593,6 +593,11 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertEqual((prop["sem_lastro"], prop["com_proposta"]), ("28/11 09:20", True))
         resumo = "Vou marcar corte adulto com Rodrigo em sábado, 28/11 às 09:20 (R$ 90,00). Você já tem um corte adulto agendado em quinta-feira, 03/12 às 12:00. Posso confirmar mais este?"
         self.assertEqual(set(compor(resumo, {"proposta_nova": True, "futuros": [{"horaInicio": "2026-12-03T12:00:00"}]}).keys()), {"saida", "laco"})
+        # o resumo na redacao do modelo ("fica agendado ... Posso confirmar?"): no turno com proposta, a mensagem que termina
+        # perguntando nao e afirmacao; fora dele, a mesma frase conta
+        parafrase = "O corte fica agendado para sábado, 28/11, às 09:20. Posso confirmar?"
+        self.assertEqual(set(compor(parafrase, {"proposta_nova": True}).keys()), {"saida", "laco"})
+        self.assertEqual(compor(parafrase, {"proposta_nova": False})["sem_lastro"], "28/11 09:20")
         # sem as colunas novas (contexto de antes desta versao) e com valores estranhos, a conta nao derruba o no
         self.assertEqual(compor(falsa, {})["sem_lastro"], "28/11 09:20")
         for estranho in ({"futuros": "x", "escritas": 5, "lembretes": {"a": 1}}, {"futuros": [None, 3], "escritas": [None, "y", {"itens": "z"}], "lembretes": [None, 7]}):

@@ -1005,6 +1005,15 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(a.bvSemLastro(['Confirmado para 28/11 às 09:20.', 'Agendado também 29/11 às 10:00.'], L(['2026-11-28T09:20:00'])), '29/11 10:00');
   assert.equal(a.bvSemLastro('Confirmado para 28/11 às 09:20.', L()), '28/11 09:20'); // texto solto tambem
   for (const v of [[], [null], [undefined, ''], null, undefined, [5, {}]]) assert.equal(a.bvSemLastro(v, L()), null);
+  // o mes de "28/11:" nao e hora (revisao, 28/11): sem isto a frase verdadeira marcava "28/11 11:00", par que ninguem disse
+  assert.equal(sl('Agendado para sábado, 28/11: corte e barba com o Rodrigo.'), null);
+  assert.equal(sl('Agendado em 23/11: corte às 16:40.'), '23/11 16:40');
+  // turno que criou proposta: a mensagem que termina perguntando e o resumo, na redacao do modelo; a que nao pergunta segue contando
+  const resumo = 'O corte fica agendado para sábado, 28/11, às 09:20. Posso confirmar? 🙂';
+  assert.equal(a.bvSemLastro([resumo], L(), true), null);
+  assert.equal(a.bvSemLastro([resumo], L(), false), '28/11 09:20');
+  assert.equal(a.bvSemLastro([resumo, 'Agendado para 29/11 às 10:00!'], L(), true), '29/11 10:00');
+  assert.equal(a.bvSemLastro(['Agendado para 28/11 às 09:20. Posso ajudar em algo mais? Até lá.'], L(), true), '28/11 09:20');
 
   // o lastro: futuros relidos, escritas (novo horario, antigo, cancelado, itens da sequencia), lembretes e o que a equipe escreveu
   assert.deepEqual([...L(['2026-11-28T09:20:00', '2026-12-03 12:00:00', 'lixo', null, 'em 2026-12-09T10:00:00', ' 2026-12-09T10:00'])].sort(), ['03/12 12:00', '28/11 09:20']); // so o instante desde o comeco do texto

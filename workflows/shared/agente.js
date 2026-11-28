@@ -331,7 +331,7 @@ const bvPrometeu = (textoModelo) => !String(textoModelo || '').includes('?') && 
 // positivos em PROD antes de qualquer barreira. Dia citado como DD/MM (a mesma leitura do bvCompor; so matchAll: a expressao e global).
 const BV_DDMM = /(?<![\d\/])(\d{1,2})\/(\d{1,2})(?![\d\/])/g;
 // "09:20", "9h20" e "16h". Hora fora do relogio ("25h", "9:75") nao conta.
-const BV_HHMM = /(?<!\d)(\d{1,2})(?::|h)(\d{2})?(?!\d)/g;
+const BV_HHMM = /(?<![\d\/])(\d{1,2})(?::|h)(\d{2})?(?!\d)/g; // sem "/" antes: o mes de "28/11:" nao e hora
 // Os pares ditos num texto, "DD/MM HH:MM", na ordem das horas. Cada hora pertence ao dia mais proximo dela, contando as palavras entre
 // os dois; no empate, ao dia que vem antes ("28/11 às 12:00 e 03/12 às 09:20"). Dia sem hora nao forma par, e hora sem dia tambem nao.
 function bvCitados(texto) {
@@ -366,8 +366,10 @@ const bvAfirma = (f) => { const n = bvNormalizarDescricao(String(f || '')).toLow
 // textos: as mensagens que saem para o cliente; lastro: bvLastro. -> o primeiro par dito "DD/MM HH:MM" afirmado sem lastro, ou null.
 // So a frase que afirma e cita o par; com "?" ou com negacao ela nao afirma. O dia tem lastro quando uma das horas ditas para ele
 // tem ("agendado para 28/11 às 09:20, chegue às 09:10" nao marca).
-function bvSemLastro(textos, lastro) {
-  for (const f of (Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvFrases(String(t || '')))) {
+// No turno que criou proposta, a mensagem que termina perguntando e o resumo ("fica agendado para 28/11 às 09:20. Posso confirmar?").
+function bvSemLastro(textos, lastro, comProposta = false) {
+  const ts = (Array.isArray(textos) ? textos : [textos]).map((t) => String(t || '')).filter((t) => !(comProposta && /\?[^\p{L}\d]*$/u.test(t)));
+  for (const f of ts.flatMap((t) => bvFrases(t))) {
     if (f.includes('?') || bvNegou(f) || !bvAfirma(f)) continue;
     const ps = bvCitados(f);
     const p = ps.find((x) => !ps.some((y) => y.slice(0, 5) === x.slice(0, 5) && lastro.has(y)));
