@@ -1456,6 +1456,66 @@ A segunda revisão achou que a correção tinha caído para o outro lado, e o te
 - **`mesmo_horario` é orientação para o modelo,** detectada em código. Com a hora do agendamento livre com outro barbeiro (busca com `qualquer`), a busca segue ao resumo como antes, com o aviso de duplicidade.
 - **Fora desta entrega, por decisão do dono:** as regras do barbeiro que só a equipe agenda (cancelar o agendamento dele segue liberado, e quem é cliente dele só pelo agendamento futuro não é reconhecido depois de cancelar) e a barreira de saída para horário afirmado sem escrita.
 
+## Registro da afirmação de dia e hora sem lastro na agenda (28/11)
+
+PROD, 25/11: o agente respondeu "Recebi sua confirmação para sábado, 28/11, às 09:20" sem nenhum agendamento criado (o caso da seção acima). Não havia nada em código que conferisse uma afirmação de escrita. Por decisão do dono (28/11), o primeiro passo é **só registrar**: o texto que o cliente recebe não muda em nada. O dono decide se barra depois, com o número de falsos positivos de PROD.
+
+### O que é registrado
+
+- **A frase.** Uma frase da resposta que afirma (agendado, marcado, remarcado, confirmado, reservado, cancelado, anotado, e as formas "agendei", "marquei", "anotei"..., "recebi sua confirmação", "te esperamos"), sem "?" e sem negação, e que cita **dia** (`DD/MM`) **e hora** (`09:20`, `9h20`, `16h`). Vale também a frase com o dia e a hora que vem logo depois de uma frase que só afirma ("Agendado! Corte adulto no sábado, 28/11, às 09:20."). A conta é feita sobre o texto que sai para o cliente, depois da composição, não sobre o que o modelo escreveu.
+- **O lastro.** O par de dia e hora tem de estar em um destes:
+  - os agendamentos futuros que a conversa conhece (`pedido.futuros`, relidos depois do turno: cada escrita da conversa e cada `meus_agendamentos` os atualizam);
+  - as escritas executadas no último dia, pelos dados da proposta (o horário novo, o antigo da remarcação ou da troca, o cancelado e cada item de uma sequência), não pelo texto do resumo;
+  - os horários com mensagem programada e não cancelada (confirmação, lembrete, pós-atendimento), que cobrem o que a equipe marcou pelo sistema e a conciliação já viu;
+  - os pares de dia e hora que a equipe escreveu na conversa.
+- **O registro.** Uma linha em `falhas_agente` por turno: `tipo = 'agente'`, `motivo = 'agente|sem_lastro'`, `contato_id` e, em `code`, só o par citado (por exemplo `28/11 09:20`). Nenhum texto do cliente nem do agente vai para a tabela: a consulta só aceita o formato `DD/MM HH:MM`.
+
+Fica de fora: o turno que criou uma proposta (o resumo "posso confirmar?" cita dia e hora de propósito), a resposta trocada pelo laço (o texto não sai) e a frase sem dia e hora.
+
+### Como foi feito
+
+- `workflows/shared/agente.js`: `bvCitados`, `bvLastro` e `bvSemLastro`, funções puras que só leem. Reusam `bvFrases`, a leitura de dias do `bvCompor` (a expressão virou uma constante só, `BV_DDMM`), `bvNegou` e `bvAvisaEscrita` (`BV_ESCRITA_FEITA` e `BV_FIZ`). As duas formas a mais ("anotado", "recebi sua confirmação") ficam numa expressão à parte, porque `BV_ESCRITA_FEITA` decide texto no `bvCompor` e o texto não pode mudar.
+- `workflows/sub/entregar-rajada.json`, só parâmetros de quatro nós que já existiam; nenhum nó, ligação, configuração ou chamada nova:
+  - `Reler opcoes` devolve também `futuros`, `escritas` e `lembretes`, na mesma consulta;
+  - `Compor` calcula a marca sem tocar na saída (qualquer erro na conta vira "sem marca") e a põe num campo à parte, `sem_lastro`, só quando o texto composto é o que sai;
+  - `Saidas` leva a marca adiante (é o nó que roda em todo caminho que conclui o turno; o `Compor` não roda na contingência, no só mídia, no limite por hora nem no silêncio);
+  - `Concluir turno` grava o registro na mesma instrução, só quando o turno concluiu agora.
+
+### Como ler
+
+```sql
+-- o que foi registrado e o que o agente disse no turno (a saída é gravada logo antes da conclusão)
+SELECT f.criado_em, f.contato_id, f.code AS par_sem_lastro,
+  (SELECT string_agg(m.conteudo, ' | ' ORDER BY m.id) FROM mensagens m
+    WHERE m.contato_id = f.contato_id AND m.direcao = 'saida'
+      AND m.criado_em BETWEEN f.criado_em - interval '3 minutes' AND f.criado_em) AS resposta
+FROM falhas_agente f
+WHERE f.motivo = 'agente|sem_lastro' AND f.criado_em > now() - interval '7 days'
+ORDER BY f.criado_em;
+```
+
+Para cada linha, o falso positivo é a afirmação verdadeira (o horário existe na Graces) que o lastro não alcançou; o acerto é a afirmação sem agendamento. O alerta à equipe (`bv-alerta`) conta só `motivo = 'agente_falhou'`: o registro novo não dispara aviso.
+
+### Testes
+
+- `tests/agente.test.js`: os 14 casos do protótipo da análise (com as duas frases reais), as formas que afirmam e as que não, pergunta e negação, só dia ou só hora, a afirmação na frase anterior, as formas da hora, vários dias na mesma frase, o par devolvido, cada fonte do lastro, entradas estranhas, e a leitura dos dias do `bvCompor` igual à de antes.
+- `tests/test_workflows_agente.py`: as consultas do `Reler opcoes` e do `Concluir turno` comparadas com literal; os nós `Compor` e `Saidas` renderizados e executados (a frase real marca `28/11 09:20`; com lastro e sem lastro a saída é a mesma, byte a byte; turno com proposta, laço, texto trocado no turno de retorno e valores estranhos não marcam nem derrubam o nó); a expressão de parâmetros do `Concluir turno` avaliada (o par, ou nulo); e a consulta do alerta presa em `agente_falhou`.
+- Mutação: 53 mutações nos ramos novos, todas derrubadas.
+- `Compor` antigo contra o novo, renderizados nos dois ambientes: 840 execuções (as 64 afirmações reais de PROD de 20 a 28/11 e 6 respostas de borda, com e sem lista, com e sem proposta, com e sem as colunas novas). Nenhuma diferença na saída nem no laço; só o campo `sem_lastro` a mais.
+- Banco do TESTE (28/11), em transação desfeita: o `Reler opcoes` devolve os futuros, só a escrita executada no último dia (a de dois dias, a que falhou e a pendente ficam de fora) e só o horário com mensagem programada e não cancelada; com a varredura sequencial desligada, o plano usa `conversas_pkey`, `propostas_pendente_unica_idx`, `propostas_contato_idx` e `mensagens_agendadas_contato_idx`. O `Concluir turno` conclui e grava com o par; conclui sem gravar com a marca nula ou com um texto de 5 mil caracteres; não grava de novo num turno já concluído.
+- Nas 64 afirmações reais (arquivo local, não versionado): a regra avalia 63 (a que fica de fora não cita dia nem hora). O lastro real não está no arquivo. Pela classe de cada uma: 54 fecham uma escrita (agendado, remarcado, cancelado) e teriam o lastro na proposta executada; das 9 vagas, 1 tem a escrita anterior no próprio arquivo (não marcaria), 1 é a frase do caso de 25/11 (marcaria, com acerto) e 7 dependem dos futuros ou do lembrete, que só o banco de PROD mostra.
+
+### Limites
+
+- **Não pega omissão.** No segundo caso de 25/11 ("Anotado: sábado, 28/11, às 16h") a frase era verdadeira; o defeito foi não falar do outro agendamento.
+- **Só dia como `DD/MM` e hora com ":" ou "h".** "Amanhã às 15h", "sábado às 9", data com ano (`28/11/2026`) e "às 9 horas" não são avaliados.
+- **Negação na mesma frase tira a frase da conta,** também quando nega outra coisa ("agendado para 28/11 às 09:20, não se atrase").
+- **Um registro por turno:** a primeira afirmação sem lastro.
+- **Lastro generoso, de propósito** (nesta fase interessa medir falso positivo): a escrita executada no último dia continua valendo mesmo que a equipe a tenha desfeito depois, e na frase com dois dias e duas horas basta cada dia casar com uma das horas.
+- **Falso positivo esperado:** horário que a equipe marcou pelo sistema depois que a conversa leu a agenda e antes de a conciliação criar a mensagem programada (roda a cada `mensagens.reconciliacao_min`), ou que não gera mensagem nenhuma; e agendamento do barbeiro de teste em PROD, que não entra nos futuros.
+- **Não é registrado** quando o envio falha no meio (o turno termina por `Concluir falhou`, mesmo com parte do texto entregue), nem em execução que morre antes da conclusão.
+- **Os smokes do TESTE que contam linhas de `falhas_agente` por contato** (`scripts/smoke-agente.py`: "0 falhas_agente", "exatamente uma") passam a ver o registro novo se a resposta daquele cenário afirmar dia e hora sem lastro.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.

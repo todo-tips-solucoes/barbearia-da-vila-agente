@@ -149,7 +149,7 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   // Rede (19/11): lista de horarios de um dia com texto que so cita OUTRAS datas => frase montada da oferta. A regra de uma busca por
   // turno (bv-graces) evita o caso conhecido; isto cobre o que ela nao alcanca (data inventada, caminho novo).
   const dOf = itens.length && oferta.tipo === 'horario' ? String((itens[0].valor || {}).data || '') : '';
-  const citadas = dOf ? [...msgs.join(' ').matchAll(/(?<![\d\/])(\d{1,2})\/(\d{1,2})(?![\d\/])/g)].map((m) => `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}`) : [];
+  const citadas = dOf ? [...msgs.join(' ').matchAll(BV_DDMM)].map((m) => `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}`) : [];
   // texto que avisa de uma escrita ja feita ("cancelei o de 20/11; para sábado tenho estes") fica: o aviso nao pode sumir
   // e o texto que fala do dia da lista pelo nome ("na sexta, 27/11, não tem; o primeiro dia é sábado") tambem fica.
   const [semOf, ddmmOf] = dOf ? bvDiaSemana(dOf).split(', ') : ['', ''];
@@ -325,6 +325,53 @@ const bvPromete = (t) => BV_PROMESSA.test(bvNormalizarDescricao(String(t || ''))
 const BV_FIZ = /(?:^|[^a-z])(?:agendei|marquei|remarquei|cancelei|desmarquei|confirmei|reservei)(?:$|[^a-z])/;
 const bvAvisaEscrita = (t) => { const n = bvNormalizarDescricao(String(t || '')).toLowerCase(); return BV_ESCRITA_FEITA.test(n) || BV_FIZ.test(n); };
 const bvPrometeu = (textoModelo) => !String(textoModelo || '').includes('?') && !bvAvisaEscrita(textoModelo) && bvPromete(textoModelo);
+
+// Afirmacao de dia e hora sem lastro na agenda (PROD, 25/11: "Recebi sua confirmação para sábado, 28/11, às 09:20", sem nada marcado).
+// Por decisao do owner (28/11) so REGISTRA: o texto ao cliente nao muda; o registro (falhas_agente, agente|sem_lastro) mede os falsos
+// positivos em PROD antes de qualquer barreira. Dia citado como DD/MM (a mesma leitura do bvCompor; so matchAll: a expressao e global).
+const BV_DDMM = /(?<![\d\/])(\d{1,2})\/(\d{1,2})(?![\d\/])/g;
+// "09:20", "9h20" e "16h". Hora fora do relogio ("90h") nao conta. `i` e a posicao no texto (a hora que vem depois do dia).
+const BV_HHMM = /(?<!\d)(\d{1,2})(?::|h)(\d{2})?(?!\d)/g;
+function bvCitados(texto) {
+  const t = String(texto || '');
+  const dias = [...t.matchAll(BV_DDMM)].map((m) => ({ v: `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}`, i: m.index }));
+  const horas = [...t.matchAll(BV_HHMM)].filter((m) => +m[1] < 24 && +(m[2] || 0) < 60).map((m) => ({ v: `${m[1].padStart(2, '0')}:${m[2] || '00'}`, i: m.index }));
+  return { dias, horas };
+}
+// "28/11 09:20" de um instante "AAAA-MM-DDTHH:MM..." (ou com espaco no lugar do T); null se nao for um
+const bvParDe = (iso) => { const m = /^\d{4}-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(String(iso == null ? '' : iso)); return m ? `${m[2]}/${m[1]} ${m[3]}` : null; };
+// O que sustenta uma afirmacao: os agendamentos futuros que a conversa conhece (relidos depois do turno), as escritas executadas ha
+// pouco (pelos dados da proposta: o novo horario, o antigo da remarcacao ou da troca, o cancelado, e cada item de uma sequencia), os
+// horarios com lembrete programado e os pares de dia e hora que a equipe escreveu na conversa. -> Set de "DD/MM HH:MM"
+function bvLastro(l) {
+  const x = l || {}, arr = (v) => (Array.isArray(v) ? v : []), s = new Set();
+  const poe = (iso) => { const p = bvParDe(iso); if (p) s.add(p); };
+  arr(x.futuros).forEach((f) => poe(f && f.horaInicio));
+  arr(x.escritas).forEach((d) => [d, d && d.antigo, ...arr(d && d.itens)].forEach((e) => { if (e) { poe(e.horaInicio); poe(`${e.data}T${e.hora}`); } }));
+  arr(x.lembretes).forEach(poe);
+  arr(x.equipe).forEach((t) => { const c = bvCitados(t); c.dias.forEach((d) => c.horas.forEach((h) => s.add(`${d.v} ${h.v}`))); });
+  return s;
+}
+// Alem das formas que ja valem como aviso de escrita (bvAvisaEscrita), as duas que so este registro olha: nao entram em
+// BV_ESCRITA_FEITA porque ela decide texto no bvCompor, e o texto nao pode mudar.
+const BV_AFIRMA_MAIS = /(?:^|[^a-z])(?:anotad[oa]s?|anotei|recebi (?:a |sua )?confirmacao)(?:$|[^a-z])/;
+const bvAfirma = (f) => bvAvisaEscrita(f) || BV_AFIRMA_MAIS.test(bvNormalizarDescricao(String(f || '')).toLowerCase());
+// textos: as mensagens que saem para o cliente; lastro: bvLastro. -> o primeiro par "DD/MM HH:MM" afirmado sem lastro, ou null.
+// Frase com "?" ou com negacao nao afirma. A frase que cita dia e hora vale quando ela mesma afirma, ou quando a anterior afirma sem
+// citar dia e hora ("Agendado! Corte adulto no sábado, 28/11, às 09:20."). Cada dia citado precisa de uma das horas citadas no lastro.
+function bvSemLastro(textos, lastro) {
+  const fs = (Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvFrases(String(t || '')));
+  const diz = (f) => !f.includes('?') && !bvNegou(f);
+  const cita = (c) => c.dias.length > 0 && c.horas.length > 0;
+  for (let k = 0; k < fs.length; k++) {
+    const c = bvCitados(fs[k]);
+    if (!cita(c) || !diz(fs[k])) continue;
+    if (!bvAfirma(fs[k]) && !(k > 0 && diz(fs[k - 1]) && bvAfirma(fs[k - 1]) && !cita(bvCitados(fs[k - 1])))) continue;
+    const d = c.dias.find((x) => !c.horas.some((h) => lastro.has(`${x.v} ${h.v}`)));
+    if (d) return `${d.v} ${(c.horas.find((h) => h.i > d.i) || c.horas[0]).v}`;
+  }
+  return null;
+}
 // A mensagem e so um cumprimento ("Bom dia tudo bem") ou um sinal sem conteudo (".", "?")?
 function bvSoSaudacao(texto) {
   let t = String(texto || '').trim();
@@ -648,5 +695,5 @@ function bvPediuPessoa(texto) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvToques, bvEscolhaNaLista, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido };
+  module.exports = { bvToques, bvEscolhaNaLista, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido };
 }
