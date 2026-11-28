@@ -517,6 +517,141 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("ok: true", self.nos["Responder ok"]["parameters"]["jsCode"])
         self.assertIn("ok: false", self.nos["Responder falha"]["parameters"]["jsCode"])
 
+    def test_registra_afirmacao_de_dia_e_hora_sem_lastro(self):
+        # PROD, 25/11: "Recebi sua confirmação para sábado, 28/11, às 09:20", sem nada marcado. Por decisao do owner (28/11) o agente so
+        # REGISTRA a frase que afirma dia e hora sem lastro na agenda: o texto ao cliente nao muda. Nenhum no, ligacao ou parametro de
+        # configuracao novo; nenhuma chamada a mais a Graces ou ao modelo.
+        self.assertEqual((len(self.wf["nodes"]), sum(len(sai or []) for v in self.wf["connections"].values() for tipo in v.values() for sai in tipo)), (82, 103))
+        # Reler opcoes (um por turno): a mesma consulta devolve o lastro, pelos indices que ja existem (propostas_contato_idx e
+        # mensagens_agendadas_contato_idx): os agendamentos futuros que a conversa conhece, os dados das escritas executadas no ultimo
+        # dia e os horarios (sem repetir) com mensagem programada e nao cancelada. Das mensagens ja enviadas, so sai a do agendamento
+        # que o proprio agente cancelou ou remarcou (o motivo que o bv-graces grava nelas); os outros motivos sao de agendamento que existe
+        self.assertEqual(self.nos["Reler opcoes"]["parameters"]["query"],
+                         "SELECT opcoes, EXISTS (SELECT 1 FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado = 'pendente' AND p.turno_id = $2::uuid AND p.acao NOT LIKE 'cancelar%') AS proposta_nova, "
+                         "pedido->'futuros' AS futuros, "
+                         "(SELECT COALESCE(jsonb_agg(p.dados), '[]'::jsonb) FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado IN ('executada', 'parcial') AND p.atualizada_em > now() - interval '1 day') AS escritas, "
+                         "(SELECT COALESCE(jsonb_agg(DISTINCT to_char(m.inicio, 'YYYY-MM-DD\"T\"HH24:MI')), '[]'::jsonb) FROM mensagens_agendadas m WHERE m.contato_id = $1::bigint AND m.situacao <> 'cancelada' AND COALESCE(m.motivo, '') NOT IN ('cancelada_agente', 'reagendada') "
+                         "AND m.inicio > (now() AT TIME ZONE 'America/Sao_Paulo') - interval '1 day') AS lembretes FROM conversas WHERE contato_id = $1::bigint")
+        self.assertEqual(self.nos["Reler opcoes"]["parameters"]["options"]["queryReplacement"], "={{ [$('Gatilho').first().json.contato_id, $('Gatilho').first().json.turno_id] }}")
+        self.assertIn("CREATE INDEX IF NOT EXISTS propostas_contato_idx ON propostas (contato_id, atualizada_em);", ler("db/migrations/0018_revisao_etapa3.sql"))
+        self.assertIn("CREATE INDEX IF NOT EXISTS mensagens_agendadas_contato_idx ON mensagens_agendadas (contato_id, tipo, inicio);", ler("db/migrations/0018_revisao_etapa3.sql"))
+        # Concluir turno: o registro sai na mesma instrucao, so quando o turno concluiu agora (FROM t) e so com o par no formato
+        # DD/MM HH:MM (a expressao trava o tamanho e o conteudo: nenhum texto do cliente nem do agente chega a tabela). `operacao`
+        # separa as duas populacoes: 'com_proposta' no turno que criou proposta (afirmou com o resumo aguardando o sim), nulo no
+        # resto; o valor e fixo na consulta. A conclusao do turno e a conversa nao dependem do registro
+        self.assertEqual(self.nos["Concluir turno"]["parameters"]["query"],
+                         "WITH t AS (UPDATE turnos SET estado = 'concluido', concluido_em = now() WHERE turno_id = $1::uuid AND estado = 'em_andamento' RETURNING 1), "
+                         "c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now() RETURNING 1), "
+                         "f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) SELECT 'agente', 'agente|sem_lastro', CASE WHEN $4::text = 'true' THEN 'com_proposta' END, $3::text, $2::bigint FROM t "
+                         "WHERE $3::text ~ '^[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}$' RETURNING 1) "
+                         "SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c")
+        rep = self.nos["Concluir turno"]["parameters"]["options"]["queryReplacement"]
+        self.assertEqual(rep, "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true)] }}")
+        self.assertIn("CHECK (tipo IN ('graces','chatmaster','agente','turno','midia','mensagem'));", ler("db/migrations/0010_mensagens_agendadas.sql"))  # 'agente' e aceito
+        # O Concluir turno le a marca do no Saidas, que roda em todo caminho que conclui o turno (o Compor nao roda na contingencia, no
+        # so midia, no limite por hora nem no silencio, e referir um no nao executado derrubaria a conclusao)
+        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", self.nos["Concluir turno"]["parameters"]["query"])}), [1, 2, 3, 4])
+        con = self.wf["connections"]
+        chegam = {o for o, v in con.items() for sai in v.get("main", []) for d in (sai or []) if d["node"] == "Concluir turno"}
+        self.assertEqual(chegam, {"Pos 1?", "Pos 2?", "Pos 3?", "Pos 4?", "Gravada 4?", "Simulado 4?", "Enviado 4?"})
+        self.assertEqual([d["node"] for d in con["Saidas"]["main"][0]], ["Pos 1?"])
+        self.assertNotIn("$('Compor')", rep)
+        self.assertEqual({o for o, v in con.items() for sai in v.get("main", []) for d in (sai or []) if d["node"] == "Saidas"}, {"Compor midia", "Compor humano", "Contingencia", "Silencio", "Laco?"})
+        if not shutil.which("node"):
+            self.skipTest("node ausente")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("deploy_n8n_lastro", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
+        dep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dep)
+        cfg = json.loads(ler("config/ambientes/integracao.json"))
+        wf = {n["name"]: n for n in json.loads(dep.renderizar(self.texto, cfg, RAIZ))["nodes"]}
+
+        def rodar(no, input_, refs):
+            r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True, input=json.dumps({"js": wf[no]["parameters"]["jsCode"], "input": input_, "refs": refs}))
+            self.assertEqual(r.returncode, 0, r.stderr[:500])
+            return json.loads(r.stdout)[0]
+
+        def compor(texto, reler, historico=(), retorno=False):
+            refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": None, "historico": list(historico)}], "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": False, "retorno": retorno}],
+                    "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "28/11 está confirmado", "recebida_em": "2026-11-25T18:29:00.000Z"}]}]}
+            return rodar("Compor", [dict({"opcoes": None, "proposta_nova": False}, **reler)], refs)
+        falsa = "Perfeito! Recebi sua confirmação para sábado, 28/11, às 09:20, com o Rodrigo."
+        sem = compor(falsa, {"futuros": [], "escritas": [{"idAgenda": "a", "horaInicio": "2026-12-03T12:00:00"}], "lembretes": []})  # o caso real: so o cancelamento de 03/12 foi escrito
+        self.assertEqual(sem, {"saida": [{"n": 1, "tipo": "texto", "texto": falsa}], "laco": False, "sem_lastro": "28/11 09:20", "com_proposta": False})
+        # O TEXTO NAO MUDA: com lastro (sem marca) e sem lastro (com marca) a saida e a mesma, byte a byte, e e a do proprio modelo
+        for reler in ({"futuros": [{"horaInicio": "2026-11-28T09:20:00"}]}, {"escritas": [{"data": "2026-11-28", "hora": "09:20"}]}, {"lembretes": ["2026-11-28T09:20"]}):
+            com = compor(falsa, reler)
+            self.assertEqual(com, {"saida": sem["saida"], "laco": False}, reler)
+            self.assertEqual(json.dumps(com["saida"], ensure_ascii=False), json.dumps(sem["saida"], ensure_ascii=False))
+        # o que a equipe escreveu na conversa tambem e lastro; a mensagem do cliente ou do agente com o mesmo par, nao
+        equipe = {"direcao": "saida", "tipo": "texto", "conteudo": "Marquei você sábado 28/11 às 9h20", "criado_em": "2026-11-25T18:00:00.000Z"}
+        self.assertNotIn("sem_lastro", compor(falsa, {}, [dict(equipe, equipe=True)]))
+        self.assertEqual(compor(falsa, {}, [dict(equipe, equipe=False)])["sem_lastro"], "28/11 09:20")
+        # O turno que criou proposta tambem e avaliado, marcado a parte (com_proposta): a proposta pendente nao e lastro, e "agendado"
+        # dito so com o resumo aguardando o sim e o que se quer contar. Os resumos das ferramentas nao marcam (tests/graces.test.js)
+        prop = compor("Agendado! Seu corte ficou marcado para sábado, 28/11, às 09:20.", {"proposta_nova": True, "futuros": [{"horaInicio": "2026-12-03T12:00:00"}]})
+        self.assertEqual((prop["sem_lastro"], prop["com_proposta"]), ("28/11 09:20", True))
+        resumo = "Vou marcar corte adulto com Rodrigo em sábado, 28/11 às 09:20 (R$ 90,00). Você já tem um corte adulto agendado em quinta-feira, 03/12 às 12:00. Posso confirmar mais este?"
+        self.assertEqual(set(compor(resumo, {"proposta_nova": True, "futuros": [{"horaInicio": "2026-12-03T12:00:00"}]}).keys()), {"saida", "laco"})
+        # o resumo na redacao do modelo ("fica agendado ... Posso confirmar?"): no turno com proposta, a mensagem que termina
+        # perguntando nao e afirmacao; fora dele, a mesma frase conta
+        parafrase = "O corte fica agendado para sábado, 28/11, às 09:20. Posso confirmar?"
+        self.assertEqual(set(compor(parafrase, {"proposta_nova": True}).keys()), {"saida", "laco"})
+        self.assertEqual(compor(parafrase, {"proposta_nova": False})["sem_lastro"], "28/11 09:20")
+        # sem as colunas novas (contexto de antes desta versao) e com valores estranhos, a conta nao derruba o no
+        self.assertEqual(compor(falsa, {})["sem_lastro"], "28/11 09:20")
+        for estranho in ({"futuros": "x", "escritas": 5, "lembretes": {"a": 1}}, {"futuros": [None, 3], "escritas": [None, "y", {"itens": "z"}], "lembretes": [None, 7]}):
+            self.assertEqual(compor(falsa, estranho), sem, estranho)
+        # resposta sem afirmacao, com pergunta, ou sem dia e hora: nenhuma marca, e a saida segue com os dois campos de sempre
+        for texto in ("Para sábado, 28/11, tenho 09:20 e 11:20. Qual fica melhor pra você?", "Perfeito, está confirmado! Te esperamos.", "O horário de 28/11 às 09:20 ainda não está marcado."):
+            self.assertEqual(set(compor(texto, {}).keys()), {"saida", "laco"}, texto)
+        # vale o que SAI para o cliente, nao o que o modelo escreveu: no turno de retorno do atendimento humano a resposta que promete
+        # a equipe e trocada pelo texto fixo, e a afirmacao que estava nela nao chegou ao cliente
+        prometeu = "Confirmado para 28/11 às 09:20. A equipe vai te responder em breve."
+        self.assertEqual(compor(prometeu, {})["sem_lastro"], "28/11 09:20")
+        self.assertEqual(compor(prometeu, {}, retorno=True), {"saida": [{"n": 1, "tipo": "texto", "texto": cfg["textos"]["retorno_sem_equipe"]}], "laco": False})
+        # no laco (terceira vez da mesma lista) o texto composto nao sai: o item segue ao Transferir por limite so com os dois campos
+        oferta = {"tipo": "horario", "em": "2026-11-24T23:00:00.000Z", "completa": True, "itens": [{"id": "1", "rotulo": "18:00 Black", "valor": {"hora": "18:00", "apelido": "Black"}}]}
+        lista = lambda em: {"direcao": "saida", "tipo": "lista", "conteudo": "Está confirmado para 28/11 às 09:20. Qual desses horários você prefere?", "criado_em": em}
+        hist = [lista("2026-11-24T23:01:00.000Z"), {"direcao": "entrada", "tipo": "texto", "conteudo": "Show", "criado_em": "2026-11-24T23:50:00.000Z"}, lista("2026-11-24T23:51:00.000Z")]
+        refs = {"Agente": [{"output": "Está confirmado para 28/11 às 09:20. Qual desses horários você prefere?"}], "Ler contexto": [{"opcoes": oferta, "historico": hist}],
+                "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": False}], "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "oi", "recebida_em": "2026-11-24T23:56:27.000Z"}]}]}
+        laco = rodar("Compor", [{"opcoes": oferta, "proposta_nova": False}], refs)
+        self.assertEqual((laco["laco"], set(laco.keys())), (True, {"saida", "laco"}))
+        # Saidas leva a marca adiante sem tocar nos envios; sem a marca, a saida e a de sempre
+        gat = {"Gatilho": [{"telefone": "+5500000000500"}]}
+        s0 = rodar("Saidas", [{"saida": sem["saida"]}], gat)
+        s1 = rodar("Saidas", [sem], gat)
+        self.assertEqual(set(s0.keys()), {"simulado", "reqs", "total"})
+        self.assertEqual(s1, dict(s0, sem_lastro="28/11 09:20", com_proposta=False))
+        self.assertEqual(s1["reqs"][0]["texto"], falsa)
+        self.assertEqual(rodar("Saidas", [{"saida": sem["saida"], "sem_lastro": "", "com_proposta": True}], gat), s0)  # sem o par nao ha o que levar
+        s2 = rodar("Saidas", [dict(sem, com_proposta=True)], gat)
+        self.assertEqual(s2, dict(s0, sem_lastro="28/11 09:20", com_proposta=True))
+        self.assertIs(rodar("Saidas", [dict(sem, com_proposta="sim")], gat)["com_proposta"], False)  # so o verdadeiro do Compor vale
+        # a expressao de parametros do Concluir turno, avaliada: o terceiro e o par, ou nulo; o quarto, "true" so no turno com proposta
+        expr = rep[4:-3]
+
+        def params(saidas):
+            x = subprocess.run(["node", "-e", "const refs = JSON.parse(process.argv[1]); const $ = (n) => ({ first: () => ({ json: refs[n] }) }); process.stdout.write(JSON.stringify(" + expr + "));",
+                                json.dumps({"Gatilho": {"turno_id": "t1", "contato_id": 7}, "Saidas": saidas})], capture_output=True, text=True)
+            self.assertEqual(x.returncode, 0, x.stderr[:500])
+            return json.loads(x.stdout)
+        self.assertEqual(params(s1), ["t1", 7, "28/11 09:20", "false"])
+        self.assertEqual(params(s2), ["t1", 7, "28/11 09:20", "true"])
+        self.assertEqual(params(s0), ["t1", 7, None, "false"])  # quatro parametros sempre, nenhum indefinido
+        # O alerta a equipe conta so as falhas do agente de verdade: o registro novo (outro motivo) nao dispara aviso
+        alerta = json.loads(ler("workflows/bv-alerta.json"))
+        qa = next(n for n in alerta["nodes"] if n["name"] == "Checar banco")["parameters"]["query"]
+        self.assertTrue(qa.endswith("FROM falhas_agente WHERE motivo = 'agente_falhou' AND criado_em > now() - make_interval(mins => $1::int)"))
+        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 1)  # a unica leitura da tabela no alerta
+        self.assertEqual(self.texto.count("agente|sem_lastro"), 1)
+        # e os smokes do TESTE que contam falhas por contato nao contam o registro (nao e falha): um ajudante so, e a consulta solta
+        sm = ler("scripts/smoke-agente.py")
+        self.assertIn('SEM_LASTRO = "agente|sem_lastro"', sm)
+        self.assertIn("FROM falhas_agente WHERE contato_id={cid(n) or 0} AND motivo <> '{SEM_LASTRO}';", sm)
+        self.assertIn("FROM falhas_agente WHERE contato_id={cid} AND motivo <> '{sa.SEM_LASTRO}';", ler("scripts/smoke-mensagens.py"))
+
     def test_envio_por_posicao(self):  # 5.2.1 / 5.2.3
         self.assertIn("const lista = m.tipo === 'lista' ? JSON.stringify((m.opcoes || []).map((o) => ({ id: o.id, rotulo: o.rotulo }))) : null;", self.nos["Saidas"]["parameters"]["jsCode"])
         for n in range(1, 5):
@@ -578,7 +713,8 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         self.assertIn("bvCompor(out, oferta, cfg, ofertaNova, !!$input.first().json.proposta_nova, repete)", self.nos["Compor"]["parameters"]["jsCode"])
         # terceira vez (owner, 24/11): nao sai mais a oferta da equipe; o Compor so marca o laco e o ramo Laco? transfere
         self.assertIn("const laco = bvTerceiraVez(out, histC, antes, ofertaNova, composta.some((x) => x.tipo === 'lista')) && !bvCorrida(($('Gatilho').first().json || {}).itens, histC) && !($('Preparar').first().json.escolheu_opcao && !bvOfereceEquipe(out));", self.nos["Compor"]["parameters"]["jsCode"])  # quem tocou numa opcao nao e transferido pelo laco (PROD, 24/11)
-        self.assertIn("return [{ json: { saida, laco: laco && !$('Preparar').first().json.retorno } }];", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("const lacoFinal = laco && !$('Preparar').first().json.retorno;", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("return [{ json: { saida, laco: lacoFinal, ...(semLastro ? { sem_lastro: semLastro, com_proposta: !!rel.proposta_nova } : {}) } }];", self.nos["Compor"]["parameters"]["jsCode"])
         # turno de retorno: resposta que diz que o pedido ficou com a equipe e trocada pelo texto configurado (27/11)
         self.assertIn("if ($('Preparar').first().json.retorno && (bvPrometeEquipe(out) || bvBarbeiroHumano({ nome: out }, {{BV:graces.barbeiros_humanos}}))) saida = [{ n: 1, tipo: 'texto', texto: \"{{BV:textos.retorno_sem_equipe}}\" }];", self.nos["Compor"]["parameters"]["jsCode"])
         for amb in ("integracao", "producao"):
