@@ -95,8 +95,12 @@ def propostas(n, estado_=None):
                           f"FROM propostas WHERE contato_id={cid(n) or 0}{f};"))
 
 
+SEM_LASTRO = "agente|sem_lastro"
+
+
 def falhas(n):
-    r = sql(f"SELECT coalesce(json_agg(tipo||'|'||motivo||'|'||coalesce(code,'') ORDER BY id),'[]') FROM falhas_agente WHERE contato_id={cid(n) or 0};")
+    # agente|sem_lastro nao e falha: e o registro da afirmacao de dia e hora sem lastro (so medicao, 28/11)
+    r = sql(f"SELECT coalesce(json_agg(tipo||'|'||motivo||'|'||coalesce(code,'') ORDER BY id),'[]') FROM falhas_agente WHERE contato_id={cid(n) or 0} AND motivo <> '{SEM_LASTRO}';")
     return json.loads(r)
 
 

@@ -3322,5 +3322,32 @@ console.log('graces.test.js segunda analise ok');
   const pedQ = { ...pedE, servico: { ...infSv, opcao_id: 's2' }, barbeiros: [{ opcao_id: '1', idProfissional: 'ph', apelido: 'Pedro Henrique' }, { opcao_id: '2', idProfissional: 'kiel', apelido: 'Kiel' }] };
   const livreOutro = buscaE({ qualquer: true, hora: '18:40' }, [gr(['12:40']), gr(['18:40']), semOcup, semOcup], pedQ);
   assert.deepEqual([livreOutro.resultado.mesmo_horario, !!livreOutro.resultado.horario_pedido_livre, /um serviço a mais/.test(livreOutro.resultado.ja_tem_no_dia)], [undefined, true, true]);
+  // Registro da afirmacao de dia e hora sem lastro (shared/agente.js, 28/11): o turno que cria proposta tambem e avaliado, entao os
+  // resumos que as ferramentas devolvem (com os deste bloco: remarcacao e troca convertidas, aviso de duplicidade) nao podem marcar.
+  // Lastro so com o que o cliente ja tem na agenda (03/12 12:00); a proposta pendente nao e lastro
+  {
+    const lastro = bvLastro({ futuros: ped().futuros });
+    const ofSeq2 = { tipo: 'sequencia', itens: [{ id: '7', rotulo: '09:20 Rodrigo', valor: { data: '2026-11-28', itens: [{ idServico: 'sv-adulto', servico: 'corte adulto', idProfissional: 'rod', apelido: 'Rodrigo', hora: '09:20', minutos: 40, valor: 90 },
+      { idServico: 'sv-barba', servico: 'barba', idProfissional: 'rod', apelido: 'Rodrigo', hora: '10:00', minutos: 20, valor: 50 }] } }] };
+    const seq = semPacote(g.bvGPlano(ent({ operacao: 'agendar', id_opcao_horario: '7', turno_id: T1 }), { opcoes: ofSeq2, pedido: ped() }, c)).final.resultado;
+    assert.equal(seq.resumo, 'corte adulto às 09:20 (R$ 90,00) + barba às 10:00 (R$ 50,00) com Rodrigo em sábado, 28/11');
+    const resumos = [avisoA.resultado.resumo, conv.final.resultado.resumo, troca.final.resultado.resumo, trocaP.resultado.resumo, inv1.final.resultado.resumo, seq.resumo, propCC.dados.resumo];
+    assert.deepEqual(resumos.map((r) => /\d{2}\/\d{2}/.test(r) && /\d{2}:\d{2}/.test(r)), resumos.map(() => true)); // todos citam dia e hora
+    for (const r of resumos) {
+      for (const fala of [`${r}. Posso confirmar?`, `Vou marcar ${r}. Posso confirmar?`, `Fica assim: ${r}. Confirma?`, `${r}. Você já tem ${avisoA.resultado.ja_tem}. Posso confirmar mais este?`,
+        `${r}. Você já tem um corte agendado: ${avisoA.resultado.ja_tem}. Posso confirmar mais este?`, `Você confirma (${r}) ou prefere só cancelar?`, `${r}. Prefere remarcar ou cancelar mesmo?`]) {
+        assert.equal(bvSemLastro([fala], lastro), null, fala);
+      }
+    }
+    // o texto final das escritas (bvgFeito) tem lastro nos dados da propria proposta executada; o do cancelamento nem e avaliado
+    // ("Serviço trocado" nao e forma de afirmacao lida: fica fora da conta, com ou sem escrita)
+    for (const [feito, dados, semEscrita] of [[feitoA.feito, dPend, '28/11 09:20'], [feitoR.feito, propR.dados, '03/12 12:00'], [feitoT.feito, propT.dados, null]]) {
+      assert.equal(bvSemLastro([`Prontinho! ${feito}.`], bvLastro({ escritas: [dados] })), null, feito);
+      assert.equal(bvSemLastro([`Prontinho! ${feito}.`], bvLastro({})), semEscrita, feito); // sem a escrita, marcaria
+    }
+    assert.equal(bvSemLastro([`Prontinho! ${feitoCC.feito}.`], bvLastro({})), null);
+    // e a afirmacao indevida no turno do resumo marca (e o que o registro com_proposta conta)
+    assert.equal(bvSemLastro([`Agendado: ${avisoA.resultado.resumo}.`], lastro), '28/11 09:20');
+  }
   console.log('graces.test.js cancelar com agendar pendente ok');
 }
