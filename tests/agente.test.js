@@ -922,7 +922,7 @@ console.log('agente.test.js retomada longa ok');
 
 // Afirmacao de dia e hora sem lastro na agenda (PROD, 25/11: "Recebi sua confirmação para sábado, 28/11, às 09:20", sem nada marcado).
 // So registra (owner, 28/11): estas funcoes nao tocam no texto. bvLastro junta o que sustenta a afirmacao; bvSemLastro devolve o
-// primeiro par "DD/MM HH:MM" afirmado sem lastro, ou null.
+// primeiro par dito "DD/MM HH:MM" afirmado sem lastro, ou null.
 {
   const L = (futuros = [], extra = {}) => a.bvLastro({ futuros: futuros.map((horaInicio) => ({ horaInicio })), ...extra });
   const sl = (texto, lastro = L()) => a.bvSemLastro([texto], lastro);
@@ -932,7 +932,7 @@ console.log('agente.test.js retomada longa ok');
     ['caso B (real; o de sábado existia)', 'Oi! Perfeito! Anotado: sábado, 28/11, às 16h. Te esperamos!', L(['2026-11-27T18:40:00', '2026-11-28T16:00:00']), null],
     ['caso B se o de sábado nao existisse', 'Oi! Perfeito! Anotado: sábado, 28/11, às 16h. Te esperamos!', L(['2026-11-27T18:40:00']), '28/11 16:00'],
     ['aviso de duplicidade', 'Vou marcar corte adulto com Rodrigo no sábado, 28/11, às 09:20 (R$ 90,00). Você já tem um corte agendado para quinta-feira, 03/12, às 12:00. Posso confirmar mais este?', L(['2026-12-03T12:00:00']), null],
-    ['cancelamento feito', 'Prontinho! Cancelei o corte adulto com o Rodrigo de quinta-feira, 03/12, às 12:00. Quer que eu confirme o horário deste sábado ou veja outro para você?', L([], { escritas: [{ idAgenda: 'a', horaInicio: '2026-12-03T12:00:00' }] }), null],
+    ['cancelamento feito', 'Prontinho! Cancelei o corte adulto com o Rodrigo de quinta-feira, 03/12, às 12:00. Quer que eu confirme o horário deste sábado ou veja outro para você?', L(), null],
     ['agendado de verdade', 'Prontinho, agendado! Corte adulto com Rodrigo no sábado, 28/11, às 09:20.', L(['2026-11-28T09:20:00']), null],
     ['remarcado de verdade', 'Feito! Seu corte adulto foi remarcado de 03/12 às 12:00 para sábado, 28/11, às 09:20, com o Rodrigo.', L([], { escritas: [{ idAgenda: 'a', horaInicio: '2026-12-03T12:00:00', data: '2026-11-28', hora: '09:20' }] }), null],
     ['troca de servico feita', 'Tudo certo: Corte Infantil confirmado para sábado, 28/11, às 16:00, no lugar do corte adulto de 27/11 às 18:40.', L([], { escritas: [{ data: '2026-11-28', hora: '16:00', antigo: { idAgenda: 'a', horaInicio: '2026-11-27T18:40:00' } }] }), null],
@@ -946,32 +946,60 @@ console.log('agente.test.js retomada longa ok');
   for (const [nome, texto, lastro, esperado] of casos) assert.equal(a.bvSemLastro([texto], lastro), esperado, nome);
 
   // quem afirma: as formas que ja valiam como aviso de escrita e as duas a mais; sem elas a frase nao e avaliada
-  for (const v of ['agendado', 'Agendada', 'marcado', 'remarcado', 'confirmado', 'reservado', 'cancelado', 'anotado', 'Anotada', 'agendei', 'marquei', 'remarquei', 'confirmei', 'reservei', 'cancelei', 'anotei']) {
+  for (const v of ['agendado', 'Agendada', 'marcado', 'remarcado', 'confirmado', 'reservado', 'anotado', 'Anotada', 'agendei', 'marquei', 'remarquei', 'confirmei', 'reservei', 'anotei']) {
     assert.equal(sl(`Seu horário foi ${v} para 28/11 às 09:20.`), '28/11 09:20', v);
   }
   for (const t of ['Recebi sua confirmação para 28/11 às 09:20.', 'Recebi a confirmação do dia 28/11 às 09:20.', 'Recebi confirmação: 28/11, 9h20.', 'Te esperamos no dia 28/11 às 09:20!']) assert.equal(sl(t), '28/11 09:20', t);
   for (const t of ['Tenho horário livre em 28/11 às 09:20.', 'O corte é no dia 28/11 às 09:20.', 'Vou marcar para 28/11 às 09:20.', 'Posso agendar para 28/11 às 09:20.', 'Anotação: 28/11 às 09:20.']) assert.equal(sl(t), null, t);
-  // pergunta e negacao nao afirmam; so dia, ou so hora, nao e avaliado
+  // As formas de cancelar ficam fora deste registro: o cancelamento afirmado e nao feito nunca marcaria (o agendamento que segue na
+  // agenda e lastro) e o verdadeiro fora do lastro so daria falso positivo. A frase que tambem confirma segue avaliada, pelo "confirmado"
+  for (const t of ['Cancelei o seu horário de 03/12 às 12:00.', 'Pronto! Cancelado: corte adulto em quinta-feira, 03/12 às 12:00.', 'Seu horário de 03/12 às 12:00 foi cancelado, como pediu.', 'Seu horário de 20/11 às 10:00 já tinha sido cancelado pela equipe.',
+    'Desmarquei o de 03/12 às 12:00.', 'Canceladas as duas: 03/12 às 12:00 e 10/12 às 12:00.']) assert.equal(sl(t), null, t);
+  assert.equal(sl('Cancelado o de 03/12 às 12:00; o de 28/11 às 09:20 segue confirmado.'), '03/12 12:00');
+  assert.equal(sl('Cancelado o de 03/12 às 12:00; o de 28/11 às 09:20 segue confirmado.', L(['2026-11-28T09:20:00'], { escritas: [{ horaInicio: '2026-12-03T12:00:00' }] })), null); // o cancelado segue sendo lastro
+  assert.deepEqual([a.bvPrometeu('Vou verificar, um momento.'), a.bvPrometeu('Cancelei o de 03/12. Vou verificar, um momento.')], [true, false]); // o aviso de escrita (com cancelar) do resto do codigo nao mudou
+  // pergunta e negacao nao afirmam; so dia, ou so hora, nao forma par
   for (const t of ['Seu horário de 28/11 às 09:20 está confirmado?', 'Seu horário de 28/11 às 09:20 não está agendado.', 'Nunca foi marcado nada para 28/11 às 09:20.', 'Está agendado para 28/11.', 'Está agendado para as 09:20.',
     'Agendado para amanhã às 09:20.', 'Agendado para 28/11/2026 às 09:20.']) assert.equal(sl(t), null, t);
-  // a afirmacao numa frase e o dia e a hora na seguinte ("Agendado! Corte no sábado, 28/11, às 09:20."): vale; com pergunta, negacao
-  // ou outro assunto no meio, nao
-  assert.equal(sl('Prontinho, agendado! Corte adulto com Rodrigo no sábado, 28/11, às 09:20.'), '28/11 09:20');
-  assert.equal(sl('Está confirmado. O corte é no dia 28/11, às 09:20. Até lá!'), '28/11 09:20');
-  for (const t of ['Está confirmado? O corte é no dia 28/11, às 09:20.', 'Não está confirmado. O corte seria no dia 28/11, às 09:20.', 'Está confirmado. Obrigado pela preferência. O corte é no dia 28/11, às 09:20.',
-    'Agendado! Quer também o dia 28/11, às 09:20?']) assert.equal(sl(t), null, t);
-  assert.equal(sl('Confirmado às 9h20. Fica para o dia 28/11, às 09:20.'), '28/11 09:20'); // a anterior so com a hora ainda empresta
-  // a frase anterior que ja cita o proprio dia e hora nao empresta a afirmacao para a seguinte
-  assert.equal(sl('Cancelado o de 03/12 às 12:00. Para sábado, 28/11, tenho 09:20 livre.', L([], { escritas: [{ horaInicio: '2026-12-03T12:00:00' }] })), null);
-  // as formas da hora, e o que nao e hora: preco, duracao em minutos, hora fora do relogio
-  for (const [t, par] of [['Agendado: 28/11 às 9h20.', '28/11 09:20'], ['Agendado: 28/11 às 9:20.', '28/11 09:20'], ['Agendado: 28/11, 16h.', '28/11 16:00'], ['Agendado: 5/12 às 18h40.', '05/12 18:40']]) assert.equal(sl(t), par, t);
-  for (const t of ['Agendado para 28/11 (R$ 90,00, 40 min).', 'Agendado para 28/11 às 25h.', 'Agendado para 28/11 às 9:75.']) assert.equal(sl(t), null, t);
-  // cada dia citado precisa de uma das horas citadas no lastro; o par devolvido e o do dia sem lastro, com a hora que vem depois dele
+  // So a frase que afirma E cita o par. A afirmacao numa frase e o dia e a hora na seguinte nao contam (limite): a regra pegava 1 de
+  // 63 frases reais e transformava em falso positivo toda oferta depois de uma frase que afirma
+  for (const t of ['Prontinho, agendado! Corte adulto com Rodrigo no sábado, 28/11, às 09:20.', 'Está confirmado. Para sábado, 28/11, tenho 09:20 e 10:00.', 'Te esperamos! No sábado, 28/11, abrimos às 09:00.',
+    'Seu corte está confirmado. Se quiser a barba também, tenho no mesmo dia, 03/12, às 12:40.', 'Cancelado! Para remarcar, tenho sábado, 28/11, às 09:20 e 10:00.']) assert.equal(sl(t), null, t);
+  assert.equal(sl('Prontinho, agendado: corte adulto com Rodrigo no sábado, 28/11, às 09:20.'), '28/11 09:20');
+  // as formas da hora, e o que nao e hora: preco, duracao em minutos, hora fora do relogio, numero colado em outro
+  for (const [t, par] of [['Agendado: 28/11 às 9h20.', '28/11 09:20'], ['Agendado: 28/11 às 9:20.', '28/11 09:20'], ['Agendado: 28/11, 16h.', '28/11 16:00'], ['Agendado: 5/12 às 18h40.', '05/12 18:40'],
+    ['Agendado: 28/11 às 23:59.', '28/11 23:59'], ['Agendado: 28/11 às 0h.', '28/11 00:00'], ['Agendado: 28/11 às 09h20min.', '28/11 09:20'], ['Agendado: 28/11 às 9hs.', '28/11 09:00']]) assert.equal(sl(t), par, t);
+  for (const t of ['Agendado para 28/11 (R$ 90,00, 40 min).', 'Agendado para 28/11 às 25h.', 'Agendado para 28/11 às 24h.', 'Agendado para 28/11 às 24:00.', 'Agendado para 28/11 às 9:75.', 'Agendado para 28/11 às 9:60.',
+    'Agendado para 28/11, protocolo 109:205.', 'Agendado para 28/11, pedido 1234h56.']) assert.equal(sl(t), null, t);
+  assert.deepEqual(a.bvCitados('Dia 28/11, protocolo 109:20 e sala 09:205'), []); // digito colado antes ou depois: nao e hora
+
+  // O PAR: cada hora pertence ao dia mais proximo dela (em palavras; no empate, o que vem antes); dia sem hora nao e avaliado e o
+  // par registrado e sempre um par dito
+  assert.deepEqual(a.bvCitados('Confirmado: 28/11 às 12:00 e 03/12 às 09:20.'), ['28/11 12:00', '03/12 09:20']);
+  assert.deepEqual(a.bvCitados('Remarcado de 03/12 12:00 para sábado, 28/11 às 09:20.'), ['03/12 12:00', '28/11 09:20']);
+  assert.deepEqual(a.bvCitados('Às 09:20 de 28/11 e às 12:00 de 03/12 está marcado.'), ['28/11 09:20', '03/12 12:00']); // a hora antes do dia
+  assert.deepEqual(a.bvCitados('Agendado: corte às 09:20 + barba às 10:00 com Rodrigo em sábado, 28/11.'), ['28/11 09:20', '28/11 10:00']);
+  assert.deepEqual(a.bvCitados('Dia 5/12 às 9h e 28/11 às 18:40 (28/11/2026 não)'), ['05/12 09:00', '28/11 18:40']);
+  assert.deepEqual([a.bvCitados('Está agendado para 28/11.'), a.bvCitados('Está agendado para as 09:20.'), a.bvCitados(null), a.bvCitados(7)], [[], [], [], []]);
+  const dois = L(['2026-11-28T09:20:00', '2026-12-03T12:00:00']);
+  assert.equal(sl('Confirmado: 28/11 às 12:00 e 03/12 às 09:20.', dois), '28/11 12:00'); // horas trocadas entre os dias: antes nao marcava
+  assert.equal(sl('Confirmado: 28/11 às 09:20 e 03/12 às 12:00.', dois), null);
+  assert.equal(sl('Confirmado: 28/11 às 09:20 e 28/12 às 10:00.', dois), '28/12 10:00'); // o mesmo dia do mes em outro mes e outro dia
+  // o dia sem hora propria nao toma a hora do outro (registrava "03/12 09:20", par que o agente nunca disse)
+  const l2 = L(['2026-11-28T09:20:00']);
+  for (const t of ['Cancelado o de 03/12; o de 28/11 às 09:20 segue confirmado.', 'Hoje, 26/11, não dá mais; seu corte segue agendado para 28/11 às 09:20.', 'Agendado para 28/11 às 09:20; o lembrete chega em 27/11.',
+    'Confirmado para 28/11 às 09:20, válido o cupom até 30/11.', 'Seu corte de 03/12 foi cancelado e o de 28/11 às 09:20 está confirmado.', 'Agendado para 28/11 às 09:20 e, se preferir, me avise até 27/11.']) assert.equal(sl(t, l2), null, t);
+  assert.equal(sl('Agendado para 28/11 às 10:00; o lembrete chega em 27/11.', l2), '28/11 10:00');
+  // remarcacao: o antigo e o novo, cada um com a sua hora
   const remar = 'Remarcado de 03/12 às 12:00 para sábado, 28/11, às 09:20.';
   assert.equal(sl(remar, L(['2026-11-28T09:20:00'])), '03/12 12:00');
   assert.equal(sl(remar, L(['2026-12-03T12:00:00'])), '28/11 09:20');
-  assert.equal(sl(remar, L(['2026-12-03T09:20:00', '2026-11-28T12:00:00'])), null); // limite: os pares se cruzam dentro da frase
-  assert.equal(sl('Às 09:20 de 28/11 está agendado.'), '28/11 09:20'); // sem hora depois do dia, vale a primeira
+  assert.equal(sl(remar, L(['2026-12-03T09:20:00', '2026-11-28T12:00:00'])), '03/12 12:00'); // os pares cruzados nao servem mais
+  assert.equal(sl(remar, L(['2026-12-03T12:00:00', '2026-11-28T09:20:00'])), null);
+  // o dia tem lastro quando uma das horas ditas para ele tem: a hora de chegar ou de terminar nao vira registro
+  assert.equal(sl('Agendado para 28/11 às 09:20, chegue às 09:10.', l2), null);
+  assert.equal(sl('Agendado para 28/11 às 09:30, chegue às 09:10.', l2), '28/11 09:30');
+  assert.equal(sl('Às 09:20 de 28/11 está agendado.'), '28/11 09:20');
   // varias mensagens: a primeira afirmacao sem lastro; a ordem das mensagens e a da saida
   assert.equal(a.bvSemLastro(['Oi! Tudo bem?', 'Confirmado para 28/11 às 09:20.', 'Agendado também 29/11 às 10:00.'], L()), '28/11 09:20');
   assert.equal(a.bvSemLastro(['Confirmado para 28/11 às 09:20.', 'Agendado também 29/11 às 10:00.'], L(['2026-11-28T09:20:00'])), '29/11 10:00');
@@ -979,19 +1007,17 @@ console.log('agente.test.js retomada longa ok');
   for (const v of [[], [null], [undefined, ''], null, undefined, [5, {}]]) assert.equal(a.bvSemLastro(v, L()), null);
 
   // o lastro: futuros relidos, escritas (novo horario, antigo, cancelado, itens da sequencia), lembretes e o que a equipe escreveu
-  assert.deepEqual([...L(['2026-11-28T09:20:00', '2026-12-03 12:00:00', 'lixo', null])].sort(), ['03/12 12:00', '28/11 09:20']);
+  assert.deepEqual([...L(['2026-11-28T09:20:00', '2026-12-03 12:00:00', 'lixo', null, 'em 2026-12-09T10:00:00', ' 2026-12-09T10:00'])].sort(), ['03/12 12:00', '28/11 09:20']); // so o instante desde o comeco do texto
   const esc = a.bvLastro({ escritas: [{ data: '2026-11-28', hora: '09:20' }, { idAgenda: 'a', horaInicio: '2026-12-03T12:00:00', data: '2026-12-05', hora: '10:00' }, { data: '2026-12-06', hora: '11:00', antigo: { horaInicio: '2026-12-07T08:00:00' } },
     { itens: [{ data: '2026-12-08', hora: '14:00' }, { data: '2026-12-08', hora: '14:40' }] }, { itens: [{ idAgenda: 'x', horaInicio: '2026-12-09T15:00:00' }] }, null, 5, 'x', { data: '2026-12-10' }, { hora: '10:00' }] });
   assert.deepEqual([...esc].sort(), ['03/12 12:00', '05/12 10:00', '06/12 11:00', '07/12 08:00', '08/12 14:00', '08/12 14:40', '09/12 15:00', '28/11 09:20']);
   assert.deepEqual([...a.bvLastro({ lembretes: ['2026-11-27T18:40', '2026-11-28T09:20:00', 7, null] })].sort(), ['27/11 18:40', '28/11 09:20']);
-  // a equipe marcou pelo painel e avisou na conversa: os pares de dia e hora do texto dela valem
-  const eq = a.bvLastro({ equipe: ['Oi! Marquei você no sábado 28/11 às 9h20 com o Rodrigo, tá?', null, 'Qualquer coisa me chama'] });
-  assert.deepEqual([...eq], ['28/11 09:20']);
+  // a equipe marcou pelo painel e avisou na conversa: os pares ditos por ela valem (cada hora com o seu dia, nao todas com todos)
+  const eq = a.bvLastro({ equipe: ['Oi! Marquei você no sábado 28/11 às 9h20 com o Rodrigo e a barba em 03/12 às 12:00, tá?', null, 'Qualquer coisa me chama'] });
+  assert.deepEqual([...eq].sort(), ['03/12 12:00', '28/11 09:20']);
   assert.equal(sl('Isso mesmo, seu horário está marcado para sábado, 28/11, às 09:20.', eq), null);
+  assert.equal(sl('Isso mesmo, seu horário está marcado para sábado, 28/11, às 12:00.', eq), '28/11 12:00');
   for (const v of [null, undefined, {}, { futuros: 'x', escritas: 5, lembretes: {}, equipe: null }]) assert.equal(a.bvLastro(v).size, 0);
-  // bvCitados: dia como DD/MM (com zero a esquerda), hora no formato HH:MM; data com ano nao e lida (a mesma leitura do bvCompor)
-  assert.deepEqual(a.bvCitados('Dia 5/12 às 9h e 28/11 às 18:40 (28/11/2026 não)').dias.map((x) => x.v), ['05/12', '28/11']);
-  assert.deepEqual(a.bvCitados('Dia 5/12 às 9h e 28/11 às 18:40').horas.map((x) => x.v), ['09:00', '18:40']);
   // nada e alterado: as funcoes so leem
   const textos = ['Confirmado para 28/11 às 09:20.'], copia = JSON.stringify(textos);
   a.bvSemLastro(textos, L());

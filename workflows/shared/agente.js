@@ -330,45 +330,48 @@ const bvPrometeu = (textoModelo) => !String(textoModelo || '').includes('?') && 
 // Por decisao do owner (28/11) so REGISTRA: o texto ao cliente nao muda; o registro (falhas_agente, agente|sem_lastro) mede os falsos
 // positivos em PROD antes de qualquer barreira. Dia citado como DD/MM (a mesma leitura do bvCompor; so matchAll: a expressao e global).
 const BV_DDMM = /(?<![\d\/])(\d{1,2})\/(\d{1,2})(?![\d\/])/g;
-// "09:20", "9h20" e "16h". Hora fora do relogio ("90h") nao conta. `i` e a posicao no texto (a hora que vem depois do dia).
+// "09:20", "9h20" e "16h". Hora fora do relogio ("25h", "9:75") nao conta.
 const BV_HHMM = /(?<!\d)(\d{1,2})(?::|h)(\d{2})?(?!\d)/g;
+// Os pares ditos num texto, "DD/MM HH:MM", na ordem das horas. Cada hora pertence ao dia mais proximo dela, contando as palavras entre
+// os dois; no empate, ao dia que vem antes ("28/11 às 12:00 e 03/12 às 09:20"). Dia sem hora nao forma par, e hora sem dia tambem nao.
 function bvCitados(texto) {
   const t = String(texto || '');
-  const dias = [...t.matchAll(BV_DDMM)].map((m) => ({ v: `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}`, i: m.index }));
-  const horas = [...t.matchAll(BV_HHMM)].filter((m) => +m[1] < 24 && +(m[2] || 0) < 60).map((m) => ({ v: `${m[1].padStart(2, '0')}:${m[2] || '00'}`, i: m.index }));
-  return { dias, horas };
+  const dias = [...t.matchAll(BV_DDMM)].map((m) => ({ v: `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}`, i: m.index, f: m.index + m[0].length }));
+  const entre = (a, b) => t.slice(a, b).trim().split(/\s+/).filter(Boolean).length;
+  return [...t.matchAll(BV_HHMM)].filter((m) => +m[1] < 24 && +(m[2] || 0) < 60).flatMap((m) => {
+    const d = dias.map((x) => ({ x, n: x.f <= m.index ? entre(x.f, m.index) : entre(m.index + m[0].length, x.i) + 0.5 })).sort((a, b) => a.n - b.n)[0];
+    return d ? [`${d.x.v} ${m[1].padStart(2, '0')}:${m[2] || '00'}`] : [];
+  });
 }
 // "28/11 09:20" de um instante "AAAA-MM-DDTHH:MM..." (ou com espaco no lugar do T); null se nao for um
 const bvParDe = (iso) => { const m = /^\d{4}-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(String(iso == null ? '' : iso)); return m ? `${m[2]}/${m[1]} ${m[3]}` : null; };
 // O que sustenta uma afirmacao: os agendamentos futuros que a conversa conhece (relidos depois do turno), as escritas executadas ha
 // pouco (pelos dados da proposta: o novo horario, o antigo da remarcacao ou da troca, o cancelado, e cada item de uma sequencia), os
-// horarios com lembrete programado e os pares de dia e hora que a equipe escreveu na conversa. -> Set de "DD/MM HH:MM"
+// horarios com mensagem programada e os pares de dia e hora que a equipe escreveu na conversa. -> Set de "DD/MM HH:MM"
 function bvLastro(l) {
   const x = l || {}, arr = (v) => (Array.isArray(v) ? v : []), s = new Set();
   const poe = (iso) => { const p = bvParDe(iso); if (p) s.add(p); };
   arr(x.futuros).forEach((f) => poe(f && f.horaInicio));
   arr(x.escritas).forEach((d) => [d, d && d.antigo, ...arr(d && d.itens)].forEach((e) => { if (e) { poe(e.horaInicio); poe(`${e.data}T${e.hora}`); } }));
   arr(x.lembretes).forEach(poe);
-  arr(x.equipe).forEach((t) => { const c = bvCitados(t); c.dias.forEach((d) => c.horas.forEach((h) => s.add(`${d.v} ${h.v}`))); });
+  arr(x.equipe).forEach((t) => bvCitados(t).forEach((p) => s.add(p)));
   return s;
 }
-// Alem das formas que ja valem como aviso de escrita (bvAvisaEscrita), as duas que so este registro olha: nao entram em
-// BV_ESCRITA_FEITA porque ela decide texto no bvCompor, e o texto nao pode mudar.
+// Quem afirma: as formas que ja valem como aviso de escrita (bvAvisaEscrita) e as duas que so este registro olha (nao entram em
+// BV_ESCRITA_FEITA porque ela decide texto no bvCompor, e o texto nao pode mudar). As de cancelar ficam de fora, tiradas da frase
+// antes da conta: cancelamento afirmado e nao feito nunca marcaria (o agendamento que segue na agenda e lastro), e o verdadeiro fora
+// do lastro so daria falso positivo. "Cancelado o de 03/12; o de 28/11 às 09:20 segue confirmado" continua afirmando, por "confirmado".
 const BV_AFIRMA_MAIS = /(?:^|[^a-z])(?:anotad[oa]s?|anotei|recebi (?:a |sua )?confirmacao)(?:$|[^a-z])/;
-const bvAfirma = (f) => bvAvisaEscrita(f) || BV_AFIRMA_MAIS.test(bvNormalizarDescricao(String(f || '')).toLowerCase());
-// textos: as mensagens que saem para o cliente; lastro: bvLastro. -> o primeiro par "DD/MM HH:MM" afirmado sem lastro, ou null.
-// Frase com "?" ou com negacao nao afirma. A frase que cita dia e hora vale quando ela mesma afirma, ou quando a anterior afirma sem
-// citar dia e hora ("Agendado! Corte adulto no sábado, 28/11, às 09:20."). Cada dia citado precisa de uma das horas citadas no lastro.
+const bvAfirma = (f) => { const n = bvNormalizarDescricao(String(f || '')).toLowerCase().replace(/(?:cancel|desmar)[a-z]*/g, ' '); return bvAvisaEscrita(n) || BV_AFIRMA_MAIS.test(n); };
+// textos: as mensagens que saem para o cliente; lastro: bvLastro. -> o primeiro par dito "DD/MM HH:MM" afirmado sem lastro, ou null.
+// So a frase que afirma e cita o par; com "?" ou com negacao ela nao afirma. O dia tem lastro quando uma das horas ditas para ele
+// tem ("agendado para 28/11 às 09:20, chegue às 09:10" nao marca).
 function bvSemLastro(textos, lastro) {
-  const fs = (Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvFrases(String(t || '')));
-  const diz = (f) => !f.includes('?') && !bvNegou(f);
-  const cita = (c) => c.dias.length > 0 && c.horas.length > 0;
-  for (let k = 0; k < fs.length; k++) {
-    const c = bvCitados(fs[k]);
-    if (!cita(c) || !diz(fs[k])) continue;
-    if (!bvAfirma(fs[k]) && !(k > 0 && diz(fs[k - 1]) && bvAfirma(fs[k - 1]) && !cita(bvCitados(fs[k - 1])))) continue;
-    const d = c.dias.find((x) => !c.horas.some((h) => lastro.has(`${x.v} ${h.v}`)));
-    if (d) return `${d.v} ${(c.horas.find((h) => h.i > d.i) || c.horas[0]).v}`;
+  for (const f of (Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvFrases(String(t || '')))) {
+    if (f.includes('?') || bvNegou(f) || !bvAfirma(f)) continue;
+    const ps = bvCitados(f);
+    const p = ps.find((x) => !ps.some((y) => y.slice(0, 5) === x.slice(0, 5) && lastro.has(y)));
+    if (p) return p;
   }
   return null;
 }
