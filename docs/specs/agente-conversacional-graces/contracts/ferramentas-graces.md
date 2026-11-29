@@ -67,3 +67,7 @@ do novo e depois `DELETE` do antigo (US3-5).
    (confirmar o resumo, ou cancelar); vencida, `proposta_expirada`. A `info` da proposta, na consulta
    do `Contexto`, traz a ação e se ela ainda vale; a validade (`proposta.validade_min`, ou a retomada)
    está escrita uma vez e vale para a reivindicação, para a `info` e para a `pendente` da regra 7.
+   Exceção (28/11 à noite): quem não tem outro agendamento futuro. O `bvGNormalizar` devolve em
+   `acoes_sem_outro` o agendamento novo (`agendar`, `agendar_conjunto`, só pela ferramenta
+   `agendar`) e a consulta o reivindica quando os futuros da conversa foram lidos e estão vazios
+   (`pedido->'futuros' = '[]'`); sem essa leitura a regra vale. Remarcar e trocar não têm exceção.

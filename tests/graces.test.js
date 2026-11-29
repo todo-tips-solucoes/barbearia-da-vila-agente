@@ -3033,9 +3033,10 @@ console.log('graces.test.js segunda analise ok');
   // 2. o sim: a fase 2 decide pela acao da proposta, seja qual for a ferramenta que o modelo repetir (reagendar, agendar ou cancelar)
   const propR = { id: PP, acao: 'reagendar', dados: conv.final.efeitos.proposta_nova.dados };
   // como o no Contexto: a proposta so chega ao plano se a ferramenta a reivindica (in.acoes); senao chega so a `info` dela
-  const fase2 = (operacao, fala, proposta = propR, valida = true) => {
+  // (semOutro: os futuros da conversa lidos e vazios, que so o Contexto ve: libera as acoes de `acoes_sem_outro`)
+  const fase2 = (operacao, fala, proposta = propR, valida = true, semOutro = false) => {
     const e = ent({ operacao, proposta_id: PP, ...(fala === undefined ? {} : { texto_cliente: fala }) });
-    const reivindica = valida && e.acoes.split(',').includes(proposta.acao);
+    const reivindica = valida && (e.acoes.split(',').includes(proposta.acao) || (semOutro && (e.acoes_sem_outro || '').split(',').includes(proposta.acao)));
     return g.bvGPlano(e, { pedido: ped(), ...(reivindica ? { proposta } : {}), info: { estado: 'pendente', acao: proposta.acao, valida, mesmo_turno: false, antes_da_pergunta: false } }, c);
   };
   const agendaC = [{ idAgenda: 'ag03', horaInicio: '2026-12-03T12:00:00', idServico: 'sv-adulto', idProfissional: 'rod' }];
@@ -3228,7 +3229,7 @@ console.log('graces.test.js segunda analise ok');
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PP }, cfg).in.acoes, g.BVG_ACOES.cancelar); // sem a fala do turno tambem
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', id_opcao_agendamento: '1', texto_cliente: 'cancela' }, cfg).in.acoes, undefined); // fase 1 nao reivindica
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', id_opcao_agendamento: '1', texto_cliente: 'pode cancelar' }, cfg).in.sim_no_cancelar, undefined); // nem leva a marca
-  for (const campo of ['acoes', 'sim_no_cancelar']) assert.equal(g.bvGNormalizar({ ...base, operacao: 'agendar', proposta_id: PP, [campo]: 'agendar' }, cfg).resultado.code, 'campo_desconhecido');
+  for (const campo of ['acoes', 'sim_no_cancelar', 'acoes_sem_outro']) assert.equal(g.bvGNormalizar({ ...base, operacao: 'agendar', proposta_id: PP, [campo]: 'agendar' }, cfg).resultado.code, 'campo_desconhecido');
   // pelo cancelar a proposta de cancelar segue reivindicada, com a regra dela (27/11): a marca so tira as que nao sao de cancelar
   assert.deepEqual([f2n('pode cancelar', 'cancelar').in.sim_no_cancelar, f2n('pode cancelar', 'cancelar').in.acoes, f2n('Cancelar mesmo', 'cancelar').in.acoes], [true, 'cancelar,cancelar_conjunto', 'cancelar,cancelar_conjunto']);
   assert.deepEqual(fase2('cancelar', 'pode cancelar', propC).reqs.map((q) => q.path), ['/agenda/agendamentos']);
@@ -3242,6 +3243,31 @@ console.log('graces.test.js segunda analise ok');
     assert.equal(fase2('agendar', 'O do dia 03/12 pode cancelar', prop, false).final.resultado.code, 'proposta_expirada', prop.acao); // vencida: refazer o resumo
     assert.ok(fase2('agendar', 'sim, e pode cancelar o de quinta', prop).reqs, prop.acao); // com o sim antes, executa como sempre (a sequencia tambem)
   }
+  // Quem NAO tem outro agendamento futuro (owner, 28/11 a noite): o "cancelar" da fala nao tem a que se referir, e a ressalva antes
+  // do sim voltou a confirmar o agendamento novo e a sequencia, como antes de 28/11 ("se precisar eu desmarco depois, pode confirmar"
+  // devolvia a pergunta "é para cancelar o que ele já tem?" a quem nao tinha nada marcado). A entrada so diz QUAIS acoes saem da regra
+  // (acoes_sem_outro: o agendamento novo; nunca remarcar nem trocar, e so pela ferramenta agendar); quem sabe se ha outro agendamento
+  // e a consulta do Contexto (pedido.futuros lidos e vazios), na propria reivindicacao
+  const RESSALVA = ['se precisar eu desmarco depois, pode confirmar', 'qualquer coisa eu cancelo, pode marcar', 'se eu precisar cancelar eu aviso, pode marcar', 'se der ruim eu cancelo, mas pode marcar sim',
+    'caso eu precise desmarcar eu falo, pode agendar'];
+  for (const t of RESSALVA) {
+    assert.deepEqual([f2n(t).in.sim_no_cancelar, f2n(t).in.acoes, f2n(t).in.acoes_sem_outro], [true, '', 'agendar,agendar_conjunto'], t);
+    assert.deepEqual([f2n(t, 'reagendar').in.acoes, f2n(t, 'reagendar').in.acoes_sem_outro], ['', ''], t); // o reagendar so traz remarcacao e troca: nada sai da regra
+    assert.deepEqual([f2n(t, 'cancelar').ok ? f2n(t, 'cancelar').in.acoes_sem_outro : ''], [''], t);
+    for (const prop of [propA, propS]) {
+      assert.ok(fase2('agendar', t, prop, true, true).reqs, `${prop.acao}: ${t}`); // sem outro agendamento: executa
+      fechada(fase2('agendar', t, prop), `${prop.acao}: ${t}`); // com outro agendamento (ou sem saber): a pergunta fechada, como em 28/11
+      assert.equal(fase2('agendar', t, prop, false, true).final.resultado.code, 'proposta_expirada', t); // vencida nao executa nem assim
+    }
+    // remarcar e trocar nao mudam, com ou sem outro agendamento: o que esta sendo movido pode ser o alvo do "só cancela"
+    for (const [prop, op] of [[propR, 'reagendar'], [propR, 'agendar'], [propT, 'agendar'], [propT, 'reagendar']]) fechada(fase2(op, t, prop, true, true), `${prop.acao} por ${op}: ${t}`);
+  }
+  // o incidente de 25/11 nao volta: so executa para quem nao tem outro agendamento; a proposta de cancelar segue com a regra dela
+  for (const t of ['O do dia 03/12 pode cancelar', 'ok, cancela esse', 'pode cancelar o outro', 'sim cancela o outro']) for (const prop of [propA, propS]) fechada(fase2('agendar', t, prop), `${prop.acao}: ${t}`);
+  assert.equal(fase2('cancelar', 'sim', propC, true, true).final.resultado.code, 'cliente_nao_disse_cancelar');
+  // sem a regra em jogo (sim antes do cancelar, ou sem citar cancelar) a entrada nao manda lista nenhuma a mais
+  for (const t of ['sim', 'pode marcar, qualquer coisa eu cancelo', 'sim, e pode cancelar o de quinta']) assert.equal(f2n(t).in.acoes_sem_outro, undefined, t);
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'agendar', id_opcao_horario: '1', texto_cliente: 'pode cancelar' }, cfg).in.acoes_sem_outro, undefined); // nem na fase 1
   // a info sem a acao ou sem a validade (contexto de antes desta versao) cai na recusa de sempre; os outros motivos vem antes
   const naoReiv = (fala, info) => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: fala }), { pedido: ped(), info }, c).final;
   for (const info of [{ estado: 'pendente', mesmo_turno: false }, { estado: 'pendente', acao: 'agendar', mesmo_turno: false }, { estado: 'pendente', valida: true, mesmo_turno: false }]) assert.equal(naoReiv('pode cancelar', info).resultado.code, 'proposta_expirada');

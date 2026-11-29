@@ -144,7 +144,7 @@ class BvGraces(unittest.TestCase):
         self.assertNotIn("$json.in.operacao", rep)
         self.assertIn("if (v.proposta_id !== undefined) v.acoes = BVG_ACOES[v.operacao] || '';", self.js)
         self.assertIn("const BVG_ACOES = { agendar: 'agendar,trocar_servico,agendar_conjunto,reagendar', reagendar: 'reagendar,trocar_servico', cancelar: 'cancelar,cancelar_conjunto,reagendar,trocar_servico' };", self.js)
-        self.assertIn("AND acao = ANY(string_to_array($5::text, ','))", self.nos["Contexto"]["parameters"]["query"])  # a reivindicacao continua pela acao da proposta
+        self.assertIn("AND (acao = ANY(string_to_array($5::text, ',')) OR (", self.nos["Contexto"]["parameters"]["query"])  # a reivindicacao continua pela acao da proposta
 
     def test_cancelar_com_agendar_pendente_vira_remarcacao(self):
         # PROD, 25/11: com um agendar aguardando o sim, o cliente pediu para cancelar o outro agendamento; a proposta de agendar virou
@@ -158,7 +158,7 @@ class BvGraces(unittest.TestCase):
         # validade por `v`; `i`, a info da proposta pedida, com a acao e se ainda vale; e a selecao, em que `pendente` le direto de `v`.
         consulta = (
             "WITH v AS (SELECT id, acao, dados, turno_id FROM propostas WHERE contato_id = $1::bigint AND estado = 'pendente' AND (criada_em > now() - make_interval(mins => $4::int) OR EXISTS (SELECT 1 FROM conversas r WHERE r.contato_id = $1::bigint AND r.retomada_em > propostas.criada_em AND r.retomada_em > now() - make_interval(mins => $6::int))))"
-            ", k AS (UPDATE propostas SET estado = 'executando', atualizada_em = now() WHERE id::text = $2::text AND contato_id = $1::bigint AND estado = 'pendente' AND turno_id::text <> $3::text AND acao = ANY(string_to_array($5::text, ',')) AND id IN (SELECT id FROM v) AND EXISTS (SELECT 1 FROM mensagens e WHERE e.contato_id = $1::bigint AND e.direcao = 'entrada' AND e.turno_id::text = $3::text AND e.criado_em > (SELECT min(s.criado_em) FROM mensagens s WHERE s.contato_id = $1::bigint AND s.direcao = 'saida' AND s.criado_em >= propostas.criada_em)) RETURNING id::text AS id, acao, dados)"
+            ", k AS (UPDATE propostas SET estado = 'executando', atualizada_em = now() WHERE id::text = $2::text AND contato_id = $1::bigint AND estado = 'pendente' AND turno_id::text <> $3::text AND (acao = ANY(string_to_array($5::text, ',')) OR (acao = ANY(string_to_array($8::text, ',')) AND EXISTS (SELECT 1 FROM conversas o WHERE o.contato_id = $1::bigint AND o.pedido->'futuros' = '[]'::jsonb))) AND id IN (SELECT id FROM v) AND EXISTS (SELECT 1 FROM mensagens e WHERE e.contato_id = $1::bigint AND e.direcao = 'entrada' AND e.turno_id::text = $3::text AND e.criado_em > (SELECT min(s.criado_em) FROM mensagens s WHERE s.contato_id = $1::bigint AND s.direcao = 'saida' AND s.criado_em >= propostas.criada_em)) RETURNING id::text AS id, acao, dados)"
             ", i AS (SELECT estado, acao, id IN (SELECT id FROM v) AS valida, turno_id::text = $3::text AS mesmo_turno, NOT EXISTS (SELECT 1 FROM mensagens e WHERE e.contato_id = $1::bigint AND e.direcao = 'entrada' AND e.turno_id::text = $3::text AND e.criado_em > (SELECT min(s.criado_em) FROM mensagens s WHERE s.contato_id = $1::bigint AND s.direcao = 'saida' AND s.criado_em >= propostas.criada_em)) AS antes_da_pergunta FROM propostas WHERE id::text = $2::text AND contato_id = $1::bigint) "
             "SELECT c.pedido, c.opcoes, (SELECT to_jsonb(k) FROM k) AS proposta, (SELECT to_jsonb(i) FROM i) AS info, (SELECT ticket_id FROM contatos WHERE id = x.cid) AS ticket_id, jsonb_build_object('agendados', (SELECT count(*)::int FROM propostas WHERE contato_id = x.cid AND acao IN ('agendar', 'agendar_conjunto') AND estado = 'executada' AND atualizada_em >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')) AS dia, "
             '(SELECT COALESCE(jsonb_object_agg(r.prof, r.em), \'{}\'::jsonb) FROM (SELECT it.prof, to_char(max(p.atualizada_em) AT TIME ZONE \'UTC\', \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS em FROM propostas p CROSS JOIN LATERAL (SELECT DISTINCT e ->> \'idProfissional\' AS prof FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p.dados -> \'itens\') = \'array\' THEN p.dados -> \'itens\' ELSE jsonb_build_array(p.dados) END) e WHERE e @> \'{"indicado": true}\'::jsonb AND e ->> \'idProfissional\' IS NOT NULL) it WHERE $7::int > 0 AND p.estado = \'executada\' AND p.acao IN (\'agendar\', \'agendar_conjunto\', \'reagendar\', \'trocar_servico\') AND p.atualizada_em >= now() - make_interval(days => $7::int) GROUP BY it.prof) r) AS rodizio, '
@@ -167,7 +167,14 @@ class BvGraces(unittest.TestCase):
         self.assertEqual(q, consulta)
         self.assertEqual((q.count("make_interval(mins => $4::int)"), q.count("make_interval(mins => $6::int)"), q.count("FROM propostas p ")), (1, 1, 1))  # so o rodizio rele propostas com alias
         self.assertEqual(q.count(" AS pendente"), 1)
-        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", q)}), list(range(1, 8)))  # os mesmos 7 parametros: a validade e a do $4
+        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", q)}), list(range(1, 9)))  # a validade e a do $4; o 8o so existe na reivindicacao
+        # Quem nao tem outro agendamento futuro (owner, 28/11 a noite): a reivindicacao ganhou uma saida, e so ela. A condicao de
+        # sempre fica inteira dentro do parentese; a saida exige a acao na lista do 8o parametro (o agendamento novo, que a entrada so
+        # manda quando a fala cita cancelar sem sim antes) E os futuros da conversa lidos e vazios. Sem a leitura (chave ausente, nula,
+        # sem conversa) a regra de 28/11 segue valendo. Com o 8o parametro vazio, que e todo o resto, nada muda
+        self.assertEqual(q.count("$8"), 1)
+        self.assertEqual(q.count("o.pedido->'futuros' = '[]'::jsonb"), 1)
+        self.assertTrue(self.nos["Contexto"]["parameters"]["options"]["queryReplacement"].endswith(" : 0, $json.in.acoes_sem_outro || ''] }}"))
         self.assertEqual(q.count("("), q.count(")"))
         # a subconsulta le no maximo uma linha: o indice unico parcial de pendentes por contato
         self.assertIn("CREATE UNIQUE INDEX IF NOT EXISTS propostas_pendente_unica_idx ON propostas (contato_id) WHERE estado = 'pendente';", ler("db/migrations/0006_agente.sql"))
@@ -248,13 +255,15 @@ class BvGraces(unittest.TestCase):
         antes = {"agendar": "agendar,trocar_servico,agendar_conjunto,reagendar", "reagendar": "reagendar,trocar_servico", "cancelar": "cancelar,cancelar_conjunto,reagendar,trocar_servico"}
         for op, acoes in antes.items():
             pr = params({"operacao": op, "proposta_id": PID, "texto_cliente": "sim"})
-            self.assertEqual((len(pr), pr[0], pr[1], pr[2], pr[3], pr[4]), (7, "1", PID, "33333333-3333-4333-8333-333333333333", cfg["proposta"]["validade_min"], acoes), op)
+            self.assertEqual((len(pr), pr[0], pr[1], pr[2], pr[3], pr[4], pr[7]), (8, "1", PID, "33333333-3333-4333-8333-333333333333", cfg["proposta"]["validade_min"], acoes, ""), op)
             self.assertEqual(params({"operacao": op, "proposta_id": PID})[4], acoes, op)  # sem a fala do turno tambem
         self.assertEqual(params({"operacao": "cancelar", "id_opcao_agendamento": "1"})[1:5:3], ["", ""])  # fase 1: sem proposta e sem acoes
-        self.assertEqual(params({"operacao": "agendar", "proposta_id": PID, "texto_cliente": "O do dia 03/12 pode cancelar"})[4], "")
-        self.assertEqual(params({"operacao": "reagendar", "proposta_id": PID, "texto_cliente": "pode cancelar o do dia 03"})[4], "")
-        self.assertEqual(params({"operacao": "cancelar", "proposta_id": PID, "texto_cliente": "pode cancelar"})[4], "cancelar,cancelar_conjunto")
-        self.assertEqual(params({"operacao": "agendar", "proposta_id": PID, "texto_cliente": "sim, e pode cancelar o de quinta"})[4], antes["agendar"])
+        self.assertEqual(params({"operacao": "agendar", "proposta_id": PID, "texto_cliente": "O do dia 03/12 pode cancelar"})[4::3], ["", "agendar,agendar_conjunto"])
+        self.assertEqual(params({"operacao": "agendar", "proposta_id": PID, "texto_cliente": "se precisar eu desmarco depois, pode confirmar"})[4::3], ["", "agendar,agendar_conjunto"])
+        self.assertEqual(params({"operacao": "reagendar", "proposta_id": PID, "texto_cliente": "pode cancelar o do dia 03"})[4::3], ["", ""])
+        self.assertEqual(params({"operacao": "cancelar", "proposta_id": PID, "texto_cliente": "pode cancelar"})[4::3], ["cancelar,cancelar_conjunto", ""])
+        self.assertEqual(params({"operacao": "cancelar", "id_opcao_agendamento": "1"})[7], "")
+        self.assertEqual(params({"operacao": "agendar", "proposta_id": PID, "texto_cliente": "sim, e pode cancelar o de quinta"})[4::3], [antes["agendar"], ""])
 
     def test_fase2_reivindica_propostas_de_conjunto(self):  # achado do roteiro r7/r9: conjunto nunca era reivindicado
         i = self.js.index("const BVG_ACOES")
@@ -528,6 +537,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         # que o proprio agente cancelou ou remarcou (o motivo que o bv-graces grava nelas); os outros motivos sao de agendamento que existe
         self.assertEqual(self.nos["Reler opcoes"]["parameters"]["query"],
                          "SELECT opcoes, EXISTS (SELECT 1 FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado = 'pendente' AND p.turno_id = $2::uuid AND p.acao NOT LIKE 'cancelar%') AS proposta_nova, "
+                         "EXISTS (SELECT 1 FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado = 'pendente' AND p.acao NOT LIKE 'cancelar%') AS proposta_pendente, "
                          "pedido->'futuros' AS futuros, "
                          "(SELECT COALESCE(jsonb_agg(p.dados), '[]'::jsonb) FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado IN ('executada', 'parcial') AND p.atualizada_em > now() - interval '1 day') AS escritas, "
                          "(SELECT COALESCE(jsonb_agg(DISTINCT to_char(m.inicio, 'YYYY-MM-DD\"T\"HH24:MI')), '[]'::jsonb) FROM mensagens_agendadas m WHERE m.contato_id = $1::bigint AND m.situacao <> 'cancelada' AND COALESCE(m.motivo, '') NOT IN ('cancelada_agente', 'reagendada') "
@@ -571,8 +581,8 @@ class EntregarRajadaAgente(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr[:500])
             return json.loads(r.stdout)[0]
 
-        def compor(texto, reler, historico=(), retorno=False):
-            refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": None, "historico": list(historico)}], "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": False, "retorno": retorno}],
+        def compor(texto, reler, historico=(), retorno=False, sessao_nova=False):
+            refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": None, "historico": list(historico)}], "Preparar": [{"sessao_nova": sessao_nova, "primeira_da_sessao": False, "escolheu_opcao": False, "retorno": retorno}],
                     "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "28/11 está confirmado", "recebida_em": "2026-11-25T18:29:00.000Z"}]}]}
             return rodar("Compor", [dict({"opcoes": None, "proposta_nova": False}, **reler)], refs)
         falsa = "Perfeito! Recebi sua confirmação para sábado, 28/11, às 09:20, com o Rodrigo."
@@ -598,6 +608,23 @@ class EntregarRajadaAgente(unittest.TestCase):
         parafrase = "O corte fica agendado para sábado, 28/11, às 09:20. Posso confirmar?"
         self.assertEqual(set(compor(parafrase, {"proposta_nova": True}).keys()), {"saida", "laco"})
         self.assertEqual(compor(parafrase, {"proposta_nova": False})["sem_lastro"], "28/11 09:20")
+        # Proposta pendente de turno ANTERIOR (28/11 a noite): a pergunta fechada ("o horário ... está reservado aguardando a sua
+        # confirmação") caia na populacao principal, igual a uma afirmacao falsa. Agora o turno em que o agente tem uma proposta
+        # pendente diante de si sai como com_proposta. So a marca muda: a mensagem e avaliada normalmente (a que termina perguntando
+        # so fica de fora no turno que criou a proposta), e "Agendado ...! Posso ajudar em algo mais?" segue contando
+        fechada = "O horário de sábado, 05/12 às 09:20 com o Rodrigo está reservado aguardando a sua confirmação. Você confirma este novo ou é para cancelar o de quinta?"
+        anterior = {"proposta_nova": False, "proposta_pendente": True, "futuros": [{"horaInicio": "2026-12-03T12:00:00"}]}
+        self.assertEqual([compor(fechada, anterior)[k] for k in ("sem_lastro", "com_proposta")], ["05/12 09:20", True])
+        self.assertEqual([compor(fechada, dict(anterior, proposta_pendente=False))[k] for k in ("sem_lastro", "com_proposta")], ["05/12 09:20", False])  # sem proposta nenhuma: populacao principal
+        dito = "Agendado para 05/12 às 09:20! Posso ajudar em algo mais?"
+        self.assertEqual([compor(dito, anterior)[k] for k in ("sem_lastro", "com_proposta")], ["05/12 09:20", True])
+        self.assertEqual(set(compor(dito, dict(anterior, proposta_nova=True)).keys()), {"saida", "laco"})  # no turno que criou a proposta, a mensagem que pergunta e o resumo
+        # em sessao nova o agente nao tem a proposta antiga no contexto (a linha "Confirmação pendente" nao sai): populacao principal;
+        # a proposta criada neste turno vale em qualquer sessao
+        self.assertIs(compor(fechada, anterior, sessao_nova=True)["com_proposta"], False)
+        self.assertIs(compor("Agendado! Seu corte ficou marcado para sábado, 28/11, às 09:20.", {"proposta_nova": True, "proposta_pendente": True}, sessao_nova=True)["com_proposta"], True)
+        self.assertEqual(compor(fechada, anterior)["saida"], compor(fechada, {})["saida"])  # e o texto e o mesmo
+        self.assertIn("(!rec.sessaoNova && ctx.pendente ? '\\nConfirmação pendente (dado): proposta_id='", self.nos["Preparar"]["parameters"]["jsCode"])  # a mesma condicao do contexto
         # sem as colunas novas (contexto de antes desta versao) e com valores estranhos, a conta nao derruba o no
         self.assertEqual(compor(falsa, {})["sem_lastro"], "28/11 09:20")
         for estranho in ({"futuros": "x", "escritas": 5, "lembretes": {"a": 1}}, {"futuros": [None, 3], "escritas": [None, "y", {"itens": "z"}], "lembretes": [None, 7]}):
@@ -714,7 +741,7 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         # terceira vez (owner, 24/11): nao sai mais a oferta da equipe; o Compor so marca o laco e o ramo Laco? transfere
         self.assertIn("const laco = bvTerceiraVez(out, histC, antes, ofertaNova, composta.some((x) => x.tipo === 'lista')) && !bvCorrida(($('Gatilho').first().json || {}).itens, histC) && !($('Preparar').first().json.escolheu_opcao && !bvOfereceEquipe(out));", self.nos["Compor"]["parameters"]["jsCode"])  # quem tocou numa opcao nao e transferido pelo laco (PROD, 24/11)
         self.assertIn("const lacoFinal = laco && !$('Preparar').first().json.retorno;", self.nos["Compor"]["parameters"]["jsCode"])
-        self.assertIn("return [{ json: { saida, laco: lacoFinal, ...(semLastro ? { sem_lastro: semLastro, com_proposta: !!rel.proposta_nova } : {}) } }];", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("return [{ json: { saida, laco: lacoFinal, ...(semLastro ? { sem_lastro: semLastro, com_proposta: comProposta } : {}) } }];", self.nos["Compor"]["parameters"]["jsCode"])
         # turno de retorno: resposta que diz que o pedido ficou com a equipe e trocada pelo texto configurado (27/11)
         self.assertIn("if ($('Preparar').first().json.retorno && (bvPrometeEquipe(out) || bvBarbeiroHumano({ nome: out }, {{BV:graces.barbeiros_humanos}}))) saida = [{ n: 1, tipo: 'texto', texto: \"{{BV:textos.retorno_sem_equipe}}\" }];", self.nos["Compor"]["parameters"]["jsCode"])
         for amb in ("integracao", "producao"):
@@ -972,16 +999,16 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
         for trecho in ("AS rodizio", "e @> '{\"indicado\": true}'::jsonb", "p.estado = 'executada'", "p.acao IN ('agendar', 'agendar_conjunto', 'reagendar', 'trocar_servico')",
                        "p.atualizada_em >= now() - make_interval(days => $7::int)", "$7::int > 0"):
             self.assertIn(trecho, q)  # janela e chave de ligar por parametro ($7): nada concatenado no SQL
-        self.assertNotRegex(q, r"\$8")
+        self.assertNotRegex(q, r"\$9")
         self.assertEqual(q.count("("), q.count(")"))
-        self.assertTrue(rep.endswith("{{BV:retomada.resposta_max_min}}, '{{BV:graces.rodizio.ligado}}' === 'True' ? Math.min(365, Math.max(1, parseInt('{{BV:graces.rodizio.janela_dias}}', 10) || 30)) : 0] }}"))
+        self.assertTrue(rep.endswith("{{BV:retomada.resposta_max_min}}, '{{BV:graces.rodizio.ligado}}' === 'True' ? Math.min(365, Math.max(1, parseInt('{{BV:graces.rodizio.janela_dias}}', 10) || 30)) : 0, $json.in.acoes_sem_outro || ''] }}"))
         self.assertIn("rodizio: { ligado: '{{BV:graces.rodizio.ligado}}' === 'True' }", ler("workflows/shared/config.js"))
         self.assertEqual([c["graces"]["rodizio"] for c in self.cfgs.values()], [{"ligado": True, "janela_dias": 30}] * 2)
         # barbeiro habitual (26/11/2026): a chave chega ao no pelo config.js e vale 5 nos dois ambientes
         self.assertIn("habitual: { visitas: parseInt('{{BV:graces.habitual.visitas}}', 10) || 5 }", ler("workflows/shared/config.js"))
         self.assertEqual([c["graces"]["habitual"] for c in self.cfgs.values()], [{"visitas": 5}] * 2)
-        # o Contexto tem 7 parametros, na ordem certa: o 7o e a janela (0 = desligado), calculada no no e nunca concatenada no SQL
-        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", q)}), list(range(1, 8)))
+        # o Contexto tem 8 parametros, na ordem certa: o 7o e a janela (0 = desligado), calculada no no e nunca concatenada no SQL
+        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", q)}), list(range(1, 9)))
         self.assertIn("{{BV:retomada.resposta_max_min}}, '{{BV:graces.rodizio.ligado}}'", rep)
         self.assertNotIn("{{BV:", q)
         self.assertNotIn("janela_dias", q)

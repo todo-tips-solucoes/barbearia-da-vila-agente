@@ -113,6 +113,8 @@ function bvgConfirmou(texto, operacao, soDito) {
 // cancelar o de quinta", "pode marcar, qualquer coisa eu cancelo", "sim, tem taxa de cancelamento?". Sem ele, nenhuma ferramenta
 // reivindica proposta que nao e de cancelar (bvGNormalizar): a proposta segue pendente e a fase 2 devolve a pergunta fechada.
 // E a ultima volta desta regra por frase (owner, 28/11): o que ela nao alcanca esta em docs/melhorias-atendimento.md, "Limites".
+// A regra so vale para quem tem outro agendamento futuro (owner, 28/11 a noite): sem nenhum, o "cancelar" da fala nao tem a que se
+// referir, e "se precisar eu desmarco depois, pode confirmar" voltou a confirmar o agendamento novo (acoes_sem_outro, bvGNormalizar).
 const BVG_ORACAO_CANC = new RegExp(`(?:(?:[a-z]+\\s+){0,2}|[a-z]+,\\s*)${BVG_RAD_CANC}[a-z]*`);
 function bvgCancelarSemSimAntes(texto) {
   const { t } = bvgFala(texto), k = t.search(BVG_ORACAO_CANC);
@@ -162,8 +164,13 @@ function bvGNormalizar(raw, cfg) {
   // sim_no_cancelar: a fala cita cancelar e o sim, se existe, nao vem antes (bvgCancelarSemSimAntes). A ferramenta so reivindica
   // proposta de cancelar; a de agendar, de sequencia, de remarcar e de trocar seguem pendentes, e a recusa (pergunta fechada) sai no
   // bvgFase2. A proposta de cancelar segue com a regra dela (o cancelamento dito, so_sim).
+  // acoes_sem_outro: o agendamento novo (um ou em sequencia) que a ferramenta ainda reivindica quando o cliente NAO tem outro
+  // agendamento futuro. Quem sabe disso e o Contexto do bv-graces, na propria reivindicacao: os futuros da conversa lidos e vazios
+  // (pedido.futuros = []); sem a leitura, a regra de cima segue valendo. Remarcar e trocar nunca entram: o agendamento que esta
+  // sendo movido pode ser o alvo do "só cancela".
   if (v.proposta_id !== undefined && bvgCancelarSemSimAntes(v.texto_cliente)) {
     v.sim_no_cancelar = true;
+    v.acoes_sem_outro = v.acoes.split(',').filter((a) => /^agendar/.test(a)).join(',');
     v.acoes = v.acoes.split(',').filter((a) => /^cancelar/.test(a)).join(',');
   }
   if (bvgCabeloEBarba(v.texto_cliente)) v.cabelo_barba = true; // derivado da fala: nao esta em BVG_CAMPOS, nao entra de fora
