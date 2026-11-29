@@ -66,10 +66,6 @@ function bvgDepoisDas(texto, hora) {
 // fala do cliente no turno tem um sim; e condicao necessaria, nao suficiente: com um sim no texto, quem decide continua sendo o modelo.
 // Sim que nao esta na lista custa uma pergunta a mais ("posso confirmar?"); um agendamento sem consentimento custa mais.
 const BVG_SIM = /(?:^|[^a-z])(?:s|ss+|si+m+|isso|pode|podemos|confirm[a-z]*|fech[a-z]*|ok+|okay|blz|beleza|claro|certo|certinho|perfeito|otimo|show|top|bora|vamos|vamo|manda|marc[a-z]*|agend[a-z]*|remarc[a-z]*|quero|combinado|uhum|aham|ta|exat[a-z]*|corret[a-z]*|positivo|feito|demorou|yes|aceito|joia|por favor|com certeza|esta bom|tudo bem|tudo certo|de acordo|esse mesmo|essa mesma|isso mesmo|mais um)(?:$|[^a-z])/;
-// Quem manda marcar ou agendar, so o verbo ("o agendamento" e "o horário marcado" nao sao ordem): bvgConfirmou e BVG_SIM_ATO
-const BVG_VERBO_AGENDAR = 'marc(?:a|ar|o)|marque|agend(?:a|ar|e|o)';
-// O sim que nomeia o ato (confirmar, marcar, agendar, so o verbo): subconjunto do BVG_SIM (o "marque" so vale com outro sim na fala)
-const BVG_SIM_ATO = new RegExp(`(?:^|[^a-z])(?:confirm(?:a|ar|o|e)|${BVG_VERBO_AGENDAR})(?:$|[^a-z])`);
 // Negacao ou espera ao lado do sim ("não quero mais", "espera, não marca ainda", "tá caro, deixa") tambem nao confirma (revisao de
 // seguranca, 19/11): a barreira nao pode devolver ao modelo, sozinho, justamente a recusa.
 const BVG_EMOJI_SIM = /[👍👌✅🤝]/u;
@@ -108,7 +104,7 @@ function bvgConfirmou(texto, operacao, soDito) {
   // sim generico (so a pergunta direta o aceita): quem manda marcar, remarcar ou agendar nao esta dizendo sim ao cancelamento
   // ("marca pra segunda então", "agenda outro pra mim" passavam por "marca" e "agenda" estarem na lista do sim, 27/11). So o verbo:
   // "sim, o agendamento de sábado" e "sim, o horário marcado" respondem a pergunta direta.
-  return !soDito && sim && !new RegExp(`remarc|(?:^|[^a-z])(?:${BVG_VERBO_AGENDAR})(?:$|[^a-z])`).test(t);
+  return !soDito && sim && !/remarc|(?:^|[^a-z])(?:marc(?:a|ar|o)|marque|agend(?:a|ar|e|o))(?:$|[^a-z])/.test(t);
 }
 // Fala que cita cancelar sem um sim ANTES disso (PROD, 25/11: "o do dia 03/12 pode cancelar" passava por "pode" e "ok, cancela esse"
 // por "ok", como sim a um agendamento novo; e, diante do resumo "Remarcar de 03/12 para 28/11", "pode cancelar mesmo", "só cancela
@@ -117,18 +113,11 @@ function bvgConfirmou(texto, operacao, soDito) {
 // cancelar o de quinta", "pode marcar, qualquer coisa eu cancelo", "sim, tem taxa de cancelamento?". Sem ele, nenhuma ferramenta
 // reivindica proposta que nao e de cancelar (bvGNormalizar): a proposta segue pendente e a fase 2 devolve a pergunta fechada.
 // E a ultima volta desta regra por frase (owner, 28/11): o que ela nao alcanca esta em docs/melhorias-atendimento.md, "Limites".
-// Para quem NAO tem outro agendamento futuro (owner, 28/11 a noite), diante de um agendamento novo, o sim vale tambem DEPOIS da
-// oracao, desde que fora dela e nomeando o ato (bvgSimForaDoCancelar): "se precisar eu desmarco depois, pode confirmar" voltou a
-// confirmar; "quero só cancelar" e "ok, cancela esse" (o sim dentro da oracao) e "cancela por favor" e "cancela mesmo, ok" (o sim de
-// cortesia) seguem sem confirmar nada (acoes_sem_outro, bvGNormalizar). Aqui a lista estreita o que LIBERA: o que nao casa custa
-// uma pergunta e nenhuma escrita.
 const BVG_ORACAO_CANC = new RegExp(`(?:(?:[a-z]+\\s+){0,2}|[a-z]+,\\s*)${BVG_RAD_CANC}[a-z]*`);
 function bvgCancelarSemSimAntes(texto) {
   const { t } = bvgFala(texto), k = t.search(BVG_ORACAO_CANC);
   return k >= 0 && !BVG_SIM.test(t.slice(0, k));
 }
-// O sim que nomeia o ato em algum trecho da fala que sobra depois de tirar TODAS as oracoes do cancelar (o split corta em cada uma)
-const bvgSimForaDoCancelar = (texto) => bvgFala(texto).t.split(BVG_ORACAO_CANC).some((x) => BVG_SIM_ATO.test(x));
 
 function bvGNormalizar(raw, cfg) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -173,14 +162,8 @@ function bvGNormalizar(raw, cfg) {
   // sim_no_cancelar: a fala cita cancelar e o sim, se existe, nao vem antes (bvgCancelarSemSimAntes). A ferramenta so reivindica
   // proposta de cancelar; a de agendar, de sequencia, de remarcar e de trocar seguem pendentes, e a recusa (pergunta fechada) sai no
   // bvgFase2. A proposta de cancelar segue com a regra dela (o cancelamento dito, so_sim).
-  // acoes_sem_outro: o agendamento novo (um ou em sequencia) que a ferramenta ainda reivindica quando o cliente NAO tem outro
-  // agendamento futuro E a fala traz, fora da oracao do cancelar, um sim que nomeia o ato (bvgSimForaDoCancelar); sem ele, sai vazia. Quem sabe
-  // do outro agendamento e o Contexto do bv-graces, na propria reivindicacao: os futuros da conversa lidos e vazios
-  // (pedido.futuros = []); sem a leitura, a regra de cima segue valendo. Remarcar e trocar nunca entram: o agendamento que esta
-  // sendo movido pode ser o alvo do "só cancela".
   if (v.proposta_id !== undefined && bvgCancelarSemSimAntes(v.texto_cliente)) {
     v.sim_no_cancelar = true;
-    v.acoes_sem_outro = bvgSimForaDoCancelar(v.texto_cliente) ? v.acoes.split(',').filter((a) => /^agendar/.test(a)).join(',') : '';
     v.acoes = v.acoes.split(',').filter((a) => /^cancelar/.test(a)).join(',');
   }
   if (bvgCabeloEBarba(v.texto_cliente)) v.cabelo_barba = true; // derivado da fala: nao esta em BVG_CAMPOS, nao entra de fora
@@ -1067,14 +1050,13 @@ function bvgFase2(i, ctx, cfg, chamar) {
     // e uma pergunta fechada com as duas saidas, sem mandar chamar cancelar agora: a fase 1 do cancelar substituiria a proposta de
     // sequencia (que nao converte) e a lista de cancelamento sairia em resposta a quem talvez tenha dito sim.
     if (i.sim_no_cancelar && f.valida && f.acao && !/^cancelar/.test(f.acao)) {
-      const novo = /^agendar/.test(f.acao);
-      // sem outro agendamento (futuros lidos e vazios, a mesma leitura da reivindicacao) nao ha o que cancelar: a duvida e so se ele desistiu
-      return bvgFim(bvgRecusa('cliente_nao_confirmou', novo && Array.isArray(ctx.pedido.futuros) && !ctx.pedido.futuros.length
-        ? 'a mensagem do cliente fala em cancelar e não traz um sim a este resumo fora disso: nada foi feito na agenda e o resumo segue aguardando. Ele não tem outro agendamento marcado. Não escolha por ele: pergunte, numa frase só, se ele confirma este agendamento novo ou se desistiu dele (peça a resposta em uma palavra: sim ou não). Com o sim, chame esta ferramenta de novo com o proposta_id'
-        : `a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. Não escolha por ele: pergunte, numa frase só, ${novo
+      const novo = /^agendar/.test(f.acao), falha = { falha: { motivo: 'graces|sim_so_no_cancelar', operacao: i.operacao, code: 'cliente_nao_confirmou', status: 0, trace: null } };
+      // sem outro agendamento (futuros lidos e vazios) nao ha o que cancelar: a duvida e so se ele confirma ou desistiu (28/11 a noite)
+      if (novo && Array.isArray(ctx.pedido.futuros) && !ctx.pedido.futuros.length) return bvgFim(bvgRecusa('cliente_nao_confirmou', 'a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. Ele não tem outro agendamento marcado. Não escolha por ele: pergunte, numa frase só, se ele confirma este agendamento novo ou se desistiu dele (peça a resposta em uma palavra: sim ou não). Com o sim, chame esta ferramenta de novo com o proposta_id'), falha);
+      return bvgFim(bvgRecusa('cliente_nao_confirmou', `a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. Não escolha por ele: pergunte, numa frase só, ${novo
         ? 'se ele confirma este agendamento novo (o que ele já tem continua marcado) ou se é para cancelar o que ele já tem'
         : 'se ele confirma o resumo (o agendamento sai do horário atual e fica no novo) ou se prefere só cancelar, sem o horário novo'} (peça a resposta em uma palavra: sim ou cancelar). Com o sim ao resumo, chame esta ferramenta de novo com o proposta_id. Se for para cancelar, chame cancelar com o id_opcao_agendamento (meus_agendamentos antes, se faltar o id), sem proposta_id, e siga o que a ferramenta devolver; faça isso direto, sem perguntar, só se a mensagem já diz com todas as letras que é só para cancelar ("só cancela", "cancelar mesmo")`),
-        { falha: { motivo: 'graces|sim_so_no_cancelar', operacao: i.operacao, code: 'cliente_nao_confirmou', status: 0, trace: null } });
+        falha);
     }
     return bvgFim(bvgRecusa('proposta_expirada', 'a confirmação venceu; refaça o resumo e peça de novo'), {}); // expirada: a pendente fica para o proximo "substituida"
   }
