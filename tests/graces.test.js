@@ -3265,7 +3265,13 @@ console.log('graces.test.js segunda analise ok');
   }
   // o incidente de 25/11 nao volta, com ou sem outro agendamento: o sim esta dentro da oracao do cancelar e a lista sai vazia. Sem
   // outro agendamento a pergunta fechada muda: nao ha o que cancelar, e a duvida e se ele confirma ou desistiu
-  const SO_DENTRO = ['O do dia 03/12 pode cancelar', 'ok, cancela esse', 'pode cancelar o outro', 'sim cancela o outro', 'Sim Pode cancelar o outro', 'quero só cancelar', 'pode cancelar, ok cancela'];
+  // E o sim de fora tem de nomear o ato (confirmar, marcar, agendar, so o verbo): o de cortesia depois do verbo ("cancela por favor",
+  // "cancela mesmo, ok") liberava o agendamento novo de quem estava desistindo dele; o substantivo ("o agendamento", "marcado") e
+  // "remarca" tambem nao nomeiam. A ressalva seguida de um sim generico ("qualquer coisa eu cancelo, ok") custa uma pergunta
+  const SO_DENTRO = ['O do dia 03/12 pode cancelar', 'ok, cancela esse', 'pode cancelar o outro', 'sim cancela o outro', 'Sim Pode cancelar o outro', 'quero só cancelar', 'pode cancelar, ok cancela',
+    'cancela por favor', 'cancela esse por favor', 'só cancela por favor', 'cancelar mesmo por favor', 'cancela mesmo, ok', 'cancela, tá bom?', 'melhor cancelar, ok', 'quero cancelar, ok?',
+    'cancela o agendamento por favor', 'cancela o que está marcado, por favor', 'quero cancelar a confirmação, ok', 'cancela esse, remarca pra mim', 'qualquer coisa eu cancelo, ok', 'se precisar eu desmarco, fechado',
+    'pode marcar cancela o outro', 'pode cancelar, confirma, cancela']; // as duas ultimas: o verbo do ato dentro da oracao (a primeira e a segunda)
   for (const t of SO_DENTRO) {
     assert.deepEqual([f2n(t).in.sim_no_cancelar, f2n(t).in.acoes, f2n(t).in.acoes_sem_outro], [true, '', ''], t);
     for (const prop of [propA, propS]) {
@@ -3275,6 +3281,10 @@ console.log('graces.test.js segunda analise ok');
       assert.equal(rs.final.resultado.orientacao, 'a mensagem do cliente fala em cancelar e não traz um sim a este resumo fora disso: nada foi feito na agenda e o resumo segue aguardando. Ele não tem outro agendamento marcado. Não escolha por ele: pergunte, numa frase só, se ele confirma este agendamento novo ou se desistiu dele (peça a resposta em uma palavra: sim ou não). Com o sim, chame esta ferramenta de novo com o proposta_id', t);
     }
   }
+  // cada verbo do ato libera, sozinho, depois da ressalva
+  for (const t of ['confirma', 'confirmar', 'confirmo', 'pode confirmar', 'marca', 'pode marcar', 'marque', 'agenda', 'pode agendar', 'agende']) assert.equal(f2n(`se precisar eu cancelo, ${t} sim`).in.acoes_sem_outro, 'agendar,agendar_conjunto', t);
+  // "marque" nao esta no BVG_SIM (antes da oracao nao conta como o sim de sempre), mas nomeia o ato: com outro sim na fala, libera
+  assert.deepEqual([f2n('marque, qualquer coisa eu cancelo, ok').in.sim_no_cancelar, f2n('marque, qualquer coisa eu cancelo, ok').in.acoes_sem_outro], [true, 'agendar,agendar_conjunto']);
   // a pergunta de quem nao tem outro agendamento so sai com os futuros lidos e vazios e diante do agendamento novo
   const pergDe = (pedido, acao) => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: 'quero só cancelar' }), { pedido, info: { estado: 'pendente', acao, valida: true, mesmo_turno: false } }, c).final.resultado.orientacao;
   for (const pd of [{ idCliente: 'c1' }, { idCliente: 'c1', futuros: null }, { idCliente: 'c1', futuros: {} }, ped()]) assert.match(pergDe(pd, 'agendar'), /ou se é para cancelar o que ele já tem \(peça a resposta em uma palavra: sim ou cancelar\)/);

@@ -66,6 +66,10 @@ function bvgDepoisDas(texto, hora) {
 // fala do cliente no turno tem um sim; e condicao necessaria, nao suficiente: com um sim no texto, quem decide continua sendo o modelo.
 // Sim que nao esta na lista custa uma pergunta a mais ("posso confirmar?"); um agendamento sem consentimento custa mais.
 const BVG_SIM = /(?:^|[^a-z])(?:s|ss+|si+m+|isso|pode|podemos|confirm[a-z]*|fech[a-z]*|ok+|okay|blz|beleza|claro|certo|certinho|perfeito|otimo|show|top|bora|vamos|vamo|manda|marc[a-z]*|agend[a-z]*|remarc[a-z]*|quero|combinado|uhum|aham|ta|exat[a-z]*|corret[a-z]*|positivo|feito|demorou|yes|aceito|joia|por favor|com certeza|esta bom|tudo bem|tudo certo|de acordo|esse mesmo|essa mesma|isso mesmo|mais um)(?:$|[^a-z])/;
+// Quem manda marcar ou agendar, so o verbo ("o agendamento" e "o horário marcado" nao sao ordem): bvgConfirmou e BVG_SIM_ATO
+const BVG_VERBO_AGENDAR = 'marc(?:a|ar|o)|marque|agend(?:a|ar|e|o)';
+// O sim que nomeia o ato (confirmar, marcar, agendar, so o verbo): subconjunto do BVG_SIM (o "marque" so vale com outro sim na fala)
+const BVG_SIM_ATO = new RegExp(`(?:^|[^a-z])(?:confirm(?:a|ar|o|e)|${BVG_VERBO_AGENDAR})(?:$|[^a-z])`);
 // Negacao ou espera ao lado do sim ("não quero mais", "espera, não marca ainda", "tá caro, deixa") tambem nao confirma (revisao de
 // seguranca, 19/11): a barreira nao pode devolver ao modelo, sozinho, justamente a recusa.
 const BVG_EMOJI_SIM = /[👍👌✅🤝]/u;
@@ -104,7 +108,7 @@ function bvgConfirmou(texto, operacao, soDito) {
   // sim generico (so a pergunta direta o aceita): quem manda marcar, remarcar ou agendar nao esta dizendo sim ao cancelamento
   // ("marca pra segunda então", "agenda outro pra mim" passavam por "marca" e "agenda" estarem na lista do sim, 27/11). So o verbo:
   // "sim, o agendamento de sábado" e "sim, o horário marcado" respondem a pergunta direta.
-  return !soDito && sim && !/remarc|(?:^|[^a-z])(?:marc(?:a|ar|o)|marque|agend(?:a|ar|e|o))(?:$|[^a-z])/.test(t);
+  return !soDito && sim && !new RegExp(`remarc|(?:^|[^a-z])(?:${BVG_VERBO_AGENDAR})(?:$|[^a-z])`).test(t);
 }
 // Fala que cita cancelar sem um sim ANTES disso (PROD, 25/11: "o do dia 03/12 pode cancelar" passava por "pode" e "ok, cancela esse"
 // por "ok", como sim a um agendamento novo; e, diante do resumo "Remarcar de 03/12 para 28/11", "pode cancelar mesmo", "só cancela
@@ -114,15 +118,17 @@ function bvgConfirmou(texto, operacao, soDito) {
 // reivindica proposta que nao e de cancelar (bvGNormalizar): a proposta segue pendente e a fase 2 devolve a pergunta fechada.
 // E a ultima volta desta regra por frase (owner, 28/11): o que ela nao alcanca esta em docs/melhorias-atendimento.md, "Limites".
 // Para quem NAO tem outro agendamento futuro (owner, 28/11 a noite), diante de um agendamento novo, o sim vale tambem DEPOIS da
-// oracao, desde que fora dela (bvgSimForaDoCancelar): "se precisar eu desmarco depois, pode confirmar" voltou a confirmar; "quero só
-// cancelar" e "ok, cancela esse", em que o sim esta dentro da oracao, seguem sem confirmar nada (acoes_sem_outro, bvGNormalizar).
+// oracao, desde que fora dela e nomeando o ato (bvgSimForaDoCancelar): "se precisar eu desmarco depois, pode confirmar" voltou a
+// confirmar; "quero só cancelar" e "ok, cancela esse" (o sim dentro da oracao) e "cancela por favor" e "cancela mesmo, ok" (o sim de
+// cortesia) seguem sem confirmar nada (acoes_sem_outro, bvGNormalizar). Aqui a lista estreita o que LIBERA: o que nao casa custa
+// uma pergunta e nenhuma escrita.
 const BVG_ORACAO_CANC = new RegExp(`(?:(?:[a-z]+\\s+){0,2}|[a-z]+,\\s*)${BVG_RAD_CANC}[a-z]*`);
 function bvgCancelarSemSimAntes(texto) {
   const { t } = bvgFala(texto), k = t.search(BVG_ORACAO_CANC);
   return k >= 0 && !BVG_SIM.test(t.slice(0, k));
 }
-// O sim em algum trecho da fala que sobra depois de tirar TODAS as oracoes do cancelar (o split corta em cada uma)
-const bvgSimForaDoCancelar = (texto) => bvgFala(texto).t.split(BVG_ORACAO_CANC).some((x) => BVG_SIM.test(x));
+// O sim que nomeia o ato em algum trecho da fala que sobra depois de tirar TODAS as oracoes do cancelar (o split corta em cada uma)
+const bvgSimForaDoCancelar = (texto) => bvgFala(texto).t.split(BVG_ORACAO_CANC).some((x) => BVG_SIM_ATO.test(x));
 
 function bvGNormalizar(raw, cfg) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -168,7 +174,7 @@ function bvGNormalizar(raw, cfg) {
   // proposta de cancelar; a de agendar, de sequencia, de remarcar e de trocar seguem pendentes, e a recusa (pergunta fechada) sai no
   // bvgFase2. A proposta de cancelar segue com a regra dela (o cancelamento dito, so_sim).
   // acoes_sem_outro: o agendamento novo (um ou em sequencia) que a ferramenta ainda reivindica quando o cliente NAO tem outro
-  // agendamento futuro E a fala traz um sim fora da oracao do cancelar (bvgSimForaDoCancelar); sem esse sim, sai vazia. Quem sabe
+  // agendamento futuro E a fala traz, fora da oracao do cancelar, um sim que nomeia o ato (bvgSimForaDoCancelar); sem ele, sai vazia. Quem sabe
   // do outro agendamento e o Contexto do bv-graces, na propria reivindicacao: os futuros da conversa lidos e vazios
   // (pedido.futuros = []); sem a leitura, a regra de cima segue valendo. Remarcar e trocar nunca entram: o agendamento que esta
   // sendo movido pode ser o alvo do "só cancela".
