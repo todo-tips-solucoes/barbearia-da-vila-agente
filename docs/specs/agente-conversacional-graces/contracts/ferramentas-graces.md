@@ -69,5 +69,9 @@ do novo e depois `DELETE` do antigo (US3-5).
    está escrita uma vez e vale para a reivindicação, para a `info` e para a `pendente` da regra 7.
    Exceção (28/11 à noite): quem não tem outro agendamento futuro. O `bvGNormalizar` devolve em
    `acoes_sem_outro` o agendamento novo (`agendar`, `agendar_conjunto`, só pela ferramenta
-   `agendar`) e a consulta o reivindica quando os futuros da conversa foram lidos e estão vazios
+   `agendar`), e só quando a fala tem um sim fora da oração do cancelar, antes ou depois dela
+   ("se precisar eu desmarco depois, pode confirmar"; não "quero só cancelar" nem "ok, cancela
+   esse"). A consulta o reivindica quando os futuros da conversa foram lidos e estão vazios
    (`pedido->'futuros' = '[]'`); sem essa leitura a regra vale. Remarcar e trocar não têm exceção.
+   Sem o sim fora da oração, a pergunta fechada de quem não tem outro agendamento é "confirma o
+   agendamento novo ou desistiu dele?".

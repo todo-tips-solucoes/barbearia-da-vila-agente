@@ -3037,7 +3037,7 @@ console.log('graces.test.js segunda analise ok');
   const fase2 = (operacao, fala, proposta = propR, valida = true, semOutro = false) => {
     const e = ent({ operacao, proposta_id: PP, ...(fala === undefined ? {} : { texto_cliente: fala }) });
     const reivindica = valida && (e.acoes.split(',').includes(proposta.acao) || (semOutro && (e.acoes_sem_outro || '').split(',').includes(proposta.acao)));
-    return g.bvGPlano(e, { pedido: ped(), ...(reivindica ? { proposta } : {}), info: { estado: 'pendente', acao: proposta.acao, valida, mesmo_turno: false, antes_da_pergunta: false } }, c);
+    return g.bvGPlano(e, { pedido: ped(semOutro ? { futuros: [] } : {}), ...(reivindica ? { proposta } : {}), info: { estado: 'pendente', acao: proposta.acao, valida, mesmo_turno: false, antes_da_pergunta: false } }, c);
   };
   const agendaC = [{ idAgenda: 'ag03', horaInicio: '2026-12-03T12:00:00', idServico: 'sv-adulto', idProfissional: 'rod' }];
   const put = { m: 'PUT', path: '/agenda/ag03', body: { horaInicioOriginal: '2026-12-03T12:00:00', horaInicioNovo: '2026-11-28T09:20:00', idProfissional: 'rod' } };
@@ -3247,7 +3247,8 @@ console.log('graces.test.js segunda analise ok');
   // do sim voltou a confirmar o agendamento novo e a sequencia, como antes de 28/11 ("se precisar eu desmarco depois, pode confirmar"
   // devolvia a pergunta "é para cancelar o que ele já tem?" a quem nao tinha nada marcado). A entrada so diz QUAIS acoes saem da regra
   // (acoes_sem_outro: o agendamento novo; nunca remarcar nem trocar, e so pela ferramenta agendar); quem sabe se ha outro agendamento
-  // e a consulta do Contexto (pedido.futuros lidos e vazios), na propria reivindicacao
+  // e a consulta do Contexto (pedido.futuros lidos e vazios), na propria reivindicacao. E so com um sim FORA da oracao do cancelar
+  // (antes ou depois dela): o sim de dentro ("quero só cancelar", "ok, cancela esse") nao e consentimento ao agendamento novo
   const RESSALVA = ['se precisar eu desmarco depois, pode confirmar', 'qualquer coisa eu cancelo, pode marcar', 'se eu precisar cancelar eu aviso, pode marcar', 'se der ruim eu cancelo, mas pode marcar sim',
     'caso eu precise desmarcar eu falo, pode agendar'];
   for (const t of RESSALVA) {
@@ -3262,8 +3263,23 @@ console.log('graces.test.js segunda analise ok');
     // remarcar e trocar nao mudam, com ou sem outro agendamento: o que esta sendo movido pode ser o alvo do "só cancela"
     for (const [prop, op] of [[propR, 'reagendar'], [propR, 'agendar'], [propT, 'agendar'], [propT, 'reagendar']]) fechada(fase2(op, t, prop, true, true), `${prop.acao} por ${op}: ${t}`);
   }
-  // o incidente de 25/11 nao volta: so executa para quem nao tem outro agendamento; a proposta de cancelar segue com a regra dela
-  for (const t of ['O do dia 03/12 pode cancelar', 'ok, cancela esse', 'pode cancelar o outro', 'sim cancela o outro']) for (const prop of [propA, propS]) fechada(fase2('agendar', t, prop), `${prop.acao}: ${t}`);
+  // o incidente de 25/11 nao volta, com ou sem outro agendamento: o sim esta dentro da oracao do cancelar e a lista sai vazia. Sem
+  // outro agendamento a pergunta fechada muda: nao ha o que cancelar, e a duvida e se ele confirma ou desistiu
+  const SO_DENTRO = ['O do dia 03/12 pode cancelar', 'ok, cancela esse', 'pode cancelar o outro', 'sim cancela o outro', 'Sim Pode cancelar o outro', 'quero só cancelar', 'pode cancelar, ok cancela'];
+  for (const t of SO_DENTRO) {
+    assert.deepEqual([f2n(t).in.sim_no_cancelar, f2n(t).in.acoes, f2n(t).in.acoes_sem_outro], [true, '', ''], t);
+    for (const prop of [propA, propS]) {
+      fechada(fase2('agendar', t, prop), `${prop.acao}: ${t}`);
+      const rs = fase2('agendar', t, prop, true, true);
+      fechada(rs, `${prop.acao} sem outro: ${t}`);
+      assert.equal(rs.final.resultado.orientacao, 'a mensagem do cliente fala em cancelar e não traz um sim a este resumo fora disso: nada foi feito na agenda e o resumo segue aguardando. Ele não tem outro agendamento marcado. Não escolha por ele: pergunte, numa frase só, se ele confirma este agendamento novo ou se desistiu dele (peça a resposta em uma palavra: sim ou não). Com o sim, chame esta ferramenta de novo com o proposta_id', t);
+    }
+  }
+  // a pergunta de quem nao tem outro agendamento so sai com os futuros lidos e vazios e diante do agendamento novo
+  const pergDe = (pedido, acao) => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: 'quero só cancelar' }), { pedido, info: { estado: 'pendente', acao, valida: true, mesmo_turno: false } }, c).final.resultado.orientacao;
+  for (const pd of [{ idCliente: 'c1' }, { idCliente: 'c1', futuros: null }, { idCliente: 'c1', futuros: {} }, ped()]) assert.match(pergDe(pd, 'agendar'), /ou se é para cancelar o que ele já tem \(peça a resposta em uma palavra: sim ou cancelar\)/);
+  assert.match(pergDe({ idCliente: 'c1', futuros: [] }, 'agendar_conjunto'), /ou se desistiu dele/);
+  for (const acao of ['reagendar', 'trocar_servico']) assert.match(pergDe({ idCliente: 'c1', futuros: [] }, acao), /ou se prefere só cancelar, sem o horário novo/, acao);
   assert.equal(fase2('cancelar', 'sim', propC, true, true).final.resultado.code, 'cliente_nao_disse_cancelar');
   // sem a regra em jogo (sim antes do cancelar, ou sem citar cancelar) a entrada nao manda lista nenhuma a mais
   for (const t of ['sim', 'pode marcar, qualquer coisa eu cancelo', 'sim, e pode cancelar o de quinta']) assert.equal(f2n(t).in.acoes_sem_outro, undefined, t);

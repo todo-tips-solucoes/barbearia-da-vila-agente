@@ -258,7 +258,7 @@ class BvGraces(unittest.TestCase):
             self.assertEqual((len(pr), pr[0], pr[1], pr[2], pr[3], pr[4], pr[7]), (8, "1", PID, "33333333-3333-4333-8333-333333333333", cfg["proposta"]["validade_min"], acoes, ""), op)
             self.assertEqual(params({"operacao": op, "proposta_id": PID})[4], acoes, op)  # sem a fala do turno tambem
         self.assertEqual(params({"operacao": "cancelar", "id_opcao_agendamento": "1"})[1:5:3], ["", ""])  # fase 1: sem proposta e sem acoes
-        self.assertEqual(params({"operacao": "agendar", "proposta_id": PID, "texto_cliente": "O do dia 03/12 pode cancelar"})[4::3], ["", "agendar,agendar_conjunto"])
+        self.assertEqual(params({"operacao": "agendar", "proposta_id": PID, "texto_cliente": "O do dia 03/12 pode cancelar"})[4::3], ["", ""])  # o sim so dentro da oracao do cancelar: nem para quem nao tem outro
         self.assertEqual(params({"operacao": "agendar", "proposta_id": PID, "texto_cliente": "se precisar eu desmarco depois, pode confirmar"})[4::3], ["", "agendar,agendar_conjunto"])
         self.assertEqual(params({"operacao": "reagendar", "proposta_id": PID, "texto_cliente": "pode cancelar o do dia 03"})[4::3], ["", ""])
         self.assertEqual(params({"operacao": "cancelar", "proposta_id": PID, "texto_cliente": "pode cancelar"})[4::3], ["cancelar,cancelar_conjunto", ""])
