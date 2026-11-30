@@ -28,7 +28,7 @@ MENS = {"ativo": True, "lembretes": [{"tipo": "lembrete_dia", "antes_min": 1440}
 TXT_M = {k: "x" for k in vr.TEXTOS_MENSAGENS}
 CONVITE = {"ativo": False, "dias_min": 25, "dias_max": 28, "hora_inicio": "10:00", "hora_fim": "18:00", "dias_semana": [2, 3, 4, 5, 6], "intervalo_min": 5, "max_por_dia": 30,
            "falhas_max_hora": 3, "sem_conversa_dias": 3, "resposta_max_dias": 3, "titulo_agendar": "Agendar horário", "titulo_parar": "Não receber mais"}
-TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.", "convite_pacote": "Tem {sessoes} sessões.", "convite_pacote_uma": "Tem 1 sessão."}
+TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.", "convite_pacote": "Tem {sessoes} sessões.", "convite_pacote_uma": "Tem 1 sessão.", "convite_parou": "Pronto, você não recebe mais."}
 
 
 def cfg(prefixo, banco, db=2, **extra):
@@ -65,7 +65,7 @@ class T(unittest.TestCase):
         for conv in ({"ativo": "sim"}, {"dias_min": 3}, {"dias_min": 30}, {"max_por_dia": 0}, {"max_por_dia": True}, {"hora_inicio": "10h"}, {"dias_semana": []}, {"dias_semana": [0]}, {"intervalo_min": 0}):
             self.assertNotEqual(erros(conv), "", conv)
         # o texto do convite nao pergunta (retomada e laco) nem cita barbeiro (clausula petrea), e leva {nome} e {pacote}
-        for txt in ({"convite": "Oi, {nome}!{pacote} Quer marcar?"}, {"convite": "Oi, {nome}!{pacote} Seu {barbeiro} espera."}, {"convite": "Oi!{pacote}"}, {"convite": "Oi, {nome}!"}, {"convite_pacote": "Tem sessões."}, {"convite_pacote_uma": ""}):
+        for txt in ({"convite": "Oi, {nome}!{pacote} Quer marcar?"}, {"convite": "Oi, {nome}!{pacote} Seu {barbeiro} espera."}, {"convite": "Oi!{pacote}"}, {"convite": "Oi, {nome}!"}, {"convite_pacote": "Tem sessões."}, {"convite_pacote_uma": ""}, {"convite_parou": ""}, {"convite_parou": "Parei. Quer agendar?"}):
             self.assertNotEqual(erros(txt=txt), "", txt)
         # em lista (owner, 30/11/2026): titulos com o limite do WhatsApp, diferentes entre si e dos da confirmacao de presenca (o toque
         # volta como texto igual ao titulo); e o botao citado no texto e o da lista

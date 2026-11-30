@@ -144,7 +144,7 @@ def regras_convite(amb, c):
     if not isinstance(d, list) or not d or any(isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= 7 for x in d):
         erros.append(f"{amb}: convite.dias_semana deve ser lista de 1 (segunda) a 7 (domingo)")
     # sem "?" (saida com pergunta dispara a retomada e conta no laco) e sem barbeiro (clausula petrea: o convite nao cita ninguem)
-    for k in ("convite", "convite_pacote", "convite_pacote_uma"):
+    for k in ("convite", "convite_pacote", "convite_pacote_uma", "convite_parou"):  # convite_parou: resposta fixa ao toque em "Não receber mais"
         x = str(t.get(k, ""))
         if not x or "?" in x or "{barbeiro}" in x:
             erros.append(f"{amb}: textos.{k} ausente, com '?' ou citando barbeiro")

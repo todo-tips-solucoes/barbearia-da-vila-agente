@@ -785,9 +785,14 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         # convite de volta (27/11): linha de contexto da resposta ao convite e o pedido de parar, decidido em codigo
         # segunda passada da revisao de 30/11: so sem conversa em andamento (a resposta ao convite); no meio do agendamento
         # "não precisa mandar mais horários" marcava a parada, que e permanente
-        self.assertIn("const pararConvite = !!ctx.convite && hist.length === 0 && bvMPediuParar(fala);", prep)
-        self.assertIn("+ bvMContextoConvite(ctx.convite, hist.length === 0, pararConvite)", prep)
-        self.assertIn("m.tipo = 'convite_volta' AND m.situacao = 'enviada' AND m.motivo IS NULL AND m.enviada_em > now() - interval '{{BV:convite.resposta_max_dias}} days' ORDER BY m.enviada_em DESC LIMIT 1) AS convite,", self.nos["Ler contexto"]["parameters"]["query"])  # estouro e laco: nao_resolvi
+        # convite em lista (owner, 30/11): o toque em "Não receber mais" marca em codigo, em convite de qualquer idade; o digitado segue
+        # valendo so na resposta ao convite recente
+        self.assertIn("const convite = enviado && enviado.recente && !enviado.parou ? enviado : null;", prep)
+        self.assertIn("const pararConvite = (tocouParar && !enviado.parou) || (!!convite && hist.length === 0 && bvMPediuParar(fala));", prep)
+        self.assertIn("+ bvMContextoConvite(convite, hist.length === 0, pararConvite)", prep)
+        self.assertIn("so_midia: tm.so_midia || tocouParar, texto_midia: tm.texto_midia, texto_fixo: tocouParar ? \"{{BV:textos.convite_parou}}\" : null,", prep)
+        # o Ler contexto traz o ultimo convite enviado, de qualquer idade, com as marcas (uma sonda so, pelo indice por contato e tipo)
+        self.assertIn("(SELECT jsonb_build_object('sessoes', COALESCE((m.dados->>'sessoes')::int, 0), 'recente', m.enviada_em > now() - interval '{{BV:convite.resposta_max_dias}} days', 'parou', m.motivo IS NOT NULL) FROM mensagens_agendadas m WHERE m.contato_id = x.cid AND m.tipo = 'convite_volta' AND m.situacao = 'enviada' ORDER BY m.enviada_em DESC LIMIT 1) AS convite,", self.nos["Ler contexto"]["parameters"]["query"])
         self.assertIn("{{BV:INCLUDE:shared/agente.js}}", prep)
         self.assertNotIn("$fromAI", json.dumps(v))  # contato, telefone e turno vem do Gatilho, nunca do modelo
         self.assertIn("($input.first().json || {}).texto", self.nos["Compor humano"]["parameters"]["jsCode"])
@@ -802,38 +807,96 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         self.assertEqual([self.graces["Transferir ticket"].get(k) for k in ("retryOnFail", "maxTries")], [True, 2])
 
 
-class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de parar so vale na resposta ao convite
-    def test_preparar_so_reconhece_a_parada_sem_conversa_em_andamento(self):
-        if not shutil.which("node"):
-            self.skipTest("node ausente")
+class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de parar so vale na resposta ao convite; e o convite em lista
+    @classmethod
+    def setUpClass(cls):
         import importlib.util
         spec = importlib.util.spec_from_file_location("deploy_n8n_parar", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
         dep = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(dep)
-        cfg = json.loads(ler("config/ambientes/integracao.json"))
-        js = {n["name"]: n for n in json.loads(dep.renderizar(ler("workflows/sub/entregar-rajada.json"), cfg, RAIZ))["nodes"]}["Preparar"]["parameters"]["jsCode"]
+        cls.cfg = json.loads(ler("config/ambientes/integracao.json"))
+        cls.js = {n["name"]: n["parameters"].get("jsCode") for n in json.loads(dep.renderizar(ler("workflows/sub/entregar-rajada.json"), cls.cfg, RAIZ))["nodes"]}
 
-        def preparar(fala, convite={"sessoes": 0}, historico=(), sessao_nova=True):
-            refs = {"Gatilho": [{"telefone": "+5500000000500", "turno_id": "33333333-3333-4333-8333-333333333333", "itens": [{"tipo": "texto", "conteudo": fala, "recebida_em": "2026-11-30T15:00:00.000Z"}]}],
-                    "Ler contexto": [{"pedido": {}, "opcoes": None, "historico": list(historico), "convite": convite}], "Registrar turno": [{}],
-                    "Decidir silencio": [{"rec": {"sessaoNova": sessao_nova, "pedido": {}, "opcoes": None}, "transferido": False, "limpar": False}]}
-            r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True, input=json.dumps({"js": js, "input": [{}], "refs": refs}))
-            self.assertEqual(r.returncode, 0, r.stderr[:500])
-            o = json.loads(r.stdout)[0]
-            return o["parar_convite"], "pediu para não receber mais" in o["system"], "Convite enviado pela barbearia" in o["system"]
-        conversa = [{"direcao": "entrada", "tipo": "texto", "conteudo": "quero", "criado_em": "2026-11-30T14:50:00.000Z", "equipe": False},
-                    {"direcao": "saida", "tipo": "lista", "conteudo": "Qual horário fica melhor?", "criado_em": "2026-11-30T14:50:20.000Z", "equipe": False}]
+    def rodar(self, no, refs):
+        r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True, input=json.dumps({"js": self.js[no], "input": [{}], "refs": refs}))
+        self.assertEqual(r.returncode, 0, r.stderr[:500])
+        return json.loads(r.stdout)[0]
+
+    RECENTE = {"sessoes": 0, "recente": True, "parou": False}
+    CONVERSA = [{"direcao": "entrada", "tipo": "texto", "conteudo": "quero", "criado_em": "2026-11-30T14:50:00.000Z", "equipe": False},
+                {"direcao": "saida", "tipo": "lista", "conteudo": "Qual horário fica melhor?", "criado_em": "2026-11-30T14:50:20.000Z", "equipe": False}]
+
+    def preparar(self, falas, convite=RECENTE, historico=(), sessao_nova=True):
+        itens = [{"tipo": "texto", "conteudo": f, "recebida_em": "2026-11-30T15:00:00.000Z"} for f in ([falas] if isinstance(falas, str) else falas)]
+        refs = {"Gatilho": [{"telefone": "+5500000000500", "turno_id": "33333333-3333-4333-8333-333333333333", "itens": itens}],
+                "Ler contexto": [{"pedido": {}, "opcoes": None, "historico": list(historico), "convite": convite}], "Registrar turno": [{}],
+                "Decidir silencio": [{"rec": {"sessaoNova": sessao_nova, "pedido": {}, "opcoes": None}, "transferido": False, "limpar": False}]}
+        return self.rodar("Preparar", refs)
+
+    def resumo(self, *a, **k):
+        o = self.preparar(*a, **k)
+        return o["parar_convite"], "pediu para não receber mais" in o["system"], "Convite enviado pela barbearia" in o["system"]
+
+    def setUp(self):
+        if not shutil.which("node"):
+            self.skipTest("node ausente")
+
+    def test_preparar_so_reconhece_a_parada_sem_conversa_em_andamento(self):
         # a resposta ao convite (primeiro turno da sessao): a parada e reconhecida e a linha manda confirmar
-        self.assertEqual(preparar("prefiro não receber"), (True, True, False))
-        self.assertEqual(preparar("pode parar"), (True, True, False))
-        self.assertEqual(preparar("quero sim"), (False, False, True))  # quem aceita recebe a linha do convite
+        self.assertEqual(self.resumo("prefiro não receber"), (True, True, False))
+        self.assertEqual(self.resumo("pode parar"), (True, True, False))
+        self.assertEqual(self.resumo("quero sim"), (False, False, True))  # quem aceita recebe a linha do convite
         # conversa em andamento: nem a fala que pede com todas as letras marca (custo aceito), e a do agendamento tambem nao
         for fala in ("prefiro não receber", "não precisa mandar mais nada, obrigado", "não quero mensagem de voz, escreve", "para de encher linguiça, tem horário ou não?"):
-            self.assertEqual(preparar(fala, historico=conversa, sessao_nova=False), (False, False, False), fala)
+            self.assertEqual(self.resumo(fala, historico=self.CONVERSA, sessao_nova=False), (False, False, False), fala)
         # sessao nova zera o historico: volta a valer; sem convite recente nunca vale
-        self.assertEqual(preparar("prefiro não receber", historico=conversa, sessao_nova=True), (True, True, False))
-        self.assertEqual(preparar("prefiro não receber", convite=None), (False, False, False))
-        self.assertEqual(preparar("prefiro não receber", historico=(), sessao_nova=False), (True, True, False))  # o sinal e o historico vazio, o mesmo da linha do convite
+        self.assertEqual(self.resumo("prefiro não receber", historico=self.CONVERSA, sessao_nova=True), (True, True, False))
+        self.assertEqual(self.resumo("prefiro não receber", convite=None), (False, False, False))
+        self.assertEqual(self.resumo("prefiro não receber", historico=(), sessao_nova=False), (True, True, False))  # o sinal e o historico vazio, o mesmo da linha do convite
+        # o pedido DIGITADO so vale com o convite recente e ainda sem parada (o Ler contexto traz o ultimo enviado, de qualquer idade)
+        self.assertEqual(self.resumo("prefiro não receber", convite={"sessoes": 0, "recente": False, "parou": False}), (False, False, False))
+        self.assertEqual(self.resumo("prefiro não receber", convite={"sessoes": 0, "recente": True, "parou": True}), (False, False, False))
+        self.assertEqual(self.resumo("quero sim", convite={"sessoes": 0, "recente": False, "parou": False}), (False, False, False))  # convite antigo: sem a linha
+
+    def test_toque_na_lista_do_convite(self):  # owner, 30/11/2026: o convite sai em lista com "Agendar horário" e "Não receber mais"
+        agendar, parar, fixo = self.cfg["convite"]["titulo_agendar"], self.cfg["convite"]["titulo_parar"], self.cfg["textos"]["convite_parou"]
+
+        def toque(falas, **k):
+            o = self.preparar(falas, **k)
+            return o["parar_convite"], o["so_midia"], o["texto_fixo"]
+        # "Não receber mais": marca em codigo (o Sessao le parar_convite) e sai pelo texto fixo, sem modelo
+        self.assertEqual(toque(parar), (True, True, fixo))
+        saida = self.rodar("Compor midia", {"Preparar": [self.preparar(parar)]})
+        self.assertEqual(saida, {"saida": [{"n": 1, "tipo": "texto", "texto": fixo}]})
+        self.assertNotIn("?", fixo)
+        # vale no meio de uma conversa, em convite antigo e escrito a mao igual ao titulo (o toque chega como texto)
+        self.assertEqual(toque(parar, historico=self.CONVERSA, sessao_nova=False), (True, True, fixo))
+        self.assertEqual(toque(parar, convite={"sessoes": 0, "recente": False, "parou": False}), (True, True, fixo))
+        self.assertEqual(toque("não receber mais"), (True, True, fixo))
+        # toque repetido (a linha ja tem a parada): so o texto de novo, nada a marcar
+        self.assertEqual(toque(parar, convite={"sessoes": 0, "recente": True, "parou": True}), (False, True, fixo))
+        # quem nunca recebeu convite e escreve o titulo: conversa comum, vai ao agente
+        self.assertEqual(toque(parar, convite=None), (False, False, None))
+        # vale o ultimo: tocou e depois escreveu outra coisa, ou tocou em "Agendar horário" por ultimo, segue para o agente sem marcar
+        self.assertEqual(toque([parar, "na verdade quero agendar sábado"]), (False, False, None))
+        self.assertEqual(toque([parar, agendar]), (False, False, None))
+        self.assertEqual(toque([agendar, parar]), (True, True, fixo))
+        self.assertEqual(toque(parar + " por enquanto, me chama em janeiro"), (False, False, None))  # frase que so comeca com o titulo
+        # "Agendar horário": turno comum do agente, com a linha do convite quando ele e recente
+        o = self.preparar(agendar)
+        self.assertEqual((o["parar_convite"], o["so_midia"], o["texto_fixo"], "Convite enviado pela barbearia" in o["system"], o["texto_cliente"]), (False, False, None, True, agendar))
+        o = self.preparar(agendar, convite={"sessoes": 0, "recente": False, "parou": False})
+        self.assertEqual((o["so_midia"], "Convite enviado pela barbearia" in o["system"]), (False, False))  # convite antigo: pedido comum de agendamento
+        o = self.preparar(agendar, convite={"sessoes": 0, "recente": True, "parou": True})
+        self.assertEqual((o["parar_convite"], o["so_midia"], "Convite enviado pela barbearia" in o["system"]), (False, False, False))  # quem parou e quer agendar: segue parado
+        # a saida de midia de sempre nao mudou: sem texto fixo, o texto da midia nao entendida
+        sem = self.rodar("Compor midia", {"Preparar": [{"texto_midia": "nao_entendida", "texto_fixo": None}]})
+        self.assertEqual(sem, {"saida": [{"n": 1, "tipo": "texto", "texto": self.cfg["textos"]["midia_nao_entendida"]}]})
+        self.assertEqual(self.rodar("Compor midia", {"Preparar": [{"texto_midia": "grande"}]})["saida"][0]["texto"], self.cfg["textos"]["midia_grande"])
+        # o Sessao marca todas as linhas enviadas do contato, e so dele: o toque nao carrega id nenhum
+        nos = {n["name"]: n for n in json.loads(ler("workflows/sub/entregar-rajada.json"))["nodes"]}
+        self.assertIn("oc AS (UPDATE mensagens_agendadas SET motivo = 'parou', atualizado_em = now() WHERE contato_id = $1::bigint AND tipo = 'convite_volta' AND situacao = 'enviada' AND $7::boolean RETURNING 1)", nos["Sessao"]["parameters"]["query"])
+        self.assertEqual(nos["So midia?"]["parameters"]["conditions"]["conditions"][0]["leftValue"], "={{ String($('Preparar').first().json.so_midia) }}")
 
 
 class RevisaoEtapa2(unittest.TestCase):  # revisao de 17/11/2026: estado para o modelo

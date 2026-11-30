@@ -188,6 +188,7 @@
     "convite": "Oi, {nome}! Já faz quase um mês do seu último corte aqui na Barbearia da Vila.{pacote} Toque em *Ver opções* para agendar um horário ou para não receber mais este lembrete.",
     "convite_pacote": "Você ainda tem {sessoes} sessões do seu pacote disponíveis para agendar.",
     "convite_pacote_uma": "Você ainda tem 1 sessão do seu pacote disponível para agendar.",
+    "convite_parou": "Pronto! Você não vai mais receber este lembrete. Quando quiser agendar, é só me chamar por aqui.",
     "retorno_sem_equipe": "Por aqui eu não consigo resolver isso. Se quiser, vejo um horário ou ajudo com um agendamento pra você.",
     "lista_botao": "Ver opções",
     "lista_topo": "Escolha uma das opções",
