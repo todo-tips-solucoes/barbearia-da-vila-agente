@@ -3243,6 +3243,32 @@ console.log('graces.test.js segunda analise ok');
     assert.ok(fase2('agendar', 'sim, e pode cancelar o de quinta', prop).reqs, prop.acao); // com o sim antes, executa como sempre (a sequencia tambem)
   }
   // a info sem a acao ou sem a validade (contexto de antes desta versao) cai na recusa de sempre; os outros motivos vem antes
+  // Quem NAO tem outro agendamento (futuros lidos e vazios), diante do agendamento novo ou da sequencia (28/11 a noite): a regra e a
+  // mesma (nada e reivindicado, a proposta segue pendente), mas a pergunta nao fala em "cancelar o que ele já tem" nem manda chamar
+  // cancelar: pergunta se ele confirma ou desistiu. Futuros ausentes, nulos, em outro formato ou com agendamento: o texto de sempre;
+  // remarcar e trocar tambem
+  const pergDe = (pedido, acao, fala = 'quero só cancelar') => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: fala }), { pedido, info: { estado: 'pendente', acao, valida: true, mesmo_turno: false, antes_da_pergunta: false } }, c);
+  const SEM_OUTRO = 'a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. A conversa não leu outro agendamento dele. Não escolha por ele: pergunte, numa frase só, se ele confirma este agendamento novo ou se desistiu dele (peça a resposta em uma palavra: sim ou não). Com o sim, chame esta ferramenta de novo com o proposta_id. Com o não, não chame ferramenta de escrita: diga que nada foi marcado e ofereça buscar outro horário';
+  for (const acao of ['agendar', 'agendar_conjunto']) {
+    for (const fala of ['quero só cancelar', 'se precisar eu desmarco depois, pode confirmar', 'cancela por favor', 'ok, cancela esse']) {
+      const rs = pergDe({ idCliente: 'c1', futuros: [] }, acao, fala);
+      fechada(rs, `${acao} sem outro: ${fala}`);
+      assert.equal(rs.final.resultado.orientacao, SEM_OUTRO, `${acao}: ${fala}`);
+    }
+    const antes = fase2('agendar', 'quero só cancelar', acao === 'agendar' ? propA : propS).final.resultado.orientacao; // com outro agendamento
+    assert.match(antes, /ou se é para cancelar o que ele já tem \(peça a resposta em uma palavra: sim ou cancelar\)\. Com o sim ao resumo, chame esta ferramenta de novo com o proposta_id\. Se for para cancelar, chame cancelar com o id_opcao_agendamento/, acao);
+    for (const pd of [{ idCliente: 'c1' }, { idCliente: 'c1', futuros: null }, { idCliente: 'c1', futuros: {} }, { idCliente: 'c1', futuros: 'x' }, ped()]) {
+      fechada(pergDe(pd, acao), acao);
+      assert.equal(pergDe(pd, acao).final.resultado.orientacao, antes, acao);
+    }
+    assert.equal(pergDe({ idCliente: 'c1', futuros: [] }, acao, 'sim').final.resultado.code, 'proposta_expirada', acao); // sem a marca, a recusa de sempre
+  }
+  const antesR = fase2('reagendar', 'quero só cancelar').final.resultado.orientacao;
+  // o registro leva a ferramenta chamada, nos dois textos (revisao, 28/11 a noite)
+  assert.equal(fase2('reagendar', 'quero só cancelar').final.efeitos.falha.operacao, 'reagendar');
+  assert.equal(pergDe({ idCliente: 'c1', futuros: [] }, 'agendar').final.efeitos.falha.operacao, 'agendar');
+  assert.match(antesR, /ou se prefere só cancelar, sem o horário novo \(peça a resposta em uma palavra: sim ou cancelar\)/);
+  for (const acao of ['reagendar', 'trocar_servico']) assert.equal(pergDe({ idCliente: 'c1', futuros: [] }, acao).final.resultado.orientacao, antesR, acao);
   const naoReiv = (fala, info) => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: fala }), { pedido: ped(), info }, c).final;
   for (const info of [{ estado: 'pendente', mesmo_turno: false }, { estado: 'pendente', acao: 'agendar', mesmo_turno: false }, { estado: 'pendente', valida: true, mesmo_turno: false }]) assert.equal(naoReiv('pode cancelar', info).resultado.code, 'proposta_expirada');
   assert.equal(naoReiv('sim', { estado: 'pendente', acao: 'agendar', valida: true, mesmo_turno: false }).resultado.code, 'proposta_expirada'); // sem a marca
