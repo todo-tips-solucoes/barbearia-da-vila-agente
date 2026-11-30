@@ -701,6 +701,18 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
     'pare de me mandar mensagem por favor', 'não mande mais', 'não manda mais não', 'não me manda mais isso', 'não envie mais mensagens', 'me tira da lista', 'cancela esse lembrete', 'não quero receber esse tipo de mensagem',
     'por favor não me mandem mais mensagens', 'nao quero receber msg', 'quero parar de receber', 'me descadastra', 'não, e não precisa mandar mais', 'Me avisando: não quero receber'])
     assert.equal(m.bvMPediuParar(t), true, t);
+  // Segunda passada (30/11): mais cinco pedidos, o cumprimento antes da fala inteira e os nove medidos com o modelo no TESTE
+  for (const t of ['chega de mensagem', 'chega de lembrete', 'não me chame mais', 'não me procure mais', 'não quero ser lembrado', 'prefiro não ser avisado', 'não autorizo o envio de mensagens', 'sem mensagens por favor',
+    'Oi parar', 'oi, pode parar', 'bom dia. sair', 'boa tarde, quero sair',
+    'Prefiro não receber este lembrete', 'Parar', 'n quero receber mais isso', 'tira meu número por favor', 'não precisa me lembrar, obrigado', 'não precisa mandar mais nada, obrigado', 'não me mande mais mensagem'])
+    assert.equal(m.bvMPediuParar(t), true, t);
+  // O que vem depois mostra que a fala e sobre a conversa, sobre o cadastro, ou so para hoje. (No meio do agendamento nada disso chega
+  // aqui: o Preparar so reconhece a parada sem conversa em andamento; estas recusas valem para a primeira mensagem.)
+  for (const t of ['não precisa mandar mais horários, pode ser o das 10', 'não precisa mandar mais opções, já escolhi', 'não manda mais horário de manhã, só de tarde', 'não mande mais lista, me fala só o primeiro horário',
+    'para de mandar a mesma lista', 'para de mandar lista e marca às 10', 'não precisa mais mandar o endereço', 'não envie mais a localização', 'prefiro que não mande áudio', 'para de mandar esses áudios',
+    'tira meu número da lista de espera', 'apaga meu número antigo e coloca esse', 'remove meu telefone antigo do cadastro', 'exclui meu contato duplicado', 'tira meu numero do cadastro do meu pai, o dele é outro',
+    'não me mande mensagem hoje', 'prefiro não receber hoje, pode ser amanhã?', 'cancela o lembrete de amanhã, não vou mais', 'não quero receber só hoje', 'chega de barba', 'não me chame de senhor', 'sem mensagem', 'oi, para sábado'])
+    assert.equal(m.bvMPediuParar(t), false, t);
   // A marca e permanente: quem responde ao convite querendo agendar, perguntando ou falando de outra coisa nao pode casar. "cancela a
   // mensagem que mandei" casava (a mensagem e a do cliente): cancelar so vale com lembrete, aviso ou "mensagens" no plural
   for (const t of ['quero cancelar a mensagem que mandei', 'cancela a mensagem anterior, errei', 'cancela essa mensagem, mandei errado', 'desativa o alarme', 'cancela a barba, só o cabelo', 'quero cancelar meu horário', 'cancelar',

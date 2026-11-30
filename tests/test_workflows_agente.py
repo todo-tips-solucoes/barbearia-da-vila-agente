@@ -783,7 +783,9 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         self.assertIn("const retorno = !!g.turno_id && (ctx.pedido || {}).retorno === g.turno_id;", prep)
         self.assertIn("+ (retorno ? bvContextoRetorno(itens, hist, Date.now()) : '')", prep)
         # convite de volta (27/11): linha de contexto da resposta ao convite e o pedido de parar, decidido em codigo
-        self.assertIn("const pararConvite = !!ctx.convite && bvMPediuParar(fala);", prep)
+        # segunda passada da revisao de 30/11: so sem conversa em andamento (a resposta ao convite); no meio do agendamento
+        # "não precisa mandar mais horários" marcava a parada, que e permanente
+        self.assertIn("const pararConvite = !!ctx.convite && hist.length === 0 && bvMPediuParar(fala);", prep)
         self.assertIn("+ bvMContextoConvite(ctx.convite, hist.length === 0, pararConvite)", prep)
         self.assertIn("m.tipo = 'convite_volta' AND m.situacao = 'enviada' AND m.motivo IS NULL AND m.enviada_em > now() - interval '{{BV:convite.resposta_max_dias}} days' ORDER BY m.enviada_em DESC LIMIT 1) AS convite,", self.nos["Ler contexto"]["parameters"]["query"])  # estouro e laco: nao_resolvi
         self.assertIn("{{BV:INCLUDE:shared/agente.js}}", prep)
@@ -798,6 +800,40 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
 
     def test_transferencia_tenta_de_novo(self):
         self.assertEqual([self.graces["Transferir ticket"].get(k) for k in ("retryOnFail", "maxTries")], [True, 2])
+
+
+class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de parar so vale na resposta ao convite
+    def test_preparar_so_reconhece_a_parada_sem_conversa_em_andamento(self):
+        if not shutil.which("node"):
+            self.skipTest("node ausente")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("deploy_n8n_parar", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
+        dep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dep)
+        cfg = json.loads(ler("config/ambientes/integracao.json"))
+        js = {n["name"]: n for n in json.loads(dep.renderizar(ler("workflows/sub/entregar-rajada.json"), cfg, RAIZ))["nodes"]}["Preparar"]["parameters"]["jsCode"]
+
+        def preparar(fala, convite={"sessoes": 0}, historico=(), sessao_nova=True):
+            refs = {"Gatilho": [{"telefone": "+5500000000500", "turno_id": "33333333-3333-4333-8333-333333333333", "itens": [{"tipo": "texto", "conteudo": fala, "recebida_em": "2026-11-30T15:00:00.000Z"}]}],
+                    "Ler contexto": [{"pedido": {}, "opcoes": None, "historico": list(historico), "convite": convite}], "Registrar turno": [{}],
+                    "Decidir silencio": [{"rec": {"sessaoNova": sessao_nova, "pedido": {}, "opcoes": None}, "transferido": False, "limpar": False}]}
+            r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True, input=json.dumps({"js": js, "input": [{}], "refs": refs}))
+            self.assertEqual(r.returncode, 0, r.stderr[:500])
+            o = json.loads(r.stdout)[0]
+            return o["parar_convite"], "pediu para não receber mais" in o["system"], "Convite enviado pela barbearia" in o["system"]
+        conversa = [{"direcao": "entrada", "tipo": "texto", "conteudo": "quero", "criado_em": "2026-11-30T14:50:00.000Z", "equipe": False},
+                    {"direcao": "saida", "tipo": "lista", "conteudo": "Qual horário fica melhor?", "criado_em": "2026-11-30T14:50:20.000Z", "equipe": False}]
+        # a resposta ao convite (primeiro turno da sessao): a parada e reconhecida e a linha manda confirmar
+        self.assertEqual(preparar("prefiro não receber"), (True, True, False))
+        self.assertEqual(preparar("pode parar"), (True, True, False))
+        self.assertEqual(preparar("quero sim"), (False, False, True))  # quem aceita recebe a linha do convite
+        # conversa em andamento: nem a fala que pede com todas as letras marca (custo aceito), e a do agendamento tambem nao
+        for fala in ("prefiro não receber", "não precisa mandar mais nada, obrigado", "não quero mensagem de voz, escreve", "para de encher linguiça, tem horário ou não?"):
+            self.assertEqual(preparar(fala, historico=conversa, sessao_nova=False), (False, False, False), fala)
+        # sessao nova zera o historico: volta a valer; sem convite recente nunca vale
+        self.assertEqual(preparar("prefiro não receber", historico=conversa, sessao_nova=True), (True, True, False))
+        self.assertEqual(preparar("prefiro não receber", convite=None), (False, False, False))
+        self.assertEqual(preparar("prefiro não receber", historico=(), sessao_nova=False), (True, True, False))  # o sinal e o historico vazio, o mesmo da linha do convite
 
 
 class RevisaoEtapa2(unittest.TestCase):  # revisao de 17/11/2026: estado para o modelo
