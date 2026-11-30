@@ -291,7 +291,9 @@ class BvMensagens(Base, unittest.TestCase):
                   "velhas AS (UPDATE mensagens_agendadas SET situacao = 'falhou', motivo = 'incerto', reservada_em = NULL, atualizado_em = now() WHERE tipo = 'convite_volta' AND situacao = 'pendente' AND reservada_em < now() - interval '15 minutes' RETURNING contato_id), fx AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'mensagem', 'mensagem|convite_falhou', 'convite', 'RESERVA_VENCIDA', 0, contato_id FROM velhas RETURNING 1)",
                   "+ (SELECT count(*) FROM mensagens_agendadas g WHERE g.tipo = 'convite_volta' AND g.criado_em > now() - interval '1 hour' AND (g.situacao = 'pendente' OR g.motivo = 'graces_falhou')) < $6::int",  # Graces fora tambem para as rodadas
                   "coalesce(m.motivo, '') NOT IN ('orfa','reagendada','cancelada_agente')",  # agendamento que deixou de existir nao e visita
-                  "ORDER BY b.visita LIMIT 1 FOR UPDATE OF c SKIP LOCKED"):  # um por rodada
+                  # um por rodada; quem ja teve a leitura da Graces falhando nesta visita vai para o fim da fila (revisao de 30/11: o
+                  # mais antigo, com a leitura sempre falhando, era avaliado 12 vezes em 4 horas e os outros 5, nenhuma)
+                  "ORDER BY (SELECT count(*) FROM mensagens_agendadas r WHERE r.contato_id = c.id AND r.tipo = 'convite_volta' AND r.inicio >= b.visita::date AND r.motivo = 'graces_falhou'), b.visita LIMIT 1 FOR UPDATE OF c SKIP LOCKED"):
             self.assertIn(t, q)
         self.assertEqual((sorted({int(x) for x in re.findall(r"\$(\d+)", q)}), q.count("(") == q.count(")")), (list(range(1, 12)), True))
         for n in ("Graces cliente", "Graces convite"):
