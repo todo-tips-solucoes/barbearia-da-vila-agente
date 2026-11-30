@@ -1118,7 +1118,7 @@ Pedido do owner em 27/11: mandar um lembrete ao cliente que está há quase um m
 | Pacote | Só o total de sessões disponíveis para agendar, somando os pacotes abertos |
 | Cliente do barbeiro que só a equipe agenda | Recebe; o texto não cita barbeiro e, se ele aceitar, a conversa vai para a equipe pelas regras de sempre |
 | Parar de receber | A mensagem diz como; o pedido é respeitado |
-| Produção | Nasce desligado (`convite.ativo: false`), até o owner aprovar o texto e ligar |
+| Produção | Nasceu desligado (`convite.ativo: false`). Em 30/11 o owner aprovou o texto como está em `textos.convite` e mandou ligar (`convite.ativo: true`) |
 
 ### Como funciona
 
@@ -1154,11 +1154,22 @@ Oito nós novos no `bv-mensagens` (`A cada convite`, `Reivindicar convite`, `Ped
 
 O caminho em que o convite é de fato enviado não rodou de ponta a ponta no n8n: não há no TESTE um cliente real com a última visita há 25 a 30 dias e sem horário marcado. Esse trecho está coberto pela execução dos nós renderizados nos testes, pela validação do SQL no banco e por ser a mesma cauda de envio que a retomada já usa em produção.
 
-### Antes de ligar em produção
+### Antes de ligar em produção (como estava em 27/11)
 
 1. Aplicar a migração 0020 (`scripts/migrar.py`). Sem ela o agente roda normalmente; só o ramo do convite falharia ao gravar a linha.
 2. O owner aprova o texto e muda `convite.ativo` para `true`.
 3. Nossos dados de visita começam em 15/11: os primeiros convites sairiam por volta de 10/12. Não há carga de clientes antigos.
+
+### Ligado em produção (30/11)
+
+O owner aprovou o texto como está em `textos.convite` e mandou ligar. Mudou só a chave (`convite.ativo: true` em `config/ambientes/producao.json`): nenhuma regra, texto ou topologia.
+
+- **O que a chave liga.** Um lugar só: o primeiro parâmetro do `Reivindicar convite` (`bv-mensagens`). Com ela desligada a rodada de 5 minutos já rodava em PROD desde 27/11 sem reivindicar ninguém. O resto não depende da chave: o `Ler contexto`, o `Preparar` e o `Sessao` do agente só agem quando existe um convite enviado ao contato.
+- **Ordem de ativação.** (1) O owner aplica a migração 0020 em PROD (`scripts/migrar.py --alvo producao`; com `--dry-run` ela diz se falta). (2) Só depois, o deploy do `bv-mensagens` em PROD, o único workflow que lê a chave. Invertida a ordem, a rodada que acha um candidato falha no `Reivindicar convite` (a constraint de `tipo` recusa `convite_volta`), de 5 em 5 minutos dentro do horário, sem registro e sem alerta: a execução não é salva e o `bv-alerta` só olha as falhas do agente e o lembrete de 24 horas. Lembretes e retomadas não são afetados (execuções separadas), e sem candidato ou fora do horário nada falha. Ensaiado no banco do TESTE, com a constraint antiga numa transação desfeita.
+- **Volume esperado.** Os candidatos saem dos agendamentos que a reconciliação gravou, e ela começou em meados de novembro: os primeiros convites só aparecem 25 dias depois do primeiro dia da base (por volta de 10/12), não no dia em que a chave liga. Daí em diante entra por dia quem veio há 25 dias e não tem horário marcado, até 30 envios por dia e uma avaliação a cada 5 minutos (96 por dia, terça a sábado). O número real de cada dia sai da leitura de prévia, que o owner roda em PROD (só contagens).
+- **Como acompanhar.** Cada avaliação deixa uma linha `convite_volta` em `mensagens_agendadas`: `enviada` (saiu), `cancelada` com o motivo (`tem_horario`, `voltou`, `visita_antiga`, `sem_visita`, `sem_cadastro`, `varios_cadastros`; `graces_falhou` tenta de novo) ou `falhou` com `envio` (o canal recusou; entra em `falhas_agente` como `mensagem|convite_falhou`). Depois do envio, `motivo = 'parou'` marca quem pediu para não receber mais. Três falhas em uma hora param as rodadas até a hora passar. O primeiro envio real é também a primeira vez que esse trecho roda de ponta a ponta: vale olhar o primeiro dia com candidatos.
+- **Como desligar.** `convite.ativo: false` em `config/ambientes/producao.json` e deploy só do `bv-mensagens` (`scripts/deploy-n8n.sh producao --confirmar-id <id> --so bv-mensagens`, com a trava de produção). A rodada continua a cada 5 minutos sem reivindicar e fecha a linha que tiver ficado no meio do caminho (15 minutos). Quem já recebeu continua atendido: a resposta ao convite e o pedido de parar não dependem da chave.
+- **Não verificado antes de ligar.** O envio real de um convite (o nó `Enviar retomada` com o item do convite) nunca rodou no n8n: no TESTE a base não tem candidato (em 30/11, nenhuma linha `convite_volta` e nenhum lembrete na base do TESTE) e a prova de 27/11 trocou o envio por um nó sem efeito. O corpo foi conferido com o código renderizado para produção (conexão e setor de PROD, número só em dígitos, o texto aprovado) e a gravação da linha, com o SQL do nó, no banco do TESTE. Convite em feriado: não há calendário de feriados; a rodada sai em qualquer terça a sábado.
 
 ### O que falta e limites
 
@@ -1572,4 +1583,4 @@ O owner pediu para guardar a lista do que não entra agora. Números de PROD lid
 11. **Nota interna "HTTP 401" nos chamados** (5 a 10 por dia): é o aviso de mudança de etiqueta do Chat Master, sem token, respondido com 401 pela recepção; nenhuma mensagem de cliente se perde. A correção depende de capturar o aviso real no TESTE, e a conexão 145 não existe mais na conta de TESTE (há uma 160 com o mesmo nome; falta o owner confirmar).
 12. **Workflow `release` falhando na `main`** (`EGITNOPERMISSION`): o segredo `TOKEN_AUTOMACAO` guarda um token sem escrita em Contents. O arquivo é gerado pelo cockpit; o caminho é dar a permissão ao token.
 14. **A marca do horário decidir qual agendamento remarcar** (também na remarcação comum, sem recusa, convertendo o `agendar` num horário de busca de remarcação): desenvolvido e revisado três vezes em 27/11, guardado na branch `guardado/agenda-marca-do-horario` e não publicado. A medição mostrou que não era necessário (o modelo informa o id do agendamento escolhido em 6 de 6) e cada revisão ainda achava um caso de borda com listas guardadas (sequência de cabelo e barba). Só retomar com medição que mostre o modelo errando.
-13. **Dependem do owner:** chave da OpenAI de teste com saldo separado (aí roda a suíte de 45 roteiros), ligar o convite de volta, série recorrente de teste na Graces e sincronizar `chatmasterveloz-api/`.
+13. **Dependem do owner:** chave da OpenAI de teste com saldo separado (aí roda a suíte de 45 roteiros), série recorrente de teste na Graces e sincronizar `chatmasterveloz-api/`.

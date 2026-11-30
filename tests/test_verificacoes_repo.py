@@ -70,7 +70,7 @@ class T(unittest.TestCase):
         for amb in ("integracao", "producao"):
             c = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "ambientes", amb + ".json"), encoding="utf-8"))
             self.assertEqual(vr.regras_convite(amb, c), [])
-            self.assertIs(c["convite"]["ativo"], amb == "integracao")  # em producao nasce desligado ate o owner ligar
+            self.assertIs(c["convite"]["ativo"], True)  # ligado nos dois: em producao nasceu desligado e o owner ligou em 30/11/2026, com o texto aprovado
 
     def test_regras_do_habitual(self):  # barbeiro habitual pelos ultimos atendimentos, 26/11/2026
         def erros(v):

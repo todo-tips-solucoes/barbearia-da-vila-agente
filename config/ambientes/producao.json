@@ -271,7 +271,7 @@
     }
   },
   "convite": {
-    "ativo": false,
+    "ativo": true,
     "dias_min": 25,
     "dias_max": 28,
     "hora_inicio": "10:00",

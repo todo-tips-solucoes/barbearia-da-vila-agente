@@ -124,7 +124,7 @@ def regras_habitual(amb, c):
 
 
 def regras_convite(amb, c):
-    """Convite de volta (27/11/2026): bloco `convite` e textos nos dois ambientes; em producao nasce desligado ate o owner ligar."""
+    """Convite de volta (27/11/2026): bloco `convite` e textos nos dois ambientes; ligado em producao pelo owner em 30/11/2026."""
     v, t, erros = c.get("convite"), c.get("textos", {}), []
     if not isinstance(v, dict):
         return [f"{amb}: convite ausente"]
