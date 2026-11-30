@@ -317,7 +317,22 @@ class BvMensagens(Base, unittest.TestCase):
         resp = [{"statusCode": 200, "body": [{"dataAbertura": ha26 + "T10:00:00"}]}, {"statusCode": 200, "body": []},
                 {"statusCode": 200, "body": [{"dataValidade": None, "secoes": [{"idClienteItemPacote": U, "idProdutoServico": "s"}, {"idClienteItemPacote": U.replace("1111-4", "2222-4"), "idProdutoServico": "s"}]}]}]
         d = rodar(self.ARQ, "Decidir convite", resp, {"Pedir cliente": pc})[0]
-        self.assertEqual((d["simulado"], d["origem"], d["convite"], d["req"]["path"], d["req"]["body"]["number"], d["req"]["body"]["openTicket"]), (True, "convite", {"id": "77", "situacao": "enviada", "sessoes": 2}, "/api/messages/send", TEL, "0"))
+        self.assertEqual((d["simulado"], d["origem"], d["convite"], d["req"]["path"], d["req"]["body"]["number"], d["req"]["body"]["openTicket"]), (True, "convite", {"id": "77", "situacao": "enviada", "sessoes": 2}, "/api/messages/whatsmeow/sendListPRO", TEL, "0"))
+        # em lista (owner, 30/11): o corpo e o do lembrete de 24 h (mesmo montador), com as duas opcoes do convite. Conferido com os
+        # dois nos renderizados para PRODUCAO: fora o texto e as opcoes, o que o Decidir convite manda e o que o Planejar sincronizacao manda
+        dp = rodar(self.ARQ, "Decidir convite", resp, {"Pedir cliente": pc}, cfg=PCFG)[0]
+        agora = datetime.datetime.now(datetime.timezone.utc)
+        lemb = rodar(self.ARQ, "Planejar sincronizacao", [{"id": 9, "tipo": "lembrete_dia", "situacao": "pendente", "previsto_para": (agora - datetime.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                                                            "inicio": (agora + datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S"), "dados": {"nome": "Ana", "servico": "corte", "barbeiro": "Pedro"},
+                                                            "canal_id": None, "tentativas": 0, "reserva": "1.5", "contato_id": 3, "telefone": TEL, "contato_canal_id": 55, "ticket_id": 9}], cfg=PCFG)[0]
+        self.assertEqual(lemb["acao"], "enviar_lista")
+        cb, lb = dp["req"]["body"], lemb["req"]["body"]
+        self.assertEqual((dp["req"]["path"], dp["simulado"]), (lemb["req"]["path"], False))
+        self.assertEqual({k: cb[k] for k in ("number", "openTicket", "queueId", "whatsappId")}, {k: lb[k] for k in ("number", "openTicket", "queueId", "whatsappId")})
+        self.assertEqual((sorted(cb), sorted(cb["body"]), cb["body"]["ButtonText"], cb["body"]["TopText"]), (sorted(lb), sorted(lb["body"]), lb["body"]["ButtonText"], lb["body"]["TopText"]))
+        self.assertEqual(cb["body"]["List"], [{"RowId": "agendar", "title": PCFG["convite"]["titulo_agendar"], "desc": ""}, {"RowId": "parar", "title": PCFG["convite"]["titulo_parar"], "desc": ""}])
+        self.assertEqual((cb["body"]["Desc"], [sorted(x) for x in cb["body"]["List"]]), (dp["texto"], [sorted(x) for x in lb["body"]["List"]]))
+        self.assertTrue(dp["texto"].endswith("Toque em *Ver opções* para agendar um horário ou para não receber mais este lembrete."))
         self.assertTrue(d["texto"].startswith("Oi, Daniel! Já faz quase um mês do seu último corte aqui na Barbearia da Vila. Você ainda tem 2 sessões do seu pacote disponíveis para agendar. "))
         self.assertNotIn("?", d["texto"])
         d2 = rodar(self.ARQ, "Decidir convite", [resp[0], {"statusCode": 200, "body": [{"idAgenda": "a1"}]}, resp[2]], {"Pedir cliente": pc})[0]
@@ -333,6 +348,8 @@ class BvMensagens(Base, unittest.TestCase):
         g = self.nos["Gravar retomada"]["parameters"]["query"]
         self.assertIn("cv AS (UPDATE mensagens_agendadas SET situacao = $7::text, motivo = $8::text, enviada_em = CASE WHEN $7::text = 'enviada' THEN now() END, dados = dados || jsonb_build_object('sessoes', COALESCE($9::int, 0)), reservada_em = NULL, atualizado_em = now() WHERE id = $6::bigint AND tipo = 'convite_volta' AND situacao = 'pendente' AND $7::text IS NOT NULL RETURNING 1)", g)
         self.assertIn("'mensagem|' || $5::text || '_falhou'", g)
+        # a saida do convite entra em `mensagens` como lista, como a do lembrete de 24 h; a retomada segue texto
+        self.assertIn("$5::text || '-' || $1::text || '-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text, 'saida', CASE WHEN $5::text = 'convite' THEN 'lista' ELSE 'texto' END, $2::text WHERE $2::text IS NOT NULL", g)
         rj = json.loads(ler("workflows/sub/entregar-rajada.json")) if "ler" in globals() else json.load(open(os.path.join(RAIZ, "workflows", "sub", "entregar-rajada.json"), encoding="utf-8"))
         nos = {n["name"]: n for n in rj["nodes"]}
         self.assertIn("retomada_ms", nos["Ler contexto"]["parameters"]["query"])

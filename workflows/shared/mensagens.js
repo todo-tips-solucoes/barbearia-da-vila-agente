@@ -76,15 +76,18 @@ function bvMDecisaoCancelar(row, idAgenda) {
   // idCliente: a fase 2 do cancelar le a agenda do cliente antes de apagar (agendamento de pacote vai para a equipe)
   return { dados: { idAgenda, horaInicio: String(r.inicio), recorrente: !!d.recorrente, servico, resumo, ...(r.graces_cliente_id ? { idCliente: String(r.graces_cliente_id) } : {}) }, opcoes: { tipo: 'decisao_cancelamento', itens: BVM_DECISAO } };
 }
-// Convite de volta (owner, 2026-11-27): texto a quem esta ha quase um mes sem cortar. Sem barbeiro (clausula petrea: o convite nao
-// cita ninguem) e sem "?" (saida com pergunta dispara a retomada e conta no laco). Com pacote, o total de sessoes disponiveis
-// entra no lugar de {pacote}; nenhum texto da Graces vai ao cliente. l: { nome, telefone }; cfg: { wid, fila, textos }.
+// Convite de volta (owner, 2026-11-27): a quem esta ha quase um mes sem cortar. Sem barbeiro (clausula petrea: o convite nao cita
+// ninguem) e sem "?" (saida com pergunta dispara a retomada e conta no laco). Com pacote, o total de sessoes disponiveis entra no
+// lugar de {pacote}; nenhum texto da Graces vai ao cliente. l: { nome, telefone }; cfg: { wid, fila, botao, topo, titulo_agendar,
+// titulo_parar, textos }. Desde 30/11 (owner) sai em LISTA, pelo mesmo montador de todas as listas (bvMListaDe), com duas opcoes. O
+// toque volta ao agente como texto igual ao titulo, como na lista "Remarcar / Cancelar mesmo" (bvMListaDecisao): os ids nao sao
+// lidos na volta e nao tem o formato bvc:<id>:s|n da confirmacao de presenca, entao o toque nunca chega ao bv-confirmacao.
 function bvMConvite(l, sessoes, cfg) {
   const t = cfg.textos, n = Number(sessoes) || 0;
   const nome = bvMNomeProprio(String((l && l.nome) || '').trim().split(/\s+/)[0]);
   const pacote = n === 1 ? t.convite_pacote_uma : n > 1 ? bvMTemplate(t.convite_pacote, { sessoes: n }) : '';
   const texto = bvMTemplate(t.convite, { nome, pacote: pacote ? ` ${pacote}` : '' }).replace(/,\s*!/g, '!').replace(/\s{2,}/g, ' ').trim();
-  return { texto, req: bvMTexto({ texto }, l.telefone, cfg) };
+  return { texto, req: bvMListaDe(texto, [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }], l.telefone, cfg) };
 }
 // Pedido para nao receber mais o convite (opt-out), por palavras: so vale com convite enviado ha pouco (quem decide e o Preparar).
 // "nao precisa" so vale com "mais" ou com o objeto (lembrete, mensagem, aviso): "nao precisa mandar a localizacao" e "nao precisa

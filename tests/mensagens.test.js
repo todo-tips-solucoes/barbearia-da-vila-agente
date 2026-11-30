@@ -661,19 +661,38 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   const m = require('../workflows/shared/mensagens.js');
   const textos = { convite: 'Oi, {nome}! Faz quase um mês do seu último corte.{pacote} É só me chamar. Para não receber, é só avisar.',
     convite_pacote: 'Você ainda tem {sessoes} sessões do seu pacote disponíveis.', convite_pacote_uma: 'Você ainda tem 1 sessão do seu pacote disponível.' };
-  const cfg = { wid: '159', fila: '107', textos };
+  const cfg = { wid: '159', fila: '107', botao: 'Ver opções', topo: 'Escolha uma das opções', titulo_agendar: 'Agendar horário', titulo_parar: 'Não receber mais', titulo_sim: 'Confirmo', titulo_nao: 'Não vou poder', textos };
   const c = (n, nome = 'PAULO sudre') => m.bvMConvite({ nome, telefone: '+55 11 99999-0000' }, n, cfg);
   assert.equal(c(0).texto, 'Oi, Paulo! Faz quase um mês do seu último corte. É só me chamar. Para não receber, é só avisar.');
   assert.equal(c(1).texto, 'Oi, Paulo! Faz quase um mês do seu último corte. Você ainda tem 1 sessão do seu pacote disponível. É só me chamar. Para não receber, é só avisar.');
   assert.equal(c(3).texto, 'Oi, Paulo! Faz quase um mês do seu último corte. Você ainda tem 3 sessões do seu pacote disponíveis. É só me chamar. Para não receber, é só avisar.');
   assert.match(c(0, '').texto, /^Oi! Faz quase/); // sem nome
   assert.equal(c(undefined).texto, c(0).texto);
-  assert.deepEqual(c(2).req, { path: '/api/messages/send', body: { number: '5511999990000', openTicket: '0', queueId: '107', whatsappId: '159', body: c(2).texto } });
+  // Em lista (owner, 30/11), pelo montador de todas as listas: o mesmo envio do lembrete de 24 h, so mudam o texto e as duas opcoes
+  const lista = c(2).req, lembrete = m.bvMLista({ texto: c(2).texto }, 7, '+55 11 99999-0000', cfg);
+  assert.deepEqual(lista, { path: '/api/messages/whatsmeow/sendListPRO', body: { number: '5511999990000', openTicket: '0', queueId: '107', whatsappId: '159',
+    body: { Desc: c(2).texto, ButtonText: 'Ver opções', TopText: 'Escolha uma das opções', List: [{ RowId: 'agendar', title: 'Agendar horário', desc: '' }, { RowId: 'parar', title: 'Não receber mais', desc: '' }] } } });
+  assert.deepEqual({ ...lista, body: { ...lista.body, body: { ...lista.body.body, List: null } } }, { ...lembrete, body: { ...lembrete.body, body: { ...lembrete.body.body, List: null } } }); // fora as opcoes, o corpo e o do lembrete
+  assert.deepEqual(lista.body.body.List.map((x) => Object.keys(x)), lembrete.body.body.List.map((x) => Object.keys(x)));
+  // O toque nao se confunde com a confirmacao de presenca: os ids nao tem o formato bvc:<id>:s|n (o evento do toque e descartado
+  // na recepcao, como o das listas do agente) e os titulos nao sao os do lembrete nem um "sim" digitado: o texto do toque vai ao agente
+  const toque = (id, titulo) => ({ acao: 'from_internal', fromMe: false, mensagem: { body: titulo, dataJson: JSON.stringify({ rawData: { event: { Message: { listResponseMessage: { title: titulo, singleSelectReply: { selectedRowID: id }, contextInfo: { stanzaID: 'W' } } } } } }) } });
+  for (const o of lista.body.body.List) {
+    assert.equal(/^bvc:/.test(o.RowId), false, o.RowId);
+    assert.equal(m.bvMReconhecer(toque(o.RowId, o.title), cfg), null, o.RowId);
+    assert.equal(m.bvMReconhecer({ acao: 'start', fromMe: false, mensagem: [{ type: 'text', text: o.title }] }, cfg), null, o.title);
+    assert.equal(m.bvMSimDigitado(o.title), false, o.title);
+  }
+  assert.ok(m.bvMReconhecer(toque('bvc:7:s', 'Confirmo'), cfg)); // controle: o do lembrete e reconhecido
   // os textos de producao e de teste: sem "?" (retomada e laco) e sem barbeiro
   for (const amb of ['producao', 'integracao']) {
     const t = require(`../config/ambientes/${amb}.json`).textos;
-    const txt = m.bvMConvite({ nome: 'Ana', telefone: '1' }, 2, { wid: '1', fila: '1', textos: t }).texto;
+    const cfgAmb = require(`../config/ambientes/${amb}.json`);
+    const cv = m.bvMConvite({ nome: 'Ana', telefone: '1' }, 2, { wid: '1', fila: '1', botao: t.lista_botao, topo: t.lista_topo, titulo_agendar: cfgAmb.convite.titulo_agendar, titulo_parar: cfgAmb.convite.titulo_parar, textos: t });
+    const txt = cv.texto;
     assert.equal(/[?{}]|barbeiro/i.test(txt), false, txt);
+    assert.ok(txt.includes(`*${t.lista_botao}*`), txt); // o texto manda tocar no botao que a lista tem
+    assert.deepEqual(cv.req.body.body.List.map((x) => x.title), ['Agendar horário', 'Não receber mais']);
     assert.match(txt, /^Oi, Ana! Já faz quase um mês do seu último corte aqui na Barbearia da Vila\. Você ainda tem 2 sessões do seu pacote disponíveis para agendar\. /);
   }
   // pedido de parar: por palavras

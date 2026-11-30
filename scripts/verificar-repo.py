@@ -150,6 +150,18 @@ def regras_convite(amb, c):
             erros.append(f"{amb}: textos.{k} ausente, com '?' ou citando barbeiro")
     if "{nome}" not in str(t.get("convite", "")) or "{pacote}" not in str(t.get("convite", "")) or "{sessoes}" not in str(t.get("convite_pacote", "")):
         erros.append(f"{amb}: textos.convite precisa de {{nome}} e {{pacote}}, e textos.convite_pacote de {{sessoes}}")
+    # Em lista (owner, 30/11/2026): as duas opcoes, com o mesmo limite dos titulos do lembrete. O toque volta como texto igual ao
+    # titulo: nao pode ser igual ao da confirmacao de presenca (iria para o bv-confirmacao) nem igual ao outro.
+    tit = [v.get(k) for k in ("titulo_agendar", "titulo_parar")]
+    if any(not isinstance(x, str) or not (0 < len(x) <= c.get("lista", {}).get("max_titulo", 24)) or x != x.strip() for x in tit):
+        erros.append(f"{amb}: convite.titulo_agendar e titulo_parar devem ter 1..lista.max_titulo caracteres, sem espaco nas pontas")
+    m = c.get("mensagens", {})
+    todos = [str(x) for x in tit] + [str(m[k]) for k in ("titulo_sim", "titulo_nao") if k in m]
+    if len({x.casefold() for x in todos}) < len(todos):
+        erros.append(f"{amb}: convite.titulo_agendar, convite.titulo_parar e os titulos da confirmacao (mensagens.titulo_sim/titulo_nao) devem ser todos diferentes")
+    # o que o texto manda tocar (entre asteriscos) tem de ser o botao que a lista mostra
+    if "lista_botao" in t and any(x != t["lista_botao"] for x in re.findall(r"\*([^*]+)\*", str(t.get("convite", "")))):
+        erros.append(f"{amb}: textos.convite cita entre asteriscos um botao diferente de textos.lista_botao")
     return erros
 
 
