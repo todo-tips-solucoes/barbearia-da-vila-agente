@@ -685,6 +685,36 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
     // revisao de 27/11: a marca e permanente, entao o que fala de outra coisa nao pode casar
     'não precisa mandar a localização', 'quero sim, não precisa avisar o barbeiro', 'não precisa lembrar, eu anoto', 'cancela esse horário', 'não manda o endereço, eu já sei', 'para de enrolar'])
     assert.equal(m.bvMPediuParar(t), false, String(t));
+  // Revisao independente de 30/11, antes de ligar em producao: de 54 pedidos naturais so 26 eram reconhecidos, e faltava o eco do
+  // proprio texto do convite ("Se preferir não receber este lembrete, é só me avisar"). A bateria da revisao, uma regra por linha:
+  for (const t of ['prefiro não receber', 'prefiro não receber este lembrete', 'prefiro não receber mais', 'prefiro não receber, obrigado', 'estou avisando que prefiro não receber', '[áudio transcrito] Prefiro não receber esse lembrete, tá?',
+    'prefiro que não mande', 'não tenho interesse em receber',
+    'n quero receber', 'naum quero receber', 'nn quero mais lembrete', 'nao precisa mandar msg',
+    'não me perturbe', 'não me incomode mais', 'para de encher',
+    'tira meu número', 'remove meu número', 'retira meu contato', 'apaga o meu telefone',
+    'não precisa me lembrar', 'não precisa lembrar não', 'não precisa me lembrar mais',
+    'dispenso o lembrete', 'desativar lembrete', 'cancelar lembrete', 'cancela as mensagens',
+    // a fala inteira
+    'pode parar', 'parar', 'Pare!', 'stop', 'sair', 'sair por favor', 'quero parar', 'sem lembrete por favor', '[áudio transcrito] parar',
+    // os que ja eram reconhecidos
+    'não quero receber', 'não quero receber este lembrete', 'não quero mais receber', 'não quero esse lembrete', 'não precisa mandar esse lembrete', 'não precisa mais mandar', 'pode parar de mandar', 'para de mandar',
+    'pare de me mandar mensagem por favor', 'não mande mais', 'não manda mais não', 'não me manda mais isso', 'não envie mais mensagens', 'me tira da lista', 'cancela esse lembrete', 'não quero receber esse tipo de mensagem',
+    'por favor não me mandem mais mensagens', 'nao quero receber msg', 'quero parar de receber', 'me descadastra', 'não, e não precisa mandar mais', 'Me avisando: não quero receber'])
+    assert.equal(m.bvMPediuParar(t), true, t);
+  // A marca e permanente: quem responde ao convite querendo agendar, perguntando ou falando de outra coisa nao pode casar. "cancela a
+  // mensagem que mandei" casava (a mensagem e a do cliente): cancelar so vale com lembrete, aviso ou "mensagens" no plural
+  for (const t of ['quero cancelar a mensagem que mandei', 'cancela a mensagem anterior, errei', 'cancela essa mensagem, mandei errado', 'desativa o alarme', 'cancela a barba, só o cabelo', 'quero cancelar meu horário', 'cancelar',
+    'pode parar de procurar, achei um horário', 'pode parar o carro na frente?', 'pare na frente', 'para sábado', 'para quando tem?', 'para de graça?', 'vou parar aí às 15h', 'quero parar de cortar com ele', 'parar\nquero marcar sábado',
+    'vou sair do trabalho às 18h, tem horário depois?', 'quero sair mais cedo, tem às 17?', 'sair da cidade semana que vem', 'hoje não dá, vou sair', 'chego às 15h, é fácil de parar', 'stop motion é legal', 'fiquei sem mensagem de confirmação', 'sem barba', 'sem mensagem',
+    'prefiro não', 'prefiro sábado', 'prefiro não cortar essa semana', 'prefiro que não seja sábado', 'prefiro não receber ligação, pode mandar mensagem',
+    'não tenho interesse', 'não tenho interesse agora, obrigado', 'não tenho interesse em barba', 'não me incomodo de esperar', 'não me incomoda esperar', 'não quero incomodar', 'desculpa incomodar, tem horário hoje?',
+    'tira a barba também', 'tira meu horário de sábado', 'remove meu agendamento', 'meu número mudou', 'pode trocar meu número?', 'atualiza meu telefone',
+    'não precisa me lembrar do horário, já anotei', 'não precisa lembrar o barbeiro', 'não precisa me lembrar todo mês', 'não precisa', 'n precisa', 'n quero', 'n, obrigado', 'nn', 'n me mande localização',
+    'dispenso a barba hoje', 'obrigado pelo lembrete, quero marcar', 'recebi o lembrete, pode marcar sábado', 'não recebi o lembrete do meu horário', 'pode me lembrar amanhã?', 'me manda mensagem amanhã',
+    'agora não, obrigado', 'não quero agora', 'depois eu vejo', 'já cortei em outro lugar', 'mudei de cidade', 'não quero mais cortar aí', 'cancela meu horário', 'não quero mais esse barbeiro',
+    // ambiguos, deixados de fora de proposito (na duvida nao marca): o cliente continua recebendo ate dizer com mais palavras
+    'não precisa avisar', 'bloquear', 'para', 'para com isso', 'chega', 'não quero'])
+    assert.equal(m.bvMPediuParar(t), false, String(t));
   // linha de contexto: so com convite recente; sem conversa em andamento; com as sessoes; e a do pedido de parar
   assert.equal(m.bvMContextoConvite(null, true, false), '');
   assert.equal(m.bvMContextoConvite({ sessoes: 2 }, false, false), '');

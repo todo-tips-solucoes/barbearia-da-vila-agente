@@ -89,17 +89,32 @@ function bvMConvite(l, sessoes, cfg) {
 // Pedido para nao receber mais o convite (opt-out), por palavras: so vale com convite enviado ha pouco (quem decide e o Preparar).
 // "nao precisa" so vale com "mais" ou com o objeto (lembrete, mensagem, aviso): "nao precisa mandar a localizacao" e "nao precisa
 // avisar o barbeiro" nao sao pedido de parar, e a marca e permanente (revisao de 27/11).
-const BVM_ISTO = '(?:ess[ea]s? |est[ea]s? |os |as |o |a )?(?:lembretes?|mensage(?:m|ns)|avisos?)';
+const BVM_NAO = '(?:nao|n|nn|naum)';
+const BVM_ARTIGO = '(?:ess[ea]s? |est[ea]s? |os |as |o |a )?';
+const BVM_ISTO = `${BVM_ARTIGO}(?:lembretes?|mensage(?:m|ns)|msgs?|avisos?)`;
+// Revisao de 30/11: de 54 pedidos naturais so 26 eram reconhecidos, e faltava justamente o eco do texto do convite ("prefiro não
+// receber"). Entraram: "prefiro não receber", "prefiro que não mande", "não tenho interesse em receber", o "não" abreviado ("n quero
+// receber"), "não me perturbe", "para de encher", "tira meu número", "não precisa me lembrar" (so no fim da fala ou com cortesia:
+// "não precisa me lembrar do horário" e "não precisa lembrar o barbeiro" falam de outra coisa), "dispenso o lembrete", "desativar
+// lembrete". "cancela"/"desativa" so vale com lembrete, aviso ou "mensagens" no plural: "cancela a mensagem que mandei" e a do cliente.
+// Ficam de fora, por ambiguos (a marca e permanente): "não precisa avisar", "bloquear" e "para" sozinho.
 const BVM_PARAR = new RegExp('(?:^| )(?:' + [
-  `nao quero (?:mais )?(?:receber|${BVM_ISTO})`,
-  `nao (?:me )?(?:mande|mandem|manda|envie|enviem|envia) (?:mais|nada|${BVM_ISTO})`,
-  'par(?:a|e|ar|em|am) de (?:me )?(?:mandar|enviar|lembrar)',
+  `${BVM_NAO} quero (?:mais )?(?:receber|${BVM_ISTO})`,
+  `prefiro ${BVM_NAO} (?:mais )?receber(?! liga| chamad)`, `prefiro que ${BVM_NAO} (?:me )?(?:mande|mandem|envie|enviem)`,
+  `${BVM_NAO} tenho interesse em receber`,
+  `${BVM_NAO} (?:me )?(?:mande|mandem|manda|envie|enviem|envia) (?:mais|nada|${BVM_ISTO})`,
+  `${BVM_NAO} me (?:perturbe|incomode)m?`,
+  'par(?:a|e|ar|em|am) de (?:me )?(?:mandar|enviar|lembrar|encher|perturbar|incomodar)',
   `par(?:a|e|ar|em|am) com ${BVM_ISTO}`,
   '(?:me )?tir[ae]m? d?(?:a|essa|esta) lista', 'sair d?(?:a|essa|esta) lista',
-  `nao precisam? (?:me )?(?:mais (?:mandar|enviar|lembrar|avisar)|(?:mandar|enviar|lembrar|avisar) mais|(?:mandar|enviar) (?:mais )?${BVM_ISTO})`,
-  `cancel[ae]r? ${BVM_ISTO}`, 'parar de receber', 'me descadastr[ae]m?', 'descadastrar',
+  '(?:tir|retir|remov|exclu|apag)[aei]m? (?:o )?meu (?:numero|contato|telefone)',
+  `${BVM_NAO} precisam? (?:me )?(?:mais (?:mandar|enviar|lembrar|avisar)|(?:mandar|enviar|lembrar|avisar) mais|(?:mandar|enviar) (?:mais )?${BVM_ISTO}|lembrar(?= (?:nao|mais|obrigad[oa]|por favor|ta|ok)(?: |$)|$))`,
+  `(?:cancel|desativ)[ae]r? ${BVM_ARTIGO}(?:lembretes?|mensagens|msgs|avisos?)`, `dispenso ${BVM_ISTO}`, 'parar de receber', 'me descadastr[ae]m?', 'descadastrar',
 ].join('|') + ')(?: |$)');
-const bvMPediuParar = (t) => BVM_PARAR.test(String(t == null ? '' : t).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+// A fala INTEIRA (com cortesia): "parar", "pare", "pode parar", "sair", "stop", "sem lembrete". No meio de uma frase sao outra coisa
+// ("pode parar de procurar, achei um horário", "pare na frente", "vou sair do trabalho às 18h").
+const BVM_PARAR_SO = /^(?:audio transcrito )?(?:por favor |pode |podem |quero |queria )*(?:parar|pare|parem|stop|sair|sem (?:mais )?lembretes?)(?: por favor| obrigad[oa]| ok| ta)*$/;
+const bvMPediuParar = (t) => { const f = String(t == null ? '' : t).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return BVM_PARAR.test(f) || BVM_PARAR_SO.test(f); };
 // Linha de contexto do convite (dado): cv = ultimo convite enviado ha poucos dias ({ sessoes }); semConversa: so quando nao ha
 // conversa em andamento (como o lembrete de 1 hora); parou: o cliente pediu para nao receber mais (o no Sessao marca a linha do convite).
 function bvMContextoConvite(cv, semConversa, parou) {
