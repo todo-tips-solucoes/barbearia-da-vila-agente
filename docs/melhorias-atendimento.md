@@ -1118,14 +1118,15 @@ Pedido do owner em 27/11: mandar um lembrete ao cliente que está há quase um m
 | Pacote | Só o total de sessões disponíveis para agendar, somando os pacotes abertos |
 | Cliente do barbeiro que só a equipe agenda | Recebe; o texto não cita barbeiro e, se ele aceitar, a conversa vai para a equipe pelas regras de sempre |
 | Parar de receber | A mensagem diz como; o pedido é respeitado |
+| Formato | Botão de lista, como o lembrete de 24 horas, com "Agendar horário" e "Não receber mais" (owner, 30/11; os textos estão em configuração e aguardam a confirmação dele) |
 | Produção | Nasceu desligado (`convite.ativo: false`). Em 30/11 o owner aprovou o texto como está em `textos.convite` e mandou ligar (`convite.ativo: true`) |
 
 ### Como funciona
 
 - **Candidatos saem do nosso banco, sem chamada.** A reconciliação já grava em `mensagens_agendadas` todo agendamento da loja. A cada 5 minutos, `Reivindicar convite` (ramo novo do `bv-mensagens`) escolhe um contato cujo último horário foi há 25 a 28 dias, sem horário futuro, sem convite para essa visita, que não pediu para parar, não está no atendimento humano, não conversou nos últimos 3 dias e não é número da equipe, e já grava a linha `convite_volta` (tipo novo, migração 0020).
 - **A verdade vem da Graces, só para esse contato, na hora do envio.** Primeiro o cadastro pelo celular (`Graces cliente`); com um cadastro só, três leituras (`Graces convite`): histórico, próximos agendamentos e pacotes. A decisão é `bvgConvite` (`workflows/shared/graces.js`): a última visita é a maior `dataAbertura` do histórico; não recebe quem tem horário marcado, quem voltou depois, quem não vem há bem mais de um mês (o agendamento da base foi falta) e quem nunca veio. Sem cadastro, ou com mais de um no mesmo celular, também não. O motivo fica na linha.
-- **Texto** (`bvMConvite`, `textos.convite`): "Oi, {nome}! Já faz quase um mês do seu último corte aqui na Barbearia da Vila. Se quiser, é só me chamar que eu vejo um horário pra você. Se preferir não receber este lembrete, é só me avisar." Com pacote entra, depois da primeira frase, "Você ainda tem N sessões do seu pacote disponíveis para agendar." Sem barbeiro, sem pergunta (saída com "?" dispara a retomada e conta no laço) e sem nenhum texto da Graces. Pacote que não deu para ler: sai sem a frase.
-- **Envio pela cauda da retomada**, agora compartilhada (`Envia retomada?` → `Enviar retomada` → `Resultado retomada` → `Gravar retomada`): mesma trava do TESTE (contato simulado só grava), mesmo endpoint de texto, e o `Gravar retomada` fecha a linha do convite como enviada, cancelada (com o motivo) ou falhou.
+- **Texto** (`bvMConvite`, `textos.convite`), em lista desde 30/11: "Oi, {nome}! Já faz quase um mês do seu último corte aqui na Barbearia da Vila. Toque em *Ver opções* para agendar um horário ou para não receber mais este lembrete." Com pacote entra, depois da primeira frase, "Você ainda tem N sessões do seu pacote disponíveis para agendar." Sem barbeiro, sem pergunta (saída com "?" dispara a retomada e conta no laço) e sem nenhum texto da Graces. Pacote que não deu para ler: sai sem a frase. O texto de 27/11 terminava com "Se quiser, é só me chamar que eu vejo um horário pra você. Se preferir não receber este lembrete, é só me avisar."
+- **Envio pela cauda da retomada**, agora compartilhada (`Envia retomada?` → `Enviar retomada` → `Resultado retomada` → `Gravar retomada`): mesma trava do TESTE (contato simulado só grava), e o `Gravar retomada` fecha a linha do convite como enviada, cancelada (com o motivo) ou falhou. O nó de envio posta o caminho e o corpo que recebe: em 27/11 era o de texto; desde 30/11 é o de lista (ver "Convite em lista", abaixo).
 - **Resposta do cliente:** o `Ler contexto` do agente lê o último convite enviado há até 3 dias, e uma linha de dado (`bvMContextoConvite`) entra quando não há conversa em andamento: um "quero" segue o agendamento normal, com o serviço do último atendimento e o barbeiro de costume que o `Identificar` já traz. Não usa `retomada_em`, para não ressuscitar um pedido de um mês atrás.
 - **Parar de receber:** reconhecido em código, por palavras (`bvMPediuParar`), só com convite enviado há pouco. O nó `Sessao` marca a linha do convite (`motivo = 'parou'`) e quem tem essa marca não é mais candidato. Não há coluna nova: o agente não depende da migração para rodar.
 
@@ -1162,7 +1163,7 @@ O caminho em que o convite é de fato enviado não rodou de ponta a ponta no n8n
 
 ### Ligado em produção (30/11)
 
-O owner aprovou o texto como está em `textos.convite` e mandou ligar. Mudou só a chave (`convite.ativo: true` em `config/ambientes/producao.json`): nenhuma regra, texto ou topologia.
+O owner aprovou o texto como estava em `textos.convite` e mandou ligar; no mesmo dia pediu o convite em lista (seção seguinte), com textos novos que ainda aguardam a confirmação dele. Mudou só a chave (`convite.ativo: true` em `config/ambientes/producao.json`): nenhuma regra, texto ou topologia.
 
 - **O que a chave liga.** Um lugar só: o primeiro parâmetro do `Reivindicar convite` (`bv-mensagens`). Com ela desligada a rodada de 5 minutos já rodava em PROD desde 27/11 sem reivindicar ninguém. O resto não depende da chave: o `Ler contexto`, o `Preparar` e o `Sessao` do agente só agem quando existe um convite enviado ao contato.
 - **Ordem de ativação.** (1) O owner aplica a migração 0020 em PROD (`scripts/migrar.py --alvo producao`; com `--dry-run` ela diz se falta). (2) Só depois, a publicação completa em PROD, dos 9 workflows: a chave só é lida pelo `bv-mensagens`, mas o reconhecimento do pedido de parar mora no `entregar-rajada` (nó `Preparar` e `workflows/shared/mensagens.js`), e publicar só o `bv-mensagens` deixaria lá o reconhecimento antigo. Invertida a ordem, a rodada que acha um candidato falha no `Reivindicar convite` (a constraint de `tipo` recusa `convite_volta`), de 5 em 5 minutos dentro do horário, sem registro e sem alerta: a execução não é salva e o `bv-alerta` só olha as falhas do agente e o lembrete de 24 horas. Lembretes e retomadas não são afetados (execuções separadas), e sem candidato ou fora do horário nada falha. Ensaiado no banco do TESTE, com a constraint antiga numa transação desfeita.
@@ -1175,6 +1176,45 @@ O owner aprovou o texto como está em `textos.convite` e mandou ligar. Mudou só
   - Conversa em outro contato do mesmo cliente (`@lid`, celular sem o 9) não segura o convite: o filtro "não conversou nos últimos 3 dias" é por contato.
   - O pedido de parar só é registrado até 3 dias depois do envio (`convite.resposta_max_dias`). Depois disso a resposta é tratada como conversa comum, nada é marcado e o cliente volta a ser candidato na visita seguinte.
   - Envio incerto que de fato chegou (a rodada caiu depois do envio): a linha fica `falhou` / `incerto`, e o agente só lê e só marca convite `enviada`. Esse cliente responde sem a linha de contexto do convite, e o pedido de parar dele não tem onde ser gravado.
+
+### Convite em lista (30/11)
+
+Pedido do owner em 30/11, depois de mandar ligar: o convite sai como botão de lista, como o lembrete de 24 horas, e não como texto solto. Duas opções: "Agendar horário" e "Não receber mais". O texto, os dois títulos e a resposta fixa ficam em configuração (`textos.convite`, `convite.titulo_agendar`, `convite.titulo_parar`, `textos.convite_parou`) e são propostos; trocam sem código quando o owner confirmar.
+
+**Desenho: nenhum nó, ligação, workflow, coluna ou migração nova.** Só código em nós que já existiam.
+
+| Parte | O que foi reusado |
+|---|---|
+| Montagem da lista | `bvMListaDe`, o montador de todas as listas (lembrete de 24 horas, "Remarcar / Cancelar mesmo", listas do agente): mesmo endpoint e mesmo corpo. O `bvMConvite` só passa o texto e as duas opções |
+| Envio | A cauda da retomada (`Envia retomada?` → `Enviar retomada` → `Resultado retomada` → `Gravar retomada`): o nó de envio posta o caminho e o corpo que recebe, então a lista sai por ele sem mudança. Conferido com os nós renderizados para produção: fora o texto e as opções, o corpo é o que o lembrete envia |
+| Histórico | O `Gravar retomada` grava a saída do convite em `mensagens` com tipo `lista`, como a do lembrete (uma condição a mais na mesma instrução) |
+| Toque | Volta como texto igual ao título, como nas listas do agente e na "Remarcar / Cancelar mesmo": entra pela recepção de sempre e vira um turno do `entregar-rajada`. Não passa pelo `bv-confirmacao` |
+| Marca da parada | O `Sessao`, que já gravava `motivo = 'parou'` nas linhas enviadas do contato |
+| Resposta sem modelo | A saída que já existia para o turno só de mídia (`So midia?` → `Compor midia`), que manda um texto fixo antes do `Agente` |
+
+**Por que o toque não usa o caminho da confirmação de presença** (`bvc:<id>:s|n`, `bv-recepcao` → `bv-confirmacao`): aquele caminho existe para escrever na Graces a partir de um id que vem do evento. Aqui não há o que escrever na Graces, e a marca é por contato: o `Sessao` só toca as linhas de quem escreveu. Sem id lido na volta não há id malformado nem id de outro contato a tratar, e o toque não tem como confirmar ou recusar presença. Os ids das opções (`agendar`, `parar`) não têm o formato `bvc:`; o evento do toque com id é descartado na recepção, como o das listas do agente. O verificador exige que os títulos do convite sejam diferentes dos do lembrete ("Confirmo", "Não vou poder"), que é o que impediria o texto do toque de ser lido como resposta ao lembrete.
+
+**Desfecho de cada caso:**
+
+| Caso | Desfecho |
+|---|---|
+| Toque em "Não receber mais" | Marca `parou` em código e responde o texto fixo, sem modelo. Vale em convite de qualquer idade e no meio de uma conversa |
+| Toque repetido em "Não receber mais" (já marcado) | Só o texto fixo de novo; nada a gravar |
+| "Não receber mais" escrito à mão, igual ao título | O mesmo do toque (o toque chega como texto) |
+| Toque em "Não receber mais" seguido de outra mensagem no mesmo turno | Vale a última mensagem: não marca e o turno vai ao agente |
+| Toque em "Agendar horário", convite de até 3 dias, sem conversa em andamento | Turno do agente com a linha de contexto do convite, o mesmo caminho do "quero" |
+| Toque em "Agendar horário" em convite antigo, no meio de uma conversa ou de quem já agendou | Mensagem comum ao agente: pedido de agendamento, com as regras de sempre (quem já tem horário recebe o aviso de duplicidade) |
+| Toque em "Agendar horário" de quem já pediu para parar | Agenda normalmente; continua sem receber o convite |
+| Título escrito por quem nunca recebeu convite | Mensagem comum ao agente |
+| Contato na fila humana | A parada é marcada; o agente não responde (a conversa é da equipe) |
+| Resposta digitada | Como antes: aceite vai ao agente; pedido de parar por palavras só na resposta ao convite recente |
+| Linha de convite enviada em texto (formato de 27/11; em produção não saiu nenhuma) | Tratada igual: a decisão não depende de a linha ter saído em lista |
+
+- **O `Ler contexto`** passou a trazer o último convite enviado do contato, de qualquer idade, com duas marcas (`recente`, `parou`), na mesma sonda de antes (índice por contato e tipo). O `Preparar` deriva daí o convite recente, que dá a linha de contexto e aceita o pedido digitado.
+- **Disjuntor, teto do dia, envio incerto e ordenação** não mudam: o envio usa a mesma linha, a mesma cauda e os mesmos desfechos.
+- **Verificador** (`scripts/verificar-repo.py`): os dois títulos com o limite do WhatsApp para opção de lista (`lista.max_titulo`, como os do lembrete), diferentes entre si e dos títulos do lembrete; o botão citado entre asteriscos no texto tem de ser `textos.lista_botao`; e `textos.convite_parou` presente e sem "?".
+- **Testes:** `tests/mensagens.test.js` (a lista montada, o corpo igual ao do lembrete fora o texto e as opções, ids e títulos que a recepção da confirmação não reconhece), `tests/test_workflows_mensagens.py` (`Decidir convite` e `Planejar sincronizacao` renderizados para produção e comparados; a gravação como lista), `tests/test_workflows_agente.py` (`Preparar` e `Compor midia` renderizados e executados em cada caso da tabela) e `tests/test_verificacoes_repo.py`. 31 mutações, todas derrubadas. No banco do TESTE, em transação desfeita: a gravação como lista, o `Ler contexto` com convite recente, antigo, já parado e nunca enviado, e o `Sessao` marcando só as linhas do contato.
+- **Limites.** O envio real da lista do convite e o toque de verdade não rodaram no n8n: o que há é o código renderizado, o corpo conferido contra o do lembrete e o banco. Como o modelo responde ao texto "Agendar horário" com a linha do convite não foi medido. O alerta de lista parada do `bv-alerta` continua olhando só o lembrete de 24 horas; para o convite, a linha presa fecha como `incerto` e entra no disjuntor. Quem toca em "Não receber mais" e escreve mais alguma coisa no mesmo turno não é marcado. A resposta fixa sai pelo ramo do turno só de mídia: o nome do nó (`Compor midia`) não diz mais tudo o que ele faz.
 
 ### Revisão independente antes de ligar (30/11)
 
