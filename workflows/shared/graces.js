@@ -1050,11 +1050,13 @@ function bvgFase2(i, ctx, cfg, chamar) {
     // e uma pergunta fechada com as duas saidas, sem mandar chamar cancelar agora: a fase 1 do cancelar substituiria a proposta de
     // sequencia (que nao converte) e a lista de cancelamento sairia em resposta a quem talvez tenha dito sim.
     if (i.sim_no_cancelar && f.valida && f.acao && !/^cancelar/.test(f.acao)) {
-      const novo = /^agendar/.test(f.acao);
+      const novo = /^agendar/.test(f.acao), falha = { falha: { motivo: 'graces|sim_so_no_cancelar', operacao: i.operacao, code: 'cliente_nao_confirmou', status: 0, trace: null } };
+      // sem outro agendamento (futuros lidos e vazios) nao ha o que cancelar: a duvida e so se ele confirma ou desistiu (28/11 a noite)
+      if (novo && Array.isArray(ctx.pedido.futuros) && !ctx.pedido.futuros.length) return bvgFim(bvgRecusa('cliente_nao_confirmou', 'a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. A conversa não leu outro agendamento dele. Não escolha por ele: pergunte, numa frase só, se ele confirma este agendamento novo ou se desistiu dele (peça a resposta em uma palavra: sim ou não). Com o sim, chame esta ferramenta de novo com o proposta_id. Com o não, não chame ferramenta de escrita: diga que nada foi marcado e ofereça buscar outro horário'), falha);
       return bvgFim(bvgRecusa('cliente_nao_confirmou', `a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. Não escolha por ele: pergunte, numa frase só, ${novo
         ? 'se ele confirma este agendamento novo (o que ele já tem continua marcado) ou se é para cancelar o que ele já tem'
         : 'se ele confirma o resumo (o agendamento sai do horário atual e fica no novo) ou se prefere só cancelar, sem o horário novo'} (peça a resposta em uma palavra: sim ou cancelar). Com o sim ao resumo, chame esta ferramenta de novo com o proposta_id. Se for para cancelar, chame cancelar com o id_opcao_agendamento (meus_agendamentos antes, se faltar o id), sem proposta_id, e siga o que a ferramenta devolver; faça isso direto, sem perguntar, só se a mensagem já diz com todas as letras que é só para cancelar ("só cancela", "cancelar mesmo")`),
-        { falha: { motivo: 'graces|sim_so_no_cancelar', operacao: i.operacao, code: 'cliente_nao_confirmou', status: 0, trace: null } });
+        falha);
     }
     return bvgFim(bvgRecusa('proposta_expirada', 'a confirmação venceu; refaça o resumo e peça de novo'), {}); // expirada: a pendente fica para o proximo "substituida"
   }
