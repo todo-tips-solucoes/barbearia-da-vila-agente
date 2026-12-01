@@ -285,10 +285,15 @@ class BvMensagens(Base, unittest.TestCase):
                   "WHERE NOT b.futuro", "o.tipo = 'convite_volta' AND o.motivo = 'parou'", "c.fila_id IS DISTINCT FROM $9::int", "<> ALL(string_to_array($10::text, ','))",
                   "h.situacao = 'aberto'", "x.criado_em > now() - make_interval(days => $11::int)",
                   "v.tipo = 'convite_volta' AND v.inicio >= b.visita::date AND v.motivo IS DISTINCT FROM 'graces_falhou')",  # um convite por visita; leitura que falhou tenta de novo
-                  "velhas AS (UPDATE mensagens_agendadas SET situacao = 'cancelada', motivo = 'graces_falhou', reservada_em = NULL, atualizado_em = now() WHERE tipo = 'convite_volta' AND situacao = 'pendente' AND reservada_em < now() - interval '15 minutes' RETURNING 1)",  # linha que ficou no meio do caminho
+                  # linha que ficou no meio do caminho (revisao de 30/11): nao se sabe se a mensagem saiu. Como a reserva vencida do
+                  # Reservar: fecha como falhou/incerto, que NAO libera nova tentativa (antes virava graces_falhou e o mesmo cliente
+                  # era reivindicado de novo: 3 clientes, 3 vezes cada, em 150 minutos), e a falha entra no disjuntor
+                  "velhas AS (UPDATE mensagens_agendadas SET situacao = 'falhou', motivo = 'incerto', reservada_em = NULL, atualizado_em = now() WHERE tipo = 'convite_volta' AND situacao = 'pendente' AND reservada_em < now() - interval '15 minutes' RETURNING contato_id), fx AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'mensagem', 'mensagem|convite_falhou', 'convite', 'RESERVA_VENCIDA', 0, contato_id FROM velhas RETURNING 1)",
                   "+ (SELECT count(*) FROM mensagens_agendadas g WHERE g.tipo = 'convite_volta' AND g.criado_em > now() - interval '1 hour' AND (g.situacao = 'pendente' OR g.motivo = 'graces_falhou')) < $6::int",  # Graces fora tambem para as rodadas
                   "coalesce(m.motivo, '') NOT IN ('orfa','reagendada','cancelada_agente')",  # agendamento que deixou de existir nao e visita
-                  "ORDER BY b.visita LIMIT 1 FOR UPDATE OF c SKIP LOCKED"):  # um por rodada
+                  # um por rodada; quem ja teve a leitura da Graces falhando nesta visita vai para o fim da fila (revisao de 30/11: o
+                  # mais antigo, com a leitura sempre falhando, era avaliado 12 vezes em 4 horas e os outros 5, nenhuma)
+                  "ORDER BY (SELECT count(*) FROM mensagens_agendadas r WHERE r.contato_id = c.id AND r.tipo = 'convite_volta' AND r.inicio >= b.visita::date AND r.motivo = 'graces_falhou'), b.visita LIMIT 1 FOR UPDATE OF c SKIP LOCKED"):
             self.assertIn(t, q)
         self.assertEqual((sorted({int(x) for x in re.findall(r"\$(\d+)", q)}), q.count("(") == q.count(")")), (list(range(1, 12)), True))
         for n in ("Graces cliente", "Graces convite"):
@@ -308,13 +313,34 @@ class BvMensagens(Base, unittest.TestCase):
         d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}], {"Pedir cliente": pc})
         self.assertEqual(d, [{"contato_id": "9", "origem": "convite", "texto": None, "req": None, "simulado": True, "convite": {"id": "77", "situacao": "cancelada", "motivo": "sem_cadastro"}}])
         import datetime
-        ha26 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=26)).strftime("%Y-%m-%d")
-        resp = [{"statusCode": 200, "body": [{"dataAbertura": ha26 + "T10:00:00"}]}, {"statusCode": 200, "body": []},
+        ha31 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=31)).strftime("%Y-%m-%d")  # janela de 30 a 32 dias (owner, 30/11)
+        resp = [{"statusCode": 200, "body": [{"dataAbertura": ha31 + "T10:00:00"}]}, {"statusCode": 200, "body": []},
                 {"statusCode": 200, "body": [{"dataValidade": None, "secoes": [{"idClienteItemPacote": U, "idProdutoServico": "s"}, {"idClienteItemPacote": U.replace("1111-4", "2222-4"), "idProdutoServico": "s"}]}]}]
         d = rodar(self.ARQ, "Decidir convite", resp, {"Pedir cliente": pc})[0]
-        self.assertEqual((d["simulado"], d["origem"], d["convite"], d["req"]["path"], d["req"]["body"]["number"], d["req"]["body"]["openTicket"]), (True, "convite", {"id": "77", "situacao": "enviada", "sessoes": 2}, "/api/messages/send", TEL, "0"))
-        self.assertTrue(d["texto"].startswith("Oi, Daniel! Já faz quase um mês do seu último corte aqui na Barbearia da Vila. Você ainda tem 2 sessões do seu pacote disponíveis para agendar. "))
+        self.assertEqual((d["simulado"], d["origem"], d["convite"], d["req"]["path"], d["req"]["body"]["number"], d["req"]["body"]["openTicket"]), (True, "convite", {"id": "77", "situacao": "enviada", "sessoes": 2}, "/api/messages/whatsmeow/sendListPRO", TEL, "0"))
+        # em lista (owner, 30/11): o corpo e o do lembrete de 24 h (mesmo montador), com as duas opcoes do convite. Conferido com os
+        # dois nos renderizados para PRODUCAO: fora o texto e as opcoes, o que o Decidir convite manda e o que o Planejar sincronizacao manda
+        dp = rodar(self.ARQ, "Decidir convite", resp, {"Pedir cliente": pc}, cfg=PCFG)[0]
+        agora = datetime.datetime.now(datetime.timezone.utc)
+        lemb = rodar(self.ARQ, "Planejar sincronizacao", [{"id": 9, "tipo": "lembrete_dia", "situacao": "pendente", "previsto_para": (agora - datetime.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                                                            "inicio": (agora + datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S"), "dados": {"nome": "Ana", "servico": "corte", "barbeiro": "Pedro"},
+                                                            "canal_id": None, "tentativas": 0, "reserva": "1.5", "contato_id": 3, "telefone": TEL, "contato_canal_id": 55, "ticket_id": 9}], cfg=PCFG)[0]
+        self.assertEqual(lemb["acao"], "enviar_lista")
+        cb, lb = dp["req"]["body"], lemb["req"]["body"]
+        self.assertEqual((dp["req"]["path"], dp["simulado"]), (lemb["req"]["path"], False))
+        self.assertEqual({k: cb[k] for k in ("number", "openTicket", "queueId", "whatsappId")}, {k: lb[k] for k in ("number", "openTicket", "queueId", "whatsappId")})
+        self.assertEqual((sorted(cb), sorted(cb["body"]), cb["body"]["ButtonText"], cb["body"]["TopText"]), (sorted(lb), sorted(lb["body"]), lb["body"]["ButtonText"], lb["body"]["TopText"]))
+        self.assertEqual(cb["body"]["List"], [{"RowId": "agendar", "title": PCFG["convite"]["titulo_agendar"], "desc": ""}, {"RowId": "parar", "title": PCFG["convite"]["titulo_parar"], "desc": ""}])
+        self.assertEqual((cb["body"]["Desc"], [sorted(x) for x in cb["body"]["List"]]), (dp["texto"], [sorted(x) for x in lb["body"]["List"]]))
+        self.assertTrue(dp["texto"].endswith("Toque em *Ver opções* para agendar um horário ou para não receber mais este lembrete."))
+        self.assertTrue(d["texto"].startswith("Oi, Daniel! Já faz um mês do seu último corte aqui na Barbearia da Vila. Você ainda tem 2 sessões do seu pacote disponíveis para agendar. "))
         self.assertNotIn("?", d["texto"])
+        # so quem completou 30 dias (owner, 30/11): com 29 dias a Graces diz que ele voltou depois; os limites saem da configuracao
+        ha29 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=29)).strftime("%Y-%m-%d")
+        cedo = rodar(self.ARQ, "Decidir convite", [{"statusCode": 200, "body": [{"dataAbertura": ha29 + "T10:00:00"}]}, resp[1], resp[2]], {"Pedir cliente": pc})[0]
+        self.assertEqual(cedo["convite"], {"id": "77", "situacao": "cancelada", "motivo": "voltou"})
+        self.assertIn("{ dias_min: {{BV:convite.dias_min}}, dias_max: {{BV:convite.dias_max}} }", self.nos["Decidir convite"]["parameters"]["jsCode"])
+        self.assertEqual([(c["convite"]["dias_min"], c["convite"]["dias_max"]) for c in (CFG, PCFG)], [(30, 32)] * 2)
         d2 = rodar(self.ARQ, "Decidir convite", [resp[0], {"statusCode": 200, "body": [{"idAgenda": "a1"}]}, resp[2]], {"Pedir cliente": pc})[0]
         self.assertEqual(d2["convite"], {"id": "77", "situacao": "cancelada", "motivo": "tem_horario"})
         canc = rodar(self.ARQ, "Resultado retomada", [d2], {"Envia retomada?": [d2]}, each=True)  # nao envia: nada gravado como mensagem nem como falha
@@ -328,6 +354,8 @@ class BvMensagens(Base, unittest.TestCase):
         g = self.nos["Gravar retomada"]["parameters"]["query"]
         self.assertIn("cv AS (UPDATE mensagens_agendadas SET situacao = $7::text, motivo = $8::text, enviada_em = CASE WHEN $7::text = 'enviada' THEN now() END, dados = dados || jsonb_build_object('sessoes', COALESCE($9::int, 0)), reservada_em = NULL, atualizado_em = now() WHERE id = $6::bigint AND tipo = 'convite_volta' AND situacao = 'pendente' AND $7::text IS NOT NULL RETURNING 1)", g)
         self.assertIn("'mensagem|' || $5::text || '_falhou'", g)
+        # a saida do convite entra em `mensagens` como lista, como a do lembrete de 24 h; a retomada segue texto
+        self.assertIn("$5::text || '-' || $1::text || '-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text, 'saida', CASE WHEN $5::text = 'convite' THEN 'lista' ELSE 'texto' END, $2::text WHERE $2::text IS NOT NULL", g)
         rj = json.loads(ler("workflows/sub/entregar-rajada.json")) if "ler" in globals() else json.load(open(os.path.join(RAIZ, "workflows", "sub", "entregar-rajada.json"), encoding="utf-8"))
         nos = {n["name"]: n for n in rj["nodes"]}
         self.assertIn("retomada_ms", nos["Ler contexto"]["parameters"]["query"])

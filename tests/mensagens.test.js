@@ -661,20 +661,39 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   const m = require('../workflows/shared/mensagens.js');
   const textos = { convite: 'Oi, {nome}! Faz quase um mês do seu último corte.{pacote} É só me chamar. Para não receber, é só avisar.',
     convite_pacote: 'Você ainda tem {sessoes} sessões do seu pacote disponíveis.', convite_pacote_uma: 'Você ainda tem 1 sessão do seu pacote disponível.' };
-  const cfg = { wid: '159', fila: '107', textos };
+  const cfg = { wid: '159', fila: '107', botao: 'Ver opções', topo: 'Escolha uma das opções', titulo_agendar: 'Agendar horário', titulo_parar: 'Não receber mais', titulo_sim: 'Confirmo', titulo_nao: 'Não vou poder', textos };
   const c = (n, nome = 'PAULO sudre') => m.bvMConvite({ nome, telefone: '+55 11 99999-0000' }, n, cfg);
   assert.equal(c(0).texto, 'Oi, Paulo! Faz quase um mês do seu último corte. É só me chamar. Para não receber, é só avisar.');
   assert.equal(c(1).texto, 'Oi, Paulo! Faz quase um mês do seu último corte. Você ainda tem 1 sessão do seu pacote disponível. É só me chamar. Para não receber, é só avisar.');
   assert.equal(c(3).texto, 'Oi, Paulo! Faz quase um mês do seu último corte. Você ainda tem 3 sessões do seu pacote disponíveis. É só me chamar. Para não receber, é só avisar.');
   assert.match(c(0, '').texto, /^Oi! Faz quase/); // sem nome
   assert.equal(c(undefined).texto, c(0).texto);
-  assert.deepEqual(c(2).req, { path: '/api/messages/send', body: { number: '5511999990000', openTicket: '0', queueId: '107', whatsappId: '159', body: c(2).texto } });
+  // Em lista (owner, 30/11), pelo montador de todas as listas: o mesmo envio do lembrete de 24 h, so mudam o texto e as duas opcoes
+  const lista = c(2).req, lembrete = m.bvMLista({ texto: c(2).texto }, 7, '+55 11 99999-0000', cfg);
+  assert.deepEqual(lista, { path: '/api/messages/whatsmeow/sendListPRO', body: { number: '5511999990000', openTicket: '0', queueId: '107', whatsappId: '159',
+    body: { Desc: c(2).texto, ButtonText: 'Ver opções', TopText: 'Escolha uma das opções', List: [{ RowId: 'agendar', title: 'Agendar horário', desc: '' }, { RowId: 'parar', title: 'Não receber mais', desc: '' }] } } });
+  assert.deepEqual({ ...lista, body: { ...lista.body, body: { ...lista.body.body, List: null } } }, { ...lembrete, body: { ...lembrete.body, body: { ...lembrete.body.body, List: null } } }); // fora as opcoes, o corpo e o do lembrete
+  assert.deepEqual(lista.body.body.List.map((x) => Object.keys(x)), lembrete.body.body.List.map((x) => Object.keys(x)));
+  // O toque nao se confunde com a confirmacao de presenca: os ids nao tem o formato bvc:<id>:s|n (o evento do toque e descartado
+  // na recepcao, como o das listas do agente) e os titulos nao sao os do lembrete nem um "sim" digitado: o texto do toque vai ao agente
+  const toque = (id, titulo) => ({ acao: 'from_internal', fromMe: false, mensagem: { body: titulo, dataJson: JSON.stringify({ rawData: { event: { Message: { listResponseMessage: { title: titulo, singleSelectReply: { selectedRowID: id }, contextInfo: { stanzaID: 'W' } } } } } }) } });
+  for (const o of lista.body.body.List) {
+    assert.equal(/^bvc:/.test(o.RowId), false, o.RowId);
+    assert.equal(m.bvMReconhecer(toque(o.RowId, o.title), cfg), null, o.RowId);
+    assert.equal(m.bvMReconhecer({ acao: 'start', fromMe: false, mensagem: [{ type: 'text', text: o.title }] }, cfg), null, o.title);
+    assert.equal(m.bvMSimDigitado(o.title), false, o.title);
+  }
+  assert.ok(m.bvMReconhecer(toque('bvc:7:s', 'Confirmo'), cfg)); // controle: o do lembrete e reconhecido
   // os textos de producao e de teste: sem "?" (retomada e laco) e sem barbeiro
   for (const amb of ['producao', 'integracao']) {
     const t = require(`../config/ambientes/${amb}.json`).textos;
-    const txt = m.bvMConvite({ nome: 'Ana', telefone: '1' }, 2, { wid: '1', fila: '1', textos: t }).texto;
+    const cfgAmb = require(`../config/ambientes/${amb}.json`);
+    const cv = m.bvMConvite({ nome: 'Ana', telefone: '1' }, 2, { wid: '1', fila: '1', botao: t.lista_botao, topo: t.lista_topo, titulo_agendar: cfgAmb.convite.titulo_agendar, titulo_parar: cfgAmb.convite.titulo_parar, textos: t });
+    const txt = cv.texto;
     assert.equal(/[?{}]|barbeiro/i.test(txt), false, txt);
-    assert.match(txt, /^Oi, Ana! Já faz quase um mês do seu último corte aqui na Barbearia da Vila\. Você ainda tem 2 sessões do seu pacote disponíveis para agendar\. /);
+    assert.ok(txt.includes(`*${t.lista_botao}*`), txt); // o texto manda tocar no botao que a lista tem
+    assert.deepEqual(cv.req.body.body.List.map((x) => x.title), ['Agendar horário', 'Não receber mais']);
+    assert.match(txt, /^Oi, Ana! Já faz um mês do seu último corte aqui na Barbearia da Vila\. Você ainda tem 2 sessões do seu pacote disponíveis para agendar\. /);
   }
   // pedido de parar: por palavras
   for (const t of ['Não quero mais receber', 'não quero receber essas mensagens', 'Pare de me mandar isso', 'para de mandar mensagem', 'Me tira da lista', 'quero sair da lista', 'Não precisa mais mandar', 'não me mande mais', 'Não quero esses lembretes', 'parar de receber', 'pode me descadastrar',
@@ -685,10 +704,59 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
     // revisao de 27/11: a marca e permanente, entao o que fala de outra coisa nao pode casar
     'não precisa mandar a localização', 'quero sim, não precisa avisar o barbeiro', 'não precisa lembrar, eu anoto', 'cancela esse horário', 'não manda o endereço, eu já sei', 'para de enrolar'])
     assert.equal(m.bvMPediuParar(t), false, String(t));
+  // Revisao independente de 30/11, antes de ligar em producao: de 54 pedidos naturais so 26 eram reconhecidos, e faltava o eco do
+  // proprio texto do convite ("Se preferir não receber este lembrete, é só me avisar"). A bateria da revisao, uma regra por linha:
+  for (const t of ['prefiro não receber', 'prefiro não receber este lembrete', 'prefiro não receber mais', 'prefiro não receber, obrigado', 'estou avisando que prefiro não receber', '[áudio transcrito] Prefiro não receber esse lembrete, tá?',
+    'prefiro que não mande', 'não tenho interesse em receber',
+    'n quero receber', 'naum quero receber', 'nn quero mais lembrete', 'nao precisa mandar msg',
+    'não me perturbe', 'não me incomode mais', 'para de encher',
+    'tira meu número', 'remove meu número', 'retira meu contato', 'apaga o meu telefone',
+    'não precisa me lembrar', 'não precisa lembrar não', 'não precisa me lembrar mais',
+    'dispenso o lembrete', 'desativar lembrete', 'cancelar lembrete', 'cancela as mensagens',
+    // a fala inteira
+    'pode parar', 'parar', 'Pare!', 'stop', 'sair', 'sair por favor', 'quero parar', 'sem lembrete por favor', '[áudio transcrito] parar',
+    // os que ja eram reconhecidos
+    'não quero receber', 'não quero receber este lembrete', 'não quero mais receber', 'não quero esse lembrete', 'não precisa mandar esse lembrete', 'não precisa mais mandar', 'pode parar de mandar', 'para de mandar',
+    'pare de me mandar mensagem por favor', 'não mande mais', 'não manda mais não', 'não me manda mais isso', 'não envie mais mensagens', 'me tira da lista', 'cancela esse lembrete', 'não quero receber esse tipo de mensagem',
+    'por favor não me mandem mais mensagens', 'nao quero receber msg', 'quero parar de receber', 'me descadastra', 'não, e não precisa mandar mais', 'Me avisando: não quero receber'])
+    assert.equal(m.bvMPediuParar(t), true, t);
+  // Segunda passada (30/11): mais cinco pedidos, o cumprimento antes da fala inteira e os nove medidos com o modelo no TESTE
+  for (const t of ['chega de mensagem', 'chega de lembrete', 'não me chame mais', 'não me procure mais', 'não quero ser lembrado', 'prefiro não ser avisado', 'não autorizo o envio de mensagens', 'sem mensagens por favor',
+    'Oi parar', 'oi, pode parar', 'bom dia. sair', 'boa tarde, quero sair',
+    'Prefiro não receber este lembrete', 'Parar', 'n quero receber mais isso', 'tira meu número por favor', 'não precisa me lembrar, obrigado', 'não precisa mandar mais nada, obrigado', 'não me mande mais mensagem'])
+    assert.equal(m.bvMPediuParar(t), true, t);
+  // Terceira passada (30/11, convite em lista): quem nao consegue tocar na opcao digita uma variacao do titulo ou manda audio
+  for (const t of ['não receber mais lembretes', 'não receber mais este lembrete', 'não receber', 'não receber mais', '[áudio transcrito] não receber mais', 'nao receber mais msg', 'n receber', 'não mais receber', 'Oi, não receber mais'])
+    assert.equal(m.bvMPediuParar(t), true, t);
+  for (const t of ['se não receber eu aviso', 'ainda não recebi', 'não recebo desde ontem', 'não receber ligação, só mensagem', 'não receber mais por enquanto, me chama em janeiro', 'não quero receber por enquanto']) assert.equal(m.bvMPediuParar(t), false, t);
+  // O que vem depois mostra que a fala e sobre a conversa, sobre o cadastro, ou so para hoje. (No meio do agendamento nada disso chega
+  // aqui: o Preparar so reconhece a parada sem conversa em andamento; estas recusas valem para a primeira mensagem.)
+  for (const t of ['não precisa mandar mais horários, pode ser o das 10', 'não precisa mandar mais opções, já escolhi', 'não manda mais horário de manhã, só de tarde', 'não mande mais lista, me fala só o primeiro horário',
+    'para de mandar a mesma lista', 'para de mandar lista e marca às 10', 'não precisa mais mandar o endereço', 'não envie mais a localização', 'prefiro que não mande áudio', 'para de mandar esses áudios',
+    'tira meu número da lista de espera', 'apaga meu número antigo e coloca esse', 'remove meu telefone antigo do cadastro', 'exclui meu contato duplicado', 'tira meu numero do cadastro do meu pai, o dele é outro',
+    'não me mande mensagem hoje', 'prefiro não receber hoje, pode ser amanhã?', 'cancela o lembrete de amanhã, não vou mais', 'não quero receber só hoje', 'chega de barba', 'não me chame de senhor', 'sem mensagem', 'oi, para sábado'])
+    assert.equal(m.bvMPediuParar(t), false, t);
+  // A marca e permanente: quem responde ao convite querendo agendar, perguntando ou falando de outra coisa nao pode casar. "cancela a
+  // mensagem que mandei" casava (a mensagem e a do cliente): cancelar so vale com lembrete, aviso ou "mensagens" no plural
+  for (const t of ['quero cancelar a mensagem que mandei', 'cancela a mensagem anterior, errei', 'cancela essa mensagem, mandei errado', 'desativa o alarme', 'cancela a barba, só o cabelo', 'quero cancelar meu horário', 'cancelar',
+    'pode parar de procurar, achei um horário', 'pode parar o carro na frente?', 'pare na frente', 'para sábado', 'para quando tem?', 'para de graça?', 'vou parar aí às 15h', 'quero parar de cortar com ele', 'parar\nquero marcar sábado',
+    'vou sair do trabalho às 18h, tem horário depois?', 'quero sair mais cedo, tem às 17?', 'sair da cidade semana que vem', 'hoje não dá, vou sair', 'chego às 15h, é fácil de parar', 'stop motion é legal', 'fiquei sem mensagem de confirmação', 'sem barba', 'sem mensagem',
+    'prefiro não', 'prefiro sábado', 'prefiro não cortar essa semana', 'prefiro que não seja sábado', 'prefiro não receber ligação, pode mandar mensagem',
+    'não tenho interesse', 'não tenho interesse agora, obrigado', 'não tenho interesse em barba', 'não me incomodo de esperar', 'não me incomoda esperar', 'não quero incomodar', 'desculpa incomodar, tem horário hoje?',
+    'tira a barba também', 'tira meu horário de sábado', 'remove meu agendamento', 'meu número mudou', 'pode trocar meu número?', 'atualiza meu telefone',
+    'não precisa me lembrar do horário, já anotei', 'não precisa lembrar o barbeiro', 'não precisa me lembrar todo mês', 'não precisa', 'n precisa', 'n quero', 'n, obrigado', 'nn', 'n me mande localização',
+    'dispenso a barba hoje', 'obrigado pelo lembrete, quero marcar', 'recebi o lembrete, pode marcar sábado', 'não recebi o lembrete do meu horário', 'pode me lembrar amanhã?', 'me manda mensagem amanhã',
+    'agora não, obrigado', 'não quero agora', 'depois eu vejo', 'já cortei em outro lugar', 'mudei de cidade', 'não quero mais cortar aí', 'cancela meu horário', 'não quero mais esse barbeiro',
+    // ambiguos, deixados de fora de proposito (na duvida nao marca): o cliente continua recebendo ate dizer com mais palavras
+    'não precisa avisar', 'bloquear', 'para', 'para com isso', 'chega', 'não quero'])
+    assert.equal(m.bvMPediuParar(t), false, String(t));
   // linha de contexto: so com convite recente; sem conversa em andamento; com as sessoes; e a do pedido de parar
   assert.equal(m.bvMContextoConvite(null, true, false), '');
   assert.equal(m.bvMContextoConvite({ sessoes: 2 }, false, false), '');
-  assert.match(m.bvMContextoConvite({ sessoes: 0 }, true, false), /^\nConvite enviado pela barbearia há poucos dias \(dado\): lembrou o cliente de que faz quase um mês do último corte e convidou a marcar\. Se a mensagem nova aceita o convite/);
+  assert.match(m.bvMContextoConvite({ sessoes: 0 }, true, false), /^\nConvite enviado pela barbearia há poucos dias \(dado\): lembrou o cliente de que faz um mês do último corte e convidou a marcar\. Se a mensagem nova aceita o convite \("quero", "sim", "pode ver"\)/);
+  // o toque em "Agendar horário" da lista chega como texto: o titulo (da configuracao) entra na linha como aceite
+  assert.match(m.bvMContextoConvite({ sessoes: 0 }, true, false, 'Agendar horário'), /Se a mensagem nova aceita o convite \("Agendar horário", que é o toque na opção da lista, "quero", "sim", "pode ver"\), siga o agendamento normalmente/);
+  assert.equal(m.bvMContextoConvite({ sessoes: 0 }, true, true, 'Agendar horário').includes('Agendar horário'), false); // na linha da parada nao entra
   assert.match(m.bvMContextoConvite({ sessoes: 3 }, true, false), /; ele tem 3 sessões de pacote disponíveis para agendar\./);
   assert.match(m.bvMContextoConvite({ sessoes: 1 }, true, false), /; ele tem 1 sessão de pacote disponível para agendar\./);
   assert.match(m.bvMContextoConvite({ sessoes: 1 }, false, true), /pediu para não receber mais o lembrete de retorno da barbearia \(dado\): o pedido já foi registrado/);

@@ -27,8 +27,8 @@ MENS = {"ativo": True, "lembretes": [{"tipo": "lembrete_dia", "antes_min": 1440}
         "titulo_sim": "Confirmo", "titulo_nao": "Nao vou", "repetida_max_por_hora": 2, "max_por_varredura": 20, "max_por_contato_dia": 6}
 TXT_M = {k: "x" for k in vr.TEXTOS_MENSAGENS}
 CONVITE = {"ativo": False, "dias_min": 25, "dias_max": 28, "hora_inicio": "10:00", "hora_fim": "18:00", "dias_semana": [2, 3, 4, 5, 6], "intervalo_min": 5, "max_por_dia": 30,
-           "falhas_max_hora": 3, "sem_conversa_dias": 3, "resposta_max_dias": 3}
-TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.", "convite_pacote": "Tem {sessoes} sessões.", "convite_pacote_uma": "Tem 1 sessão."}
+           "falhas_max_hora": 3, "sem_conversa_dias": 3, "resposta_max_dias": 3, "titulo_agendar": "Agendar horário", "titulo_parar": "Não receber mais"}
+TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.", "convite_pacote": "Tem {sessoes} sessões.", "convite_pacote_uma": "Tem 1 sessão.", "convite_parou": "Pronto, você não recebe mais."}
 
 
 def cfg(prefixo, banco, db=2, **extra):
@@ -65,12 +65,25 @@ class T(unittest.TestCase):
         for conv in ({"ativo": "sim"}, {"dias_min": 3}, {"dias_min": 30}, {"max_por_dia": 0}, {"max_por_dia": True}, {"hora_inicio": "10h"}, {"dias_semana": []}, {"dias_semana": [0]}, {"intervalo_min": 0}):
             self.assertNotEqual(erros(conv), "", conv)
         # o texto do convite nao pergunta (retomada e laco) nem cita barbeiro (clausula petrea), e leva {nome} e {pacote}
-        for txt in ({"convite": "Oi, {nome}!{pacote} Quer marcar?"}, {"convite": "Oi, {nome}!{pacote} Seu {barbeiro} espera."}, {"convite": "Oi!{pacote}"}, {"convite": "Oi, {nome}!"}, {"convite_pacote": "Tem sessões."}, {"convite_pacote_uma": ""}):
+        for txt in ({"convite": "Oi, {nome}!{pacote} Quer marcar?"}, {"convite": "Oi, {nome}!{pacote} Seu {barbeiro} espera."}, {"convite": "Oi!{pacote}"}, {"convite": "Oi, {nome}!"}, {"convite_pacote": "Tem sessões."}, {"convite_pacote_uma": ""}, {"convite_parou": ""}, {"convite_parou": "Parei. Quer agendar?"}):
             self.assertNotEqual(erros(txt=txt), "", txt)
+        # em lista (owner, 30/11/2026): titulos com o limite do WhatsApp, diferentes entre si e dos da confirmacao de presenca (o toque
+        # volta como texto igual ao titulo); e o botao citado no texto e o da lista
+        for conv in ({"titulo_agendar": ""}, {"titulo_parar": "x" * 25}, {"titulo_agendar": " Agendar"}, {"titulo_parar": "Agendar horário"}, {"titulo_parar": None}):
+            self.assertNotEqual(erros(conv), "", conv)
+        def com(conv=None, txt=None, mens=None):
+            return "\n".join(vr.regras_convite("producao", {"convite": {**CONVITE, **(conv or {})}, "textos": {**TXT_CONVITE, "lista_botao": "Ver opções", **(txt or {})}, "mensagens": {"titulo_sim": "Confirmo", "titulo_nao": "Não vou poder", **(mens or {})}, "lista": {"max_titulo": 24}}))
+        self.assertEqual(com(), "")
+        self.assertEqual(com(txt={"convite": "Oi, {nome}!{pacote} Toque em *Ver opções* para agendar."}), "")
+        self.assertIn("botao diferente", com(txt={"convite": "Oi, {nome}!{pacote} Toque em *Abrir menu* para agendar."}))
+        self.assertIn("todos diferentes", com(conv={"titulo_parar": "Não vou poder"}))
+        self.assertIn("todos diferentes", com(conv={"titulo_agendar": "confirmo"}))
+        self.assertIn("lista.max_titulo", "\n".join(vr.regras_convite("producao", {"convite": {**CONVITE, "titulo_agendar": "Agendar um horário"}, "textos": TXT_CONVITE, "lista": {"max_titulo": 10}})))
         for amb in ("integracao", "producao"):
             c = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "ambientes", amb + ".json"), encoding="utf-8"))
             self.assertEqual(vr.regras_convite(amb, c), [])
-            self.assertIs(c["convite"]["ativo"], amb == "integracao")  # em producao nasce desligado ate o owner ligar
+            self.assertEqual((c["convite"]["titulo_agendar"], c["convite"]["titulo_parar"]), ("Agendar horário", "Não receber mais"))
+            self.assertIs(c["convite"]["ativo"], True)  # ligado nos dois: em producao nasceu desligado e o owner ligou em 30/11/2026, com o texto aprovado
 
     def test_regras_do_habitual(self):  # barbeiro habitual pelos ultimos atendimentos, 26/11/2026
         def erros(v):

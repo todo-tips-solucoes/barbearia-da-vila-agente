@@ -76,40 +76,68 @@ function bvMDecisaoCancelar(row, idAgenda) {
   // idCliente: a fase 2 do cancelar le a agenda do cliente antes de apagar (agendamento de pacote vai para a equipe)
   return { dados: { idAgenda, horaInicio: String(r.inicio), recorrente: !!d.recorrente, servico, resumo, ...(r.graces_cliente_id ? { idCliente: String(r.graces_cliente_id) } : {}) }, opcoes: { tipo: 'decisao_cancelamento', itens: BVM_DECISAO } };
 }
-// Convite de volta (owner, 2026-11-27): texto a quem esta ha quase um mes sem cortar. Sem barbeiro (clausula petrea: o convite nao
-// cita ninguem) e sem "?" (saida com pergunta dispara a retomada e conta no laco). Com pacote, o total de sessoes disponiveis
-// entra no lugar de {pacote}; nenhum texto da Graces vai ao cliente. l: { nome, telefone }; cfg: { wid, fila, textos }.
+// Convite de volta (owner, 2026-11-27): a quem esta ha quase um mes sem cortar. Sem barbeiro (clausula petrea: o convite nao cita
+// ninguem) e sem "?" (saida com pergunta dispara a retomada e conta no laco). Com pacote, o total de sessoes disponiveis entra no
+// lugar de {pacote}; nenhum texto da Graces vai ao cliente. l: { nome, telefone }; cfg: { wid, fila, botao, topo, titulo_agendar,
+// titulo_parar, textos }. Desde 30/11 (owner) sai em LISTA, pelo mesmo montador de todas as listas (bvMListaDe), com duas opcoes. O
+// toque volta ao agente como texto igual ao titulo, como na lista "Remarcar / Cancelar mesmo" (bvMListaDecisao): os ids nao sao
+// lidos na volta e nao tem o formato bvc:<id>:s|n da confirmacao de presenca, entao o toque nunca chega ao bv-confirmacao.
 function bvMConvite(l, sessoes, cfg) {
   const t = cfg.textos, n = Number(sessoes) || 0;
   const nome = bvMNomeProprio(String((l && l.nome) || '').trim().split(/\s+/)[0]);
   const pacote = n === 1 ? t.convite_pacote_uma : n > 1 ? bvMTemplate(t.convite_pacote, { sessoes: n }) : '';
   const texto = bvMTemplate(t.convite, { nome, pacote: pacote ? ` ${pacote}` : '' }).replace(/,\s*!/g, '!').replace(/\s{2,}/g, ' ').trim();
-  return { texto, req: bvMTexto({ texto }, l.telefone, cfg) };
+  return { texto, req: bvMListaDe(texto, [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }], l.telefone, cfg) };
 }
 // Pedido para nao receber mais o convite (opt-out), por palavras: so vale com convite enviado ha pouco (quem decide e o Preparar).
 // "nao precisa" so vale com "mais" ou com o objeto (lembrete, mensagem, aviso): "nao precisa mandar a localizacao" e "nao precisa
 // avisar o barbeiro" nao sao pedido de parar, e a marca e permanente (revisao de 27/11).
-const BVM_ISTO = '(?:ess[ea]s? |est[ea]s? |os |as |o |a )?(?:lembretes?|mensage(?:m|ns)|avisos?)';
+const BVM_NAO = '(?:nao|n|nn|naum)';
+const BVM_ARTIGO = '(?:ess[ea]s? |est[ea]s? |os |as |o |a )?';
+const BVM_ISTO = `${BVM_ARTIGO}(?:lembretes?|mensage(?:m|ns)|msgs?|avisos?)`;
+// O que vem depois de "mandar mais" / "para de mandar" e mostra que a fala e sobre a conversa, nao sobre o lembrete ("não precisa
+// mandar mais horários", "para de mandar a mesma lista", "prefiro que não mande áudio"); e o numero que e assunto de cadastro
+const BVM_OUTRO = `(?! ${BVM_ARTIGO}(?:mesm[oa]s? )?(?:horario|lista|opc|audio|endereco|localizacao))`;
+const BVM_CADASTRO = '(?! (?:antigo|duplicado|d[oa] cadastro|da lista de espera))';
+// Revisao de 30/11: de 54 pedidos naturais so 26 eram reconhecidos, e faltava justamente o eco do texto do convite ("prefiro não
+// receber"). Entraram: "prefiro não receber", "prefiro que não mande", "não tenho interesse em receber", o "não" abreviado ("n quero
+// receber"), "não me perturbe", "para de encher", "tira meu número", "não precisa me lembrar" (so no fim da fala ou com cortesia:
+// "não precisa me lembrar do horário" e "não precisa lembrar o barbeiro" falam de outra coisa), "dispenso o lembrete", "desativar
+// lembrete". "cancela"/"desativa" so vale com lembrete, aviso ou "mensagens" no plural: "cancela a mensagem que mandei" e a do cliente.
+// Ficam de fora, por ambiguos (a marca e permanente): "não precisa avisar", "bloquear" e "para" sozinho.
+// Segunda passada (30/11): o pedido so e reconhecido no primeiro turno da sessao, que e a resposta ao convite (quem decide e o
+// Preparar: sem conversa em andamento); no meio do agendamento "não precisa mandar mais horários" e "para de mandar a mesma lista"
+// marcavam a parada. Aqui ficam so as recusas pelo que vem depois (BVM_OUTRO, BVM_CADASTRO, "hoje"/"amanhã") e mais cinco pedidos:
+// "chega de mensagem", "não me chame mais", "não quero ser lembrado", "não autorizo" e "sem mensagens" (fala inteira).
+// Terceira passada (30/11, convite em lista): quem nao consegue tocar na opcao digita uma variacao do titulo ("não receber mais
+// lembretes", "não receber") ou manda audio. "nao receber" vale com ou sem "prefiro" e com ou sem o objeto ("se não receber eu aviso" e condicao, nao pedido).
 const BVM_PARAR = new RegExp('(?:^| )(?:' + [
-  `nao quero (?:mais )?(?:receber|${BVM_ISTO})`,
-  `nao (?:me )?(?:mande|mandem|manda|envie|enviem|envia) (?:mais|nada|${BVM_ISTO})`,
-  'par(?:a|e|ar|em|am) de (?:me )?(?:mandar|enviar|lembrar)',
+  `${BVM_NAO} quero (?:mais )?(?:receber|${BVM_ISTO})`,
+  `(?<!se )${BVM_NAO} (?:mais )?receber(?! liga| chamad)`, `prefiro que ${BVM_NAO} (?:me )?(?:mande|mandem|envie|enviem)${BVM_OUTRO}`,
+  `${BVM_NAO} tenho interesse em receber`, `(?:${BVM_NAO} quero|prefiro ${BVM_NAO}) ser (?:lembrad|avisad)[oa]`, `${BVM_NAO} autorizo`,
+  `${BVM_NAO} (?:me )?(?:mande|mandem|manda|envie|enviem|envia) (?:mais${BVM_OUTRO}|nada|${BVM_ISTO})`,
+  `${BVM_NAO} me (?:perturbe|incomode)m?`, `${BVM_NAO} me (?:chame|procure)m? mais`, `chega de ${BVM_ISTO}`,
+  `par(?:a|e|ar|em|am) de (?:me )?(?:mandar|enviar|lembrar|encher|perturbar|incomodar)${BVM_OUTRO}`,
   `par(?:a|e|ar|em|am) com ${BVM_ISTO}`,
   '(?:me )?tir[ae]m? d?(?:a|essa|esta) lista', 'sair d?(?:a|essa|esta) lista',
-  `nao precisam? (?:me )?(?:mais (?:mandar|enviar|lembrar|avisar)|(?:mandar|enviar|lembrar|avisar) mais|(?:mandar|enviar) (?:mais )?${BVM_ISTO})`,
-  `cancel[ae]r? ${BVM_ISTO}`, 'parar de receber', 'me descadastr[ae]m?', 'descadastrar',
-].join('|') + ')(?: |$)');
-const bvMPediuParar = (t) => BVM_PARAR.test(String(t == null ? '' : t).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+  `(?:tir|retir|remov|exclu|apag)[aei]m? (?:o )?meu (?:numero|contato|telefone)${BVM_CADASTRO}`,
+  `${BVM_NAO} precisam? (?:me )?(?:mais (?:mandar|enviar|lembrar|avisar)${BVM_OUTRO}|(?:mandar|enviar|lembrar|avisar) mais${BVM_OUTRO}|(?:mandar|enviar) (?:mais )?${BVM_ISTO}|lembrar(?= (?:nao|mais|obrigad[oa]|por favor|ta|ok)(?: |$)|$))`,
+  `(?:cancel|desativ)[ae]r? ${BVM_ARTIGO}(?:lembretes?|mensagens|msgs|avisos?)`, `dispenso ${BVM_ISTO}`, 'parar de receber', 'me descadastr[ae]m?', 'descadastrar',
+].join('|') + ')(?! (?:mais )?(?:de |so |por )?(?:hoje|amanha|enquanto)(?: |$))(?: |$)'); // pedido que vale so para hoje, amanha ou "por enquanto" nao e para sempre
+// A fala INTEIRA (com cortesia): "parar", "pare", "pode parar", "sair", "stop", "sem lembrete". No meio de uma frase sao outra coisa
+// ("pode parar de procurar, achei um horário", "pare na frente", "vou sair do trabalho às 18h").
+const BVM_PARAR_SO = /^(?:audio transcrito )?(?:(?:oi+|ola|opa|bom dia|boa tarde|boa noite) )?(?:por favor |pode |podem |quero |queria )*(?:parar|pare|parem|stop|sair|sem (?:mais )?(?:lembretes?|mensagens|msgs))(?: por favor| obrigad[oa]| ok| ta)*$/;
+const bvMPediuParar = (t) => { const f = String(t == null ? '' : t).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return BVM_PARAR.test(f) || BVM_PARAR_SO.test(f); };
 // Linha de contexto do convite (dado): cv = ultimo convite enviado ha poucos dias ({ sessoes }); semConversa: so quando nao ha
 // conversa em andamento (como o lembrete de 1 hora); parou: o cliente pediu para nao receber mais (o no Sessao marca a linha do convite).
-function bvMContextoConvite(cv, semConversa, parou) {
+function bvMContextoConvite(cv, semConversa, parou, tituloAgendar) {
   if (!cv) return '';
   if (parou) return '\nO cliente pediu para não receber mais o lembrete de retorno da barbearia (dado): o pedido já foi registrado. Confirme em uma frase curta que ele não vai mais receber, sem insistir.';
   if (!semConversa) return '';
   const n = Number(cv.sessoes) || 0;
-  return '\nConvite enviado pela barbearia há poucos dias (dado): lembrou o cliente de que faz quase um mês do último corte e convidou a marcar'
+  return '\nConvite enviado pela barbearia há poucos dias (dado): lembrou o cliente de que faz um mês do último corte e convidou a marcar'
     + (n ? `; ele tem ${n} ${n === 1 ? 'sessão de pacote disponível' : 'sessões de pacote disponíveis'} para agendar` : '')
-    + '. Se a mensagem nova aceita o convite ("quero", "sim", "pode ver"), siga o agendamento normalmente, como para qualquer cliente que pede um horário; se ele não quer agora, agradeça em uma frase. Não prometa parar de mandar este lembrete: isso só vale quando o contexto disser que o pedido já foi registrado.';
+    + '. Se a mensagem nova aceita o convite (' + (tituloAgendar ? `"${tituloAgendar}", que é o toque na opção da lista, ` : '') + '"quero", "sim", "pode ver"), siga o agendamento normalmente, como para qualquer cliente que pede um horário; se ele não quer agora, agradeça em uma frase. Não prometa parar de mandar este lembrete: isso só vale quando o contexto disser que o pedido já foi registrado.';
 }
 function bvMTexto(m, contato, cfg) {
   const lid = /@lid$/.test(String(contato));
