@@ -109,9 +109,11 @@ const BVM_CADASTRO = '(?! (?:antigo|duplicado|d[oa] cadastro|da lista de espera)
 // Preparar: sem conversa em andamento); no meio do agendamento "não precisa mandar mais horários" e "para de mandar a mesma lista"
 // marcavam a parada. Aqui ficam so as recusas pelo que vem depois (BVM_OUTRO, BVM_CADASTRO, "hoje"/"amanhã") e mais cinco pedidos:
 // "chega de mensagem", "não me chame mais", "não quero ser lembrado", "não autorizo" e "sem mensagens" (fala inteira).
+// Terceira passada (30/11, convite em lista): quem nao consegue tocar na opcao digita uma variacao do titulo ("não receber mais
+// lembretes", "não receber") ou manda audio. "nao receber" vale com ou sem "prefiro" e com ou sem o objeto ("se não receber eu aviso" e condicao, nao pedido).
 const BVM_PARAR = new RegExp('(?:^| )(?:' + [
   `${BVM_NAO} quero (?:mais )?(?:receber|${BVM_ISTO})`,
-  `prefiro ${BVM_NAO} (?:mais )?receber(?! liga| chamad)`, `prefiro que ${BVM_NAO} (?:me )?(?:mande|mandem|envie|enviem)${BVM_OUTRO}`,
+  `(?<!se )${BVM_NAO} (?:mais )?receber(?! liga| chamad)`, `prefiro que ${BVM_NAO} (?:me )?(?:mande|mandem|envie|enviem)${BVM_OUTRO}`,
   `${BVM_NAO} tenho interesse em receber`, `(?:${BVM_NAO} quero|prefiro ${BVM_NAO}) ser (?:lembrad|avisad)[oa]`, `${BVM_NAO} autorizo`,
   `${BVM_NAO} (?:me )?(?:mande|mandem|manda|envie|enviem|envia) (?:mais${BVM_OUTRO}|nada|${BVM_ISTO})`,
   `${BVM_NAO} me (?:perturbe|incomode)m?`, `${BVM_NAO} me (?:chame|procure)m? mais`, `chega de ${BVM_ISTO}`,
@@ -121,7 +123,7 @@ const BVM_PARAR = new RegExp('(?:^| )(?:' + [
   `(?:tir|retir|remov|exclu|apag)[aei]m? (?:o )?meu (?:numero|contato|telefone)${BVM_CADASTRO}`,
   `${BVM_NAO} precisam? (?:me )?(?:mais (?:mandar|enviar|lembrar|avisar)${BVM_OUTRO}|(?:mandar|enviar|lembrar|avisar) mais${BVM_OUTRO}|(?:mandar|enviar) (?:mais )?${BVM_ISTO}|lembrar(?= (?:nao|mais|obrigad[oa]|por favor|ta|ok)(?: |$)|$))`,
   `(?:cancel|desativ)[ae]r? ${BVM_ARTIGO}(?:lembretes?|mensagens|msgs|avisos?)`, `dispenso ${BVM_ISTO}`, 'parar de receber', 'me descadastr[ae]m?', 'descadastrar',
-].join('|') + ')(?! (?:de |so |por )?(?:hoje|amanha)(?: |$))(?: |$)'); // pedido que vale so para hoje ou amanha nao e para sempre
+].join('|') + ')(?! (?:mais )?(?:de |so |por )?(?:hoje|amanha|enquanto)(?: |$))(?: |$)'); // pedido que vale so para hoje, amanha ou "por enquanto" nao e para sempre
 // A fala INTEIRA (com cortesia): "parar", "pare", "pode parar", "sair", "stop", "sem lembrete". No meio de uma frase sao outra coisa
 // ("pode parar de procurar, achei um horário", "pare na frente", "vou sair do trabalho às 18h").
 const BVM_PARAR_SO = /^(?:audio transcrito )?(?:(?:oi+|ola|opa|bom dia|boa tarde|boa noite) )?(?:por favor |pode |podem |quero |queria )*(?:parar|pare|parem|stop|sair|sem (?:mais )?(?:lembretes?|mensagens|msgs))(?: por favor| obrigad[oa]| ok| ta)*$/;

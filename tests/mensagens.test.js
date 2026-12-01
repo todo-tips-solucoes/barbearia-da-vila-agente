@@ -725,6 +725,10 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
     'Oi parar', 'oi, pode parar', 'bom dia. sair', 'boa tarde, quero sair',
     'Prefiro não receber este lembrete', 'Parar', 'n quero receber mais isso', 'tira meu número por favor', 'não precisa me lembrar, obrigado', 'não precisa mandar mais nada, obrigado', 'não me mande mais mensagem'])
     assert.equal(m.bvMPediuParar(t), true, t);
+  // Terceira passada (30/11, convite em lista): quem nao consegue tocar na opcao digita uma variacao do titulo ou manda audio
+  for (const t of ['não receber mais lembretes', 'não receber mais este lembrete', 'não receber', 'não receber mais', '[áudio transcrito] não receber mais', 'nao receber mais msg', 'n receber', 'não mais receber', 'Oi, não receber mais'])
+    assert.equal(m.bvMPediuParar(t), true, t);
+  for (const t of ['se não receber eu aviso', 'ainda não recebi', 'não recebo desde ontem', 'não receber ligação, só mensagem', 'não receber mais por enquanto, me chama em janeiro', 'não quero receber por enquanto']) assert.equal(m.bvMPediuParar(t), false, t);
   // O que vem depois mostra que a fala e sobre a conversa, sobre o cadastro, ou so para hoje. (No meio do agendamento nada disso chega
   // aqui: o Preparar so reconhece a parada sem conversa em andamento; estas recusas valem para a primeira mensagem.)
   for (const t of ['não precisa mandar mais horários, pode ser o das 10', 'não precisa mandar mais opções, já escolhi', 'não manda mais horário de manhã, só de tarde', 'não mande mais lista, me fala só o primeiro horário',

@@ -1223,6 +1223,7 @@ Pedido do owner em 30/11, depois de mandar ligar: o convite sai como botão de l
 | Toque em "Não receber mais" | Marca `parou` em código e responde o texto fixo, sem modelo. Vale em convite de qualquer idade e no meio de uma conversa |
 | Toque repetido em "Não receber mais" (já marcado) | Só o texto fixo de novo; nada a gravar |
 | "Não receber mais" escrito à mão, igual ao título | O mesmo do toque (o toque chega como texto) |
+| Variação digitada do título ("não receber mais lembretes", "não receber") ou em áudio | Pedido por palavras (`BVM_PARAR`): marca só na resposta ao convite recente, e quem confirma é o agente, com a linha de contexto do pedido registrado |
 | Toque em "Não receber mais" seguido de outra mensagem no mesmo turno | Vale a última mensagem: não marca e o turno vai ao agente |
 | Toque em "Agendar horário", convite de até 3 dias, sem conversa em andamento | Turno do agente com a linha de contexto do convite, o mesmo caminho do "quero". A linha cita o título do botão (lido de `convite.titulo_agendar`) como aceite |
 | Toque em "Agendar horário" em convite antigo, no meio de uma conversa ou de quem já agendou | Mensagem comum ao agente: pedido de agendamento, com as regras de sempre (quem já tem horário recebe o aviso de duplicidade) |

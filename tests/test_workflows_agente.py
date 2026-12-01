@@ -788,7 +788,7 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         # convite em lista (owner, 30/11): o toque em "Não receber mais" marca em codigo, em convite de qualquer idade; o digitado segue
         # valendo so na resposta ao convite recente
         self.assertIn("const convite = enviado && enviado.recente && !enviado.parou ? enviado : null;", prep)
-        self.assertIn("const pararConvite = (tocouParar && !enviado.parou) || (!!convite && hist.length === 0 && bvMPediuParar(fala));", prep)
+        self.assertIn("const pararConvite = (tocouParar && !enviado.parou) || (!!convite && hist.length === 0 && bvMPediuParar(falaSem(\"{{BV:convite.titulo_parar}}\")));", prep)
         self.assertIn("+ bvMContextoConvite(convite, hist.length === 0, pararConvite, \"{{BV:convite.titulo_agendar}}\")", prep)
         self.assertIn("so_midia: tm.so_midia || tocouParar, texto_midia: tm.texto_midia, texto_fixo: tocouParar ? \"{{BV:textos.convite_parou}}\" : null,", prep)
         # o Ler contexto traz o ultimo convite enviado, de qualquer idade, com as marcas (uma sonda so, pelo indice por contato e tipo)
@@ -845,6 +845,8 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
         # a resposta ao convite (primeiro turno da sessao): a parada e reconhecida e a linha manda confirmar
         self.assertEqual(self.resumo("prefiro não receber"), (True, True, False))
         self.assertEqual(self.resumo("pode parar"), (True, True, False))
+        for fala in ("não receber mais lembretes", "não receber"):  # variacao digitada do titulo da lista (terceira passada): marca, e o agente confirma
+            self.assertEqual(self.resumo(fala), (True, True, False), fala)
         self.assertEqual(self.resumo("quero sim"), (False, False, True))  # quem aceita recebe a linha do convite
         # conversa em andamento: nem a fala que pede com todas as letras marca (custo aceito), e a do agendamento tambem nao
         for fala in ("prefiro não receber", "não precisa mandar mais nada, obrigado", "não quero mensagem de voz, escreve", "para de encher linguiça, tem horário ou não?"):
@@ -880,6 +882,7 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
         # vale o ultimo: tocou e depois escreveu outra coisa, ou tocou em "Agendar horário" por ultimo, segue para o agente sem marcar
         self.assertEqual(toque([parar, "na verdade quero agendar sábado"]), (False, False, None))
         self.assertEqual(toque([parar, agendar]), (False, False, None))
+        self.assertEqual(toque([parar, "prefiro não receber"]), (True, False, None))  # o que ele escreveu depois e pedido por palavras: marca, e o agente confirma
         self.assertEqual(toque([agendar, parar]), (True, True, fixo))
         self.assertEqual(toque(parar + " por enquanto, me chama em janeiro"), (False, False, None))  # frase que so comeca com o titulo
         # "Agendar horário": turno comum do agente, com a linha do convite quando ele e recente
