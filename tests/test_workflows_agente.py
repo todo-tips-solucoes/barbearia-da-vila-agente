@@ -887,7 +887,18 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
         self.assertEqual(toque(parar + " por enquanto, me chama em janeiro"), (False, False, None))  # frase que so comeca com o titulo
         # "Agendar horário": turno comum do agente, com a linha do convite quando ele e recente
         o = self.preparar(agendar)
-        self.assertEqual((o["parar_convite"], o["so_midia"], o["texto_fixo"], "Convite enviado pela barbearia" in o["system"], o["texto_cliente"]), (False, False, None, True, agendar))
+        self.assertEqual((o["parar_convite"], o["so_midia"], o["texto_fixo"], "Convite enviado pela barbearia" in o["system"]), (False, False, None, True))
+        # O toque nao e um sim a um resumo pendente (terceira passada): a palavra "agendar" passava na barreira do sim das ferramentas
+        # (bvgConfirmou, graces.test.js). Para quem recebeu convite, o titulo nao vai a barreira (texto_cliente); o modelo segue vendo a mensagem
+        self.assertEqual((o["texto_cliente"], agendar in o["texto"]), ("(sem texto)", True))
+        pend = {"sessoes": 0, "recente": True, "parou": False}
+        self.assertEqual(self.preparar(agendar, convite=pend, historico=self.CONVERSA, sessao_nova=False)["texto_cliente"], "(sem texto)")  # no meio da conversa, com resumo pendente
+        self.assertEqual(self.preparar(agendar, convite={"sessoes": 0, "recente": False, "parou": True})["texto_cliente"], "(sem texto)")  # convite antigo ou ja parado: o botao e o mesmo
+        self.assertEqual(self.preparar(["sim", agendar])["texto_cliente"], "sim")  # o sim digitado continua chegando a barreira
+        self.assertEqual(self.preparar([agendar, "pode confirmar"])["texto_cliente"], "pode confirmar")
+        self.assertEqual(self.preparar("quero agendar horário pra sábado")["texto_cliente"], "quero agendar horário pra sábado")  # so a linha igual ao titulo sai
+        self.assertEqual(self.preparar(agendar, convite=None)["texto_cliente"], agendar)  # quem nunca recebeu convite: nada muda
+        self.assertEqual(self.preparar("sim", convite=None)["texto_cliente"], "sim")
         self.assertIn('Se a mensagem nova aceita o convite ("' + agendar + '", que é o toque na opção da lista, "quero", "sim", "pode ver")', o["system"])  # o titulo vem da configuracao
         o = self.preparar(agendar, convite={"sessoes": 0, "recente": False, "parou": False})
         self.assertEqual((o["so_midia"], "Convite enviado pela barbearia" in o["system"]), (False, False))  # convite antigo: pedido comum de agendamento
@@ -963,7 +974,8 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
         self.assertIn("escolheu_opcao: poupa,", p)
         # a fala do turno: descricao de imagem nao e fala, e turno sem fala manda a marca (nao confirma nada na fase 2)
         self.assertIn("const fala = tm.linhas.filter((l) => !String(l).startsWith('[imagem descrita]')).join(' ').slice(0, 600);", p)
-        self.assertIn("texto_cliente: fala || '(sem texto)', escolheu_opcao: poupa,", p)
+        self.assertIn("texto_cliente: falaBarreira || '(sem texto)', escolheu_opcao: poupa,", p)
+        self.assertIn("const falaBarreira = enviado ? falaSem(\"{{BV:convite.titulo_agendar}}\") : fala;", p)  # sem convite enviado, a fala inteira, como sempre
         self.assertLess(p.index("const fala = "), p.index("bvPerguntaAberta(hist, fala"))
 
 

@@ -2513,6 +2513,10 @@ console.log('graces.test.js segunda analise ok');
     assert.deepEqual(r, typeof quer === 'number' ? { enviar: true, dias: quer, sessoes: 0 } : { enviar: false, motivo: quer }, d);
   }
   for (const amb of ['producao', 'integracao']) assert.deepEqual([require(`../config/ambientes/${amb}.json`).convite.dias_min, require(`../config/ambientes/${amb}.json`).convite.dias_max], [30, 32], amb);
+  // O titulo do botao "Agendar horário" passaria na barreira do sim (a palavra "agendar" esta na lista): por isso o Preparar do
+  // entregar-rajada nao entrega a linha do toque as ferramentas, e o turno so do toque chega como "(sem texto)", que nao confirma nada
+  for (const op of ['agendar', 'reagendar', 'cancelar']) assert.equal(g.bvgConfirmou('(sem texto)', op), false, op);
+  assert.deepEqual([g.bvgConfirmou('Agendar horário', 'agendar'), g.bvgConfirmou('sim', 'agendar'), g.bvgConfirmou('pode confirmar', 'agendar')], [true, true, true]);
   // pacote que nao deu para ler: envia sem a frase do pacote
   assert.deepEqual(g.bvgConvite([h('2026-11-14'), ok([]), { status: 500, body: null }], c, hoje), { enviar: true, dias: 26, sessoes: 0 });
   // nao envia: tem horario marcado; voltou depois; visita antiga (o agendamento da base foi falta); nunca veio; leitura falhou

@@ -1227,6 +1227,7 @@ Pedido do owner em 30/11, depois de mandar ligar: o convite sai como botão de l
 | Toque em "Não receber mais" seguido de outra mensagem no mesmo turno | Vale a última mensagem: não marca e o turno vai ao agente |
 | Toque em "Agendar horário", convite de até 3 dias, sem conversa em andamento | Turno do agente com a linha de contexto do convite, o mesmo caminho do "quero". A linha cita o título do botão (lido de `convite.titulo_agendar`) como aceite |
 | Toque em "Agendar horário" em convite antigo, no meio de uma conversa ou de quem já agendou | Mensagem comum ao agente: pedido de agendamento, com as regras de sempre (quem já tem horário recebe o aviso de duplicidade) |
+| Toque em "Agendar horário" com um resumo aguardando o sim | Não confirma o resumo: a palavra "agendar" passaria na barreira do sim das ferramentas, então, para quem recebeu convite, a linha igual ao título não é entregue à barreira (`texto_cliente`). O "sim" digitado no mesmo turno continua confirmando; o modelo segue vendo a mensagem do toque |
 | Toque em "Agendar horário" de quem já pediu para parar | Agenda normalmente; continua sem receber o convite |
 | Título escrito por quem nunca recebeu convite | Mensagem comum ao agente |
 | Contato na fila humana | A parada é marcada; o agente não responde (a conversa é da equipe) |
