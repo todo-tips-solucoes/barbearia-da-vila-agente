@@ -2505,6 +2505,14 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual(g.bvgConvite([h('2026-10-01', '2026-11-14', '2026-09-01'), ok([]), pac], c, hoje), { enviar: true, dias: 26, sessoes: 3 });
   assert.deepEqual(g.bvgConvite([h('2026-11-15'), ok([]), ok([])], c, hoje), { enviar: true, dias: 25, sessoes: 0 });
   assert.equal(g.bvgConvite([h('2026-11-10'), ok([]), ok([])], c, hoje).enviar, true); // 30 dias: ainda "quase um mes"
+  // owner, 30/11: so quem completou 30 dias (convite.dias_min 30, dias_max 32: a folga cobre domingo e segunda, quando o convite nao
+  // roda). Os limites vem da configuracao: menos de 30 dias e "voltou"; ate 2 dias alem do maximo ainda envia; depois, visita antiga
+  const c30 = { dias_min: 30, dias_max: 32 };
+  for (const [d, quer] of [['2026-11-11', 'voltou'], ['2026-11-10', 30], ['2026-11-08', 32], ['2026-11-06', 34], ['2026-11-05', 'visita_antiga']]) {
+    const r = g.bvgConvite([h(d), ok([]), ok([])], c30, hoje);
+    assert.deepEqual(r, typeof quer === 'number' ? { enviar: true, dias: quer, sessoes: 0 } : { enviar: false, motivo: quer }, d);
+  }
+  for (const amb of ['producao', 'integracao']) assert.deepEqual([require(`../config/ambientes/${amb}.json`).convite.dias_min, require(`../config/ambientes/${amb}.json`).convite.dias_max], [30, 32], amb);
   // pacote que nao deu para ler: envia sem a frase do pacote
   assert.deepEqual(g.bvgConvite([h('2026-11-14'), ok([]), { status: 500, body: null }], c, hoje), { enviar: true, dias: 26, sessoes: 0 });
   // nao envia: tem horario marcado; voltou depois; visita antiga (o agendamento da base foi falta); nunca veio; leitura falhou

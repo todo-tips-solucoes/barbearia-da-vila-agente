@@ -693,7 +693,7 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
     assert.equal(/[?{}]|barbeiro/i.test(txt), false, txt);
     assert.ok(txt.includes(`*${t.lista_botao}*`), txt); // o texto manda tocar no botao que a lista tem
     assert.deepEqual(cv.req.body.body.List.map((x) => x.title), ['Agendar horário', 'Não receber mais']);
-    assert.match(txt, /^Oi, Ana! Já faz quase um mês do seu último corte aqui na Barbearia da Vila\. Você ainda tem 2 sessões do seu pacote disponíveis para agendar\. /);
+    assert.match(txt, /^Oi, Ana! Já faz um mês do seu último corte aqui na Barbearia da Vila\. Você ainda tem 2 sessões do seu pacote disponíveis para agendar\. /);
   }
   // pedido de parar: por palavras
   for (const t of ['Não quero mais receber', 'não quero receber essas mensagens', 'Pare de me mandar isso', 'para de mandar mensagem', 'Me tira da lista', 'quero sair da lista', 'Não precisa mais mandar', 'não me mande mais', 'Não quero esses lembretes', 'parar de receber', 'pode me descadastrar',
@@ -749,7 +749,7 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   // linha de contexto: so com convite recente; sem conversa em andamento; com as sessoes; e a do pedido de parar
   assert.equal(m.bvMContextoConvite(null, true, false), '');
   assert.equal(m.bvMContextoConvite({ sessoes: 2 }, false, false), '');
-  assert.match(m.bvMContextoConvite({ sessoes: 0 }, true, false), /^\nConvite enviado pela barbearia há poucos dias \(dado\): lembrou o cliente de que faz quase um mês do último corte e convidou a marcar\. Se a mensagem nova aceita o convite/);
+  assert.match(m.bvMContextoConvite({ sessoes: 0 }, true, false), /^\nConvite enviado pela barbearia há poucos dias \(dado\): lembrou o cliente de que faz um mês do último corte e convidou a marcar\. Se a mensagem nova aceita o convite \("quero", "sim", "pode ver"\)/);
   assert.match(m.bvMContextoConvite({ sessoes: 3 }, true, false), /; ele tem 3 sessões de pacote disponíveis para agendar\./);
   assert.match(m.bvMContextoConvite({ sessoes: 1 }, true, false), /; ele tem 1 sessão de pacote disponível para agendar\./);
   assert.match(m.bvMContextoConvite({ sessoes: 1 }, false, true), /pediu para não receber mais o lembrete de retorno da barbearia \(dado\): o pedido já foi registrado/);

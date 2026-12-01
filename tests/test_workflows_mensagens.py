@@ -313,8 +313,8 @@ class BvMensagens(Base, unittest.TestCase):
         d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}], {"Pedir cliente": pc})
         self.assertEqual(d, [{"contato_id": "9", "origem": "convite", "texto": None, "req": None, "simulado": True, "convite": {"id": "77", "situacao": "cancelada", "motivo": "sem_cadastro"}}])
         import datetime
-        ha26 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=26)).strftime("%Y-%m-%d")
-        resp = [{"statusCode": 200, "body": [{"dataAbertura": ha26 + "T10:00:00"}]}, {"statusCode": 200, "body": []},
+        ha31 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=31)).strftime("%Y-%m-%d")  # janela de 30 a 32 dias (owner, 30/11)
+        resp = [{"statusCode": 200, "body": [{"dataAbertura": ha31 + "T10:00:00"}]}, {"statusCode": 200, "body": []},
                 {"statusCode": 200, "body": [{"dataValidade": None, "secoes": [{"idClienteItemPacote": U, "idProdutoServico": "s"}, {"idClienteItemPacote": U.replace("1111-4", "2222-4"), "idProdutoServico": "s"}]}]}]
         d = rodar(self.ARQ, "Decidir convite", resp, {"Pedir cliente": pc})[0]
         self.assertEqual((d["simulado"], d["origem"], d["convite"], d["req"]["path"], d["req"]["body"]["number"], d["req"]["body"]["openTicket"]), (True, "convite", {"id": "77", "situacao": "enviada", "sessoes": 2}, "/api/messages/whatsmeow/sendListPRO", TEL, "0"))
@@ -333,8 +333,14 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertEqual(cb["body"]["List"], [{"RowId": "agendar", "title": PCFG["convite"]["titulo_agendar"], "desc": ""}, {"RowId": "parar", "title": PCFG["convite"]["titulo_parar"], "desc": ""}])
         self.assertEqual((cb["body"]["Desc"], [sorted(x) for x in cb["body"]["List"]]), (dp["texto"], [sorted(x) for x in lb["body"]["List"]]))
         self.assertTrue(dp["texto"].endswith("Toque em *Ver opções* para agendar um horário ou para não receber mais este lembrete."))
-        self.assertTrue(d["texto"].startswith("Oi, Daniel! Já faz quase um mês do seu último corte aqui na Barbearia da Vila. Você ainda tem 2 sessões do seu pacote disponíveis para agendar. "))
+        self.assertTrue(d["texto"].startswith("Oi, Daniel! Já faz um mês do seu último corte aqui na Barbearia da Vila. Você ainda tem 2 sessões do seu pacote disponíveis para agendar. "))
         self.assertNotIn("?", d["texto"])
+        # so quem completou 30 dias (owner, 30/11): com 29 dias a Graces diz que ele voltou depois; os limites saem da configuracao
+        ha29 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=29)).strftime("%Y-%m-%d")
+        cedo = rodar(self.ARQ, "Decidir convite", [{"statusCode": 200, "body": [{"dataAbertura": ha29 + "T10:00:00"}]}, resp[1], resp[2]], {"Pedir cliente": pc})[0]
+        self.assertEqual(cedo["convite"], {"id": "77", "situacao": "cancelada", "motivo": "voltou"})
+        self.assertIn("{ dias_min: {{BV:convite.dias_min}}, dias_max: {{BV:convite.dias_max}} }", self.nos["Decidir convite"]["parameters"]["jsCode"])
+        self.assertEqual([(c["convite"]["dias_min"], c["convite"]["dias_max"]) for c in (CFG, PCFG)], [(30, 32)] * 2)
         d2 = rodar(self.ARQ, "Decidir convite", [resp[0], {"statusCode": 200, "body": [{"idAgenda": "a1"}]}, resp[2]], {"Pedir cliente": pc})[0]
         self.assertEqual(d2["convite"], {"id": "77", "situacao": "cancelada", "motivo": "tem_horario"})
         canc = rodar(self.ARQ, "Resultado retomada", [d2], {"Envia retomada?": [d2]}, each=True)  # nao envia: nada gravado como mensagem nem como falha

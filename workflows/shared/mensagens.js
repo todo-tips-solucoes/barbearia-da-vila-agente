@@ -133,7 +133,7 @@ function bvMContextoConvite(cv, semConversa, parou) {
   if (parou) return '\nO cliente pediu para não receber mais o lembrete de retorno da barbearia (dado): o pedido já foi registrado. Confirme em uma frase curta que ele não vai mais receber, sem insistir.';
   if (!semConversa) return '';
   const n = Number(cv.sessoes) || 0;
-  return '\nConvite enviado pela barbearia há poucos dias (dado): lembrou o cliente de que faz quase um mês do último corte e convidou a marcar'
+  return '\nConvite enviado pela barbearia há poucos dias (dado): lembrou o cliente de que faz um mês do último corte e convidou a marcar'
     + (n ? `; ele tem ${n} ${n === 1 ? 'sessão de pacote disponível' : 'sessões de pacote disponíveis'} para agendar` : '')
     + '. Se a mensagem nova aceita o convite ("quero", "sim", "pode ver"), siga o agendamento normalmente, como para qualquer cliente que pede um horário; se ele não quer agora, agradeça em uma frase. Não prometa parar de mandar este lembrete: isso só vale quando o contexto disser que o pedido já foi registrado.';
 }

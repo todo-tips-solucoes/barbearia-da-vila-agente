@@ -1103,15 +1103,15 @@ Um especialista de backend revisou em leitura. Corrigidos: o lembrete já agenda
 - **Lembrete de 1 hora** continua em texto, sem opções.
 - Um toque que chegue nos segundos entre o envio e a gravação recebe "esse horário não está mais valendo".
 
-## Convite de volta: lembrete para quem está há quase um mês sem cortar (27/11)
+## Convite de volta: lembrete para quem está há um mês sem cortar (27/11)
 
-Pedido do owner em 27/11: mandar um lembrete ao cliente que está há quase um mês sem cortar e, para quem tem pacote, dizer quantas sessões restam.
+Pedido do owner em 27/11: mandar um lembrete ao cliente que está há quase um mês sem cortar e, para quem tem pacote, dizer quantas sessões restam. Em 30/11 ele fixou o prazo em 30 dias completos ("Só quem completou 30 dias", abaixo).
 
 ### Decisões do owner
 
 | Ponto | Decisão |
 |---|---|
-| Quando | 25 dias depois da última visita (janela de 25 a 28 dias) |
+| Quando | Quem completou 30 dias desde a última visita, sem envio retroativo (owner, 30/11; janela de 30 a 32 dias, a folga só cobre domingo e segunda). Em 27/11 eram 25 dias, com janela de 25 a 28 |
 | Para quem | Quem não tem horário marcado; um convite por visita, sem segundo aviso |
 | Dias e horário | Terça a sábado, das 10:00 às 18:00 |
 | Limites | Um envio por rodada de 5 minutos (até 12 por hora) e 30 por dia; três falhas em uma hora (de envio ou de leitura da Graces) param as rodadas |
@@ -1123,9 +1123,9 @@ Pedido do owner em 27/11: mandar um lembrete ao cliente que está há quase um m
 
 ### Como funciona
 
-- **Candidatos saem do nosso banco, sem chamada.** A reconciliação já grava em `mensagens_agendadas` todo agendamento da loja. A cada 5 minutos, `Reivindicar convite` (ramo novo do `bv-mensagens`) escolhe um contato cujo último horário foi há 25 a 28 dias, sem horário futuro, sem convite para essa visita, que não pediu para parar, não está no atendimento humano, não conversou nos últimos 3 dias e não é número da equipe, e já grava a linha `convite_volta` (tipo novo, migração 0020).
+- **Candidatos saem do nosso banco, sem chamada.** A reconciliação já grava em `mensagens_agendadas` todo agendamento da loja. A cada 5 minutos, `Reivindicar convite` (ramo novo do `bv-mensagens`) escolhe um contato cujo último horário foi há 30 a 32 dias (25 a 28 até 30/11), sem horário futuro, sem convite para essa visita, que não pediu para parar, não está no atendimento humano, não conversou nos últimos 3 dias e não é número da equipe, e já grava a linha `convite_volta` (tipo novo, migração 0020).
 - **A verdade vem da Graces, só para esse contato, na hora do envio.** Primeiro o cadastro pelo celular (`Graces cliente`); com um cadastro só, três leituras (`Graces convite`): histórico, próximos agendamentos e pacotes. A decisão é `bvgConvite` (`workflows/shared/graces.js`): a última visita é a maior `dataAbertura` do histórico; não recebe quem tem horário marcado, quem voltou depois, quem não vem há bem mais de um mês (o agendamento da base foi falta) e quem nunca veio. Sem cadastro, ou com mais de um no mesmo celular, também não. O motivo fica na linha.
-- **Texto** (`bvMConvite`, `textos.convite`), em lista desde 30/11: "Oi, {nome}! Já faz quase um mês do seu último corte aqui na Barbearia da Vila. Toque em *Ver opções* para agendar um horário ou para não receber mais este lembrete." Com pacote entra, depois da primeira frase, "Você ainda tem N sessões do seu pacote disponíveis para agendar." Sem barbeiro, sem pergunta (saída com "?" dispara a retomada e conta no laço) e sem nenhum texto da Graces. Pacote que não deu para ler: sai sem a frase. O texto de 27/11 terminava com "Se quiser, é só me chamar que eu vejo um horário pra você. Se preferir não receber este lembrete, é só me avisar."
+- **Texto** (`bvMConvite`, `textos.convite`), em lista desde 30/11: "Oi, {nome}! Já faz um mês do seu último corte aqui na Barbearia da Vila. Toque em *Ver opções* para agendar um horário ou para não receber mais este lembrete." Com pacote entra, depois da primeira frase, "Você ainda tem N sessões do seu pacote disponíveis para agendar." Sem barbeiro, sem pergunta (saída com "?" dispara a retomada e conta no laço) e sem nenhum texto da Graces. Pacote que não deu para ler: sai sem a frase. O texto de 27/11 terminava com "Se quiser, é só me chamar que eu vejo um horário pra você. Se preferir não receber este lembrete, é só me avisar."
 - **Envio pela cauda da retomada**, agora compartilhada (`Envia retomada?` → `Enviar retomada` → `Resultado retomada` → `Gravar retomada`): mesma trava do TESTE (contato simulado só grava), e o `Gravar retomada` fecha a linha do convite como enviada, cancelada (com o motivo) ou falhou. O nó de envio posta o caminho e o corpo que recebe: em 27/11 era o de texto; desde 30/11 é o de lista (ver "Convite em lista", abaixo).
 - **Resposta do cliente:** o `Ler contexto` do agente lê o último convite enviado há até 3 dias, e uma linha de dado (`bvMContextoConvite`) entra quando não há conversa em andamento: um "quero" segue o agendamento normal, com o serviço do último atendimento e o barbeiro de costume que o `Identificar` já traz. Não usa `retomada_em`, para não ressuscitar um pedido de um mês atrás.
 - **Parar de receber:** reconhecido em código, por palavras (`bvMPediuParar`), só com convite enviado há pouco. O nó `Sessao` marca a linha do convite (`motivo = 'parou'`) e quem tem essa marca não é mais candidato. Não há coluna nova: o agente não depende da migração para rodar.
@@ -1167,7 +1167,7 @@ O owner aprovou o texto como estava em `textos.convite` e mandou ligar; no mesmo
 
 - **O que a chave liga.** Um lugar só: o primeiro parâmetro do `Reivindicar convite` (`bv-mensagens`). Com ela desligada a rodada de 5 minutos já rodava em PROD desde 27/11 sem reivindicar ninguém. O resto não depende da chave: o `Ler contexto`, o `Preparar` e o `Sessao` do agente só agem quando existe um convite enviado ao contato.
 - **Ordem de ativação.** (1) O owner aplica a migração 0020 em PROD (`scripts/migrar.py --alvo producao`; com `--dry-run` ela diz se falta). (2) Só depois, a publicação completa em PROD, dos 9 workflows: a chave só é lida pelo `bv-mensagens`, mas o reconhecimento do pedido de parar mora no `entregar-rajada` (nó `Preparar` e `workflows/shared/mensagens.js`), e publicar só o `bv-mensagens` deixaria lá o reconhecimento antigo. Invertida a ordem, a rodada que acha um candidato falha no `Reivindicar convite` (a constraint de `tipo` recusa `convite_volta`), de 5 em 5 minutos dentro do horário, sem registro e sem alerta: a execução não é salva e o `bv-alerta` só olha as falhas do agente e o lembrete de 24 horas. Lembretes e retomadas não são afetados (execuções separadas), e sem candidato ou fora do horário nada falha. Ensaiado no banco do TESTE, com a constraint antiga numa transação desfeita.
-- **Volume esperado.** Os candidatos saem dos agendamentos que a reconciliação gravou, e ela começou em meados de novembro: os primeiros convites só aparecem 25 dias depois do primeiro dia da base (por volta de 10/12), não no dia em que a chave liga. Daí em diante entra por dia quem veio há 25 dias e não tem horário marcado, até 30 envios por dia e uma avaliação a cada 5 minutos (96 por dia, terça a sábado). O número real de cada dia sai da leitura de prévia, que o owner roda em PROD (só contagens).
+- **Volume esperado.** Os candidatos saem dos agendamentos que a reconciliação gravou, e ela começou em meados de novembro: os primeiros convites só aparecem 30 dias depois do primeiro dia da base (por volta de 15/12; com a janela de 25 dias seria 10/12), não no dia em que a chave liga. Daí em diante entra por dia quem completou 30 dias e não tem horário marcado, até 30 envios por dia e uma avaliação a cada 5 minutos (96 por dia, terça a sábado). O número real de cada dia sai da leitura de prévia, que o owner roda em PROD (só contagens).
 - **Como acompanhar.** Cada avaliação deixa uma linha `convite_volta` em `mensagens_agendadas`: `enviada` (saiu), `cancelada` com o motivo (`tem_horario`, `voltou`, `visita_antiga`, `sem_visita`, `sem_cadastro`, `varios_cadastros`; `graces_falhou` tenta de novo) ou `falhou`, com `envio` (o canal recusou) ou `incerto` (a rodada caiu no meio e não se sabe se a mensagem saiu); as duas entram em `falhas_agente` como `mensagem|convite_falhou`. Depois do envio, `motivo = 'parou'` marca quem pediu para não receber mais. Três falhas em uma hora param as rodadas até a hora passar. O primeiro envio real é também a primeira vez que esse trecho roda de ponta a ponta: vale olhar o primeiro dia com candidatos. Sinal a vigiar: visita com mais de uma linha de convite. Várias `graces_falhou` na mesma visita são novas tentativas de leitura; mais de uma linha que não seja `graces_falhou` seria reenvio e tem de ser zero.
 - **Como desligar.** Para desligar basta o `bv-mensagens`: `convite.ativo: false` em `config/ambientes/producao.json` e deploy só dele (`scripts/deploy-n8n.sh producao --confirmar-id <id> --so bv-mensagens`, com a trava de produção). A rodada continua a cada 5 minutos sem reivindicar e fecha a linha que tiver ficado no meio do caminho (15 minutos). Quem já recebeu continua atendido: a resposta ao convite e o pedido de parar não dependem da chave.
 - **Não verificado antes de ligar.** O envio real de um convite (o nó `Enviar retomada` com o item do convite) nunca rodou no n8n: no TESTE a base não tem candidato (em 30/11, nenhuma linha `convite_volta` e nenhum lembrete na base do TESTE) e a prova de 27/11 trocou o envio por um nó sem efeito. O corpo foi conferido com o código renderizado para produção (conexão e setor de PROD, número só em dígitos, o texto aprovado) e a gravação da linha, com o SQL do nó, no banco do TESTE. Convite em feriado: não há calendário de feriados; a rodada sai em qualquer terça a sábado.
@@ -1176,6 +1176,28 @@ O owner aprovou o texto como estava em `textos.convite` e mandou ligar; no mesmo
   - Conversa em outro contato do mesmo cliente (`@lid`, celular sem o 9) não segura o convite: o filtro "não conversou nos últimos 3 dias" é por contato.
   - O pedido de parar só é registrado até 3 dias depois do envio (`convite.resposta_max_dias`). Depois disso a resposta é tratada como conversa comum, nada é marcado e o cliente volta a ser candidato na visita seguinte.
   - Envio incerto que de fato chegou (a rodada caiu depois do envio): a linha fica `falhou` / `incerto`, e o agente só lê e só marca convite `enviada`. Esse cliente responde sem a linha de contexto do convite, e o pedido de parar dele não tem onde ser gravado.
+
+### Só quem completou 30 dias, sem envio retroativo (30/11)
+
+Decisão do owner em 30/11: "deve enviar apenas os que completaram 30 dias, a partir de hoje. se for desligado, não envia retroativo". A janela era de 25 a 28 dias.
+
+- **Janela de 30 a 32 dias** (`convite.dias_min: 30`, `convite.dias_max: 32`, nos dois ambientes). O mínimo é a decisão. O máximo não é 30 porque o convite só roda de terça a sábado: 30 dias depois de uma sexta é domingo, e depois de um sábado é segunda. Com janela exata, quem cortou na sexta ou no sábado nunca receberia. Simulado com o portão de dia da semana e a janela do próprio nó `Reivindicar convite`:
+
+| Visita | 30 a 30 | 30 a 31 | 30 a 32 |
+|---|---|---|---|
+| Segunda | quarta | quarta, quinta | quarta, quinta, sexta |
+| Terça | quinta | quinta, sexta | quinta, sexta, sábado |
+| Quarta | sexta | sexta, sábado | sexta, sábado |
+| Quinta | sábado | sábado | sábado |
+| Sexta | nunca | nunca | terça (32 dias) |
+| Sábado | nunca | terça (31 dias) | terça, quarta |
+| Domingo | terça | terça, quarta | terça, quarta, quinta |
+
+- **A folga de 2 dias existe só para cobrir domingo e segunda.** Ao ligar, ou ao religar depois de um período desligado, sai no máximo o acumulado desses 2 dias (visitas de 31 e 32 dias); nada mais antigo entra, porque a base e a janela param em 32 dias.
+- **O que depende dos dois números e acompanha sozinho.** A base de candidatos lê `dias_max + 1` dias para trás (parâmetro da consulta). A decisão com a verdade da Graces (`bvgConvite`) recebe os dois da configuração: com menos de `dias_min` dias da última visita real o motivo é `voltou`; acima de `dias_max` mais 2 dias, `visita_antiga`. Esses 2 dias de tolerância entre a nossa base e o histórico da Graces são fixos no código, não configuração: a última visita real pode ter até 34 dias. O verificador aceita de 7 a 120 dias e mínimo menor ou igual ao máximo.
+- **Texto.** "Quase um mês" ficou errado com 30 dias: `textos.convite` passou a dizer "Já faz um mês do seu último corte" (proposto; aguarda a confirmação do owner), e a linha de contexto do agente também.
+- **Limites.** Quem cortou na quinta só tem o sábado, e quem cortou na sexta só tem a terça: se nesse dia as rodadas pararem (disjuntor, Graces fora) ou o teto de 30 envios estourar, essa visita fica sem convite. A terça concentra as visitas de sexta, sábado e domingo; a ordem é a visita mais antiga primeiro, então a sexta, que só tem esse dia, sai na frente. Os primeiros convites passam de 10/12 para 15/12.
+- **Mais fiel ao "sem retroativo", não feito:** em vez da folga fixa, a consulta aceitaria só a visita que completou 30 dias hoje ou cujo trigésimo dia caiu num dia em que o convite não roda, sem nenhum dia de rodada no meio. Ao religar depois de dias desligado não sairia nem o acumulado de 2 dias. É mudança de regra na consulta do `Reivindicar convite`; ficou como proposta.
 
 ### Convite em lista (30/11)
 
@@ -1238,7 +1260,7 @@ Um especialista revisou a chave e o ramo em leitura, com ensaios no banco do TES
 - **Bloqueio do número:** não há limite de envio documentado para a conexão por QR Code. Os limites acima são conservadores, sem base medida.
 - **Quem fica de fora:** cliente sem celular válido na agenda, celular com mais de um cadastro, e quem agendou com menos de uma hora de antecedência (não gera linha na nossa base).
 - **Sessões do pacote:** a Graces só lista o que é agendável; seção de agendamento cancelado pode ficar presa como agendada e o número sair menor que o real.
-- **Vazão:** uma avaliação por rodada dá no máximo 96 por dia (terça a sábado), contando as que terminam canceladas. Acima disso, quem passar dos 28 dias fica sem o convite daquela visita, sem registro.
+- **Vazão:** uma avaliação por rodada dá no máximo 96 por dia (terça a sábado), contando as que terminam canceladas. Acima disso, quem passar dos 32 dias fica sem o convite daquela visita, sem registro.
 - **Resposta por outro número** (`@lid` ou celular sem o 9): o contexto do convite e o pedido de parar são por contato e se perderiam.
 - **Envio real a quem nunca falou com o agente:** não medido em que fila do Chat Master a resposta cai.
 
