@@ -750,6 +750,9 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.equal(m.bvMContextoConvite(null, true, false), '');
   assert.equal(m.bvMContextoConvite({ sessoes: 2 }, false, false), '');
   assert.match(m.bvMContextoConvite({ sessoes: 0 }, true, false), /^\nConvite enviado pela barbearia há poucos dias \(dado\): lembrou o cliente de que faz um mês do último corte e convidou a marcar\. Se a mensagem nova aceita o convite \("quero", "sim", "pode ver"\)/);
+  // o toque em "Agendar horário" da lista chega como texto: o titulo (da configuracao) entra na linha como aceite
+  assert.match(m.bvMContextoConvite({ sessoes: 0 }, true, false, 'Agendar horário'), /Se a mensagem nova aceita o convite \("Agendar horário", que é o toque na opção da lista, "quero", "sim", "pode ver"\), siga o agendamento normalmente/);
+  assert.equal(m.bvMContextoConvite({ sessoes: 0 }, true, true, 'Agendar horário').includes('Agendar horário'), false); // na linha da parada nao entra
   assert.match(m.bvMContextoConvite({ sessoes: 3 }, true, false), /; ele tem 3 sessões de pacote disponíveis para agendar\./);
   assert.match(m.bvMContextoConvite({ sessoes: 1 }, true, false), /; ele tem 1 sessão de pacote disponível para agendar\./);
   assert.match(m.bvMContextoConvite({ sessoes: 1 }, false, true), /pediu para não receber mais o lembrete de retorno da barbearia \(dado\): o pedido já foi registrado/);

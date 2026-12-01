@@ -128,14 +128,14 @@ const BVM_PARAR_SO = /^(?:audio transcrito )?(?:(?:oi+|ola|opa|bom dia|boa tarde
 const bvMPediuParar = (t) => { const f = String(t == null ? '' : t).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return BVM_PARAR.test(f) || BVM_PARAR_SO.test(f); };
 // Linha de contexto do convite (dado): cv = ultimo convite enviado ha poucos dias ({ sessoes }); semConversa: so quando nao ha
 // conversa em andamento (como o lembrete de 1 hora); parou: o cliente pediu para nao receber mais (o no Sessao marca a linha do convite).
-function bvMContextoConvite(cv, semConversa, parou) {
+function bvMContextoConvite(cv, semConversa, parou, tituloAgendar) {
   if (!cv) return '';
   if (parou) return '\nO cliente pediu para não receber mais o lembrete de retorno da barbearia (dado): o pedido já foi registrado. Confirme em uma frase curta que ele não vai mais receber, sem insistir.';
   if (!semConversa) return '';
   const n = Number(cv.sessoes) || 0;
   return '\nConvite enviado pela barbearia há poucos dias (dado): lembrou o cliente de que faz um mês do último corte e convidou a marcar'
     + (n ? `; ele tem ${n} ${n === 1 ? 'sessão de pacote disponível' : 'sessões de pacote disponíveis'} para agendar` : '')
-    + '. Se a mensagem nova aceita o convite ("quero", "sim", "pode ver"), siga o agendamento normalmente, como para qualquer cliente que pede um horário; se ele não quer agora, agradeça em uma frase. Não prometa parar de mandar este lembrete: isso só vale quando o contexto disser que o pedido já foi registrado.';
+    + '. Se a mensagem nova aceita o convite (' + (tituloAgendar ? `"${tituloAgendar}", que é o toque na opção da lista, ` : '') + '"quero", "sim", "pode ver"), siga o agendamento normalmente, como para qualquer cliente que pede um horário; se ele não quer agora, agradeça em uma frase. Não prometa parar de mandar este lembrete: isso só vale quando o contexto disser que o pedido já foi registrado.';
 }
 function bvMTexto(m, contato, cfg) {
   const lid = /@lid$/.test(String(contato));

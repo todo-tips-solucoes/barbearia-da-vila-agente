@@ -789,7 +789,7 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         # valendo so na resposta ao convite recente
         self.assertIn("const convite = enviado && enviado.recente && !enviado.parou ? enviado : null;", prep)
         self.assertIn("const pararConvite = (tocouParar && !enviado.parou) || (!!convite && hist.length === 0 && bvMPediuParar(fala));", prep)
-        self.assertIn("+ bvMContextoConvite(convite, hist.length === 0, pararConvite)", prep)
+        self.assertIn("+ bvMContextoConvite(convite, hist.length === 0, pararConvite, \"{{BV:convite.titulo_agendar}}\")", prep)
         self.assertIn("so_midia: tm.so_midia || tocouParar, texto_midia: tm.texto_midia, texto_fixo: tocouParar ? \"{{BV:textos.convite_parou}}\" : null,", prep)
         # o Ler contexto traz o ultimo convite enviado, de qualquer idade, com as marcas (uma sonda so, pelo indice por contato e tipo)
         self.assertIn("(SELECT jsonb_build_object('sessoes', COALESCE((m.dados->>'sessoes')::int, 0), 'recente', m.enviada_em > now() - interval '{{BV:convite.resposta_max_dias}} days', 'parou', m.motivo IS NOT NULL) FROM mensagens_agendadas m WHERE m.contato_id = x.cid AND m.tipo = 'convite_volta' AND m.situacao = 'enviada' ORDER BY m.enviada_em DESC LIMIT 1) AS convite,", self.nos["Ler contexto"]["parameters"]["query"])
@@ -885,6 +885,7 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
         # "Agendar horário": turno comum do agente, com a linha do convite quando ele e recente
         o = self.preparar(agendar)
         self.assertEqual((o["parar_convite"], o["so_midia"], o["texto_fixo"], "Convite enviado pela barbearia" in o["system"], o["texto_cliente"]), (False, False, None, True, agendar))
+        self.assertIn('Se a mensagem nova aceita o convite ("' + agendar + '", que é o toque na opção da lista, "quero", "sim", "pode ver")', o["system"])  # o titulo vem da configuracao
         o = self.preparar(agendar, convite={"sessoes": 0, "recente": False, "parou": False})
         self.assertEqual((o["so_midia"], "Convite enviado pela barbearia" in o["system"]), (False, False))  # convite antigo: pedido comum de agendamento
         o = self.preparar(agendar, convite={"sessoes": 0, "recente": True, "parou": True})
