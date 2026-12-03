@@ -278,24 +278,44 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertEqual([self.nos[n]["type"] for n in visto if "executeWorkflow" in self.nos[n]["type"]], [])
         self.assertEqual(self.nos["A cada convite"]["parameters"]["rule"]["interval"][0], {"field": "minutes", "minutesInterval": "{{BV:NUM:convite.intervalo_min}}"})
         q = self.nos["Reivindicar convite"]["parameters"]["query"]
-        for t in ("$1::boolean AND extract(isodow FROM sp)::int = ANY(string_to_array($2::text, ',')::int[]) AND sp::time >= $3::time AND sp::time < $4::time",  # ligado, dia da semana e horario
-                  "e.tipo = 'convite_volta' AND e.enviada_em >= date_trunc('day', sp) AT TIME ZONE 'America/Sao_Paulo') < $5::int",  # teto por dia
-                  "f.motivo = 'mensagem|convite_falhou' AND f.criado_em > now() - interval '1 hour') + (SELECT count(*)",  # disjuntor: falhas de envio
-                  "b.visita::date BETWEEN (SELECT sp FROM agora)::date - $8::int AND (SELECT sp FROM agora)::date - $7::int",  # janela de dias
-                  "WHERE NOT b.futuro", "o.tipo = 'convite_volta' AND o.motivo = 'parou'", "c.fila_id IS DISTINCT FROM $9::int", "<> ALL(string_to_array($10::text, ','))",
+        # o portao `ok` inteiro, literal: uma cadeia so de AND, do primeiro ao ultimo termo (revisao de 02/12: condicao anulada com
+        # "true OR" na frente, ou com um "OR" dentro de um parentese a mais, passava com os trechos soltos)
+        ok = ("ok AS (SELECT 1 FROM agora WHERE $1::boolean AND extract(isodow FROM sp)::int = ANY(string_to_array($2::text, ',')::int[]) AND sp::time >= $3::time AND sp::time < $4::time"  # ligado, dia da semana e horario
+              " AND to_char(sp, 'YYYY-MM-DD') <> ALL(string_to_array($13::text, ','))"  # dias sem envio (feriados)
+              # teto por dia: conta o convite enviado hoje e tambem o que falhou hoje (falhou/envio ou falhou/incerto pode ter chegado ao
+              # cliente; sem isso, com o disjuntor deixando 3 por hora, o primeiro dia passaria do teto). Dia de Sao Paulo nas duas contas
+              " AND (SELECT count(*) FROM mensagens_agendadas e WHERE e.tipo = 'convite_volta' AND CASE e.situacao WHEN 'falhou' THEN e.criado_em ELSE e.enviada_em END >= date_trunc('day', sp) AT TIME ZONE 'America/Sao_Paulo')"
+              # em rampa (fila atrasada, owner 02/12): o teto e o item da rampa do 1o, 2o... dia COM envio (conta os dias anteriores com
+              # algum convite enviado); acabada a lista, ou com ela vazia, o indice da NULL e vale max_por_dia
+              " < COALESCE((string_to_array($12::text, ',')::int[])[1 + (SELECT count(DISTINCT (d.enviada_em AT TIME ZONE 'America/Sao_Paulo')::date) FROM mensagens_agendadas d WHERE d.tipo = 'convite_volta' AND d.enviada_em < date_trunc('day', sp) AT TIME ZONE 'America/Sao_Paulo')::int], $5::int)"
+              " AND (SELECT count(*) FROM falhas_agente f WHERE f.motivo = 'mensagem|convite_falhou' AND f.criado_em > now() - interval '1 hour')"  # disjuntor: falhas de envio
+              " + (SELECT count(*) FROM mensagens_agendadas g WHERE g.tipo = 'convite_volta' AND g.criado_em > now() - interval '1 hour' AND (g.situacao = 'pendente' OR g.motivo = 'graces_falhou')) < $6::int), base AS (")  # Graces fora tambem para as rodadas
+        for t in (ok,
+                  # so com o portao aberto (CROSS JOIN ok), sem horario futuro e dentro da janela de dias
+                  "FROM base b JOIN contatos c ON c.id = b.contato_id CROSS JOIN ok WHERE NOT b.futuro AND b.visita::date BETWEEN (SELECT sp FROM agora)::date - $8::int AND (SELECT sp FROM agora)::date - $7::int AND NOT EXISTS",
+                  "o.tipo = 'convite_volta' AND o.motivo = 'parou'", "c.fila_id IS DISTINCT FROM $9::int", "<> ALL(string_to_array($10::text, ','))",
                   "h.situacao = 'aberto'", "x.criado_em > now() - make_interval(days => $11::int)",
                   "v.tipo = 'convite_volta' AND v.inicio >= b.visita::date AND v.motivo IS DISTINCT FROM 'graces_falhou')",  # um convite por visita; leitura que falhou tenta de novo
                   # linha que ficou no meio do caminho (revisao de 30/11): nao se sabe se a mensagem saiu. Como a reserva vencida do
                   # Reservar: fecha como falhou/incerto, que NAO libera nova tentativa (antes virava graces_falhou e o mesmo cliente
                   # era reivindicado de novo: 3 clientes, 3 vezes cada, em 150 minutos), e a falha entra no disjuntor
                   "velhas AS (UPDATE mensagens_agendadas SET situacao = 'falhou', motivo = 'incerto', reservada_em = NULL, atualizado_em = now() WHERE tipo = 'convite_volta' AND situacao = 'pendente' AND reservada_em < now() - interval '15 minutes' RETURNING contato_id), fx AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'mensagem', 'mensagem|convite_falhou', 'convite', 'RESERVA_VENCIDA', 0, contato_id FROM velhas RETURNING 1)",
-                  "+ (SELECT count(*) FROM mensagens_agendadas g WHERE g.tipo = 'convite_volta' AND g.criado_em > now() - interval '1 hour' AND (g.situacao = 'pendente' OR g.motivo = 'graces_falhou')) < $6::int",  # Graces fora tambem para as rodadas
                   "coalesce(m.motivo, '') NOT IN ('orfa','reagendada','cancelada_agente')",  # agendamento que deixou de existir nao e visita
                   # um por rodada; quem ja teve a leitura da Graces falhando nesta visita vai para o fim da fila (revisao de 30/11: o
                   # mais antigo, com a leitura sempre falhando, era avaliado 12 vezes em 4 horas e os outros 5, nenhuma)
                   "ORDER BY (SELECT count(*) FROM mensagens_agendadas r WHERE r.contato_id = c.id AND r.tipo = 'convite_volta' AND r.inicio >= b.visita::date AND r.motivo = 'graces_falhou'), b.visita LIMIT 1 FOR UPDATE OF c SKIP LOCKED"):
             self.assertIn(t, q)
-        self.assertEqual((sorted({int(x) for x in re.findall(r"\$(\d+)", q)}), q.count("(") == q.count(")")), (list(range(1, 12)), True))
+        self.assertEqual((sorted({int(x) for x in re.findall(r"\$(\d+)", q)}), q.count("(") == q.count(")")), (list(range(1, 14)), True))
+        # os 13 parametros, como o n8n os calcula (a expressao e JavaScript puro), nos dois ambientes, cada um na sua posicao: a
+        # lista inteira comparada com a configuracao (parametro trocado de lugar passava quando so 6 eram conferidos)
+        for c in (CFG, PCFG):
+            e = next(n for n in json.loads(dep.renderizar(self.texto, c, RAIZ))["nodes"] if n["name"] == "Reivindicar convite")["parameters"]["options"]["queryReplacement"]
+            self.assertTrue(e.startswith("={{ [") and e.endswith("] }}"))
+            p = json.loads(subprocess.run(["node", "-p", "JSON.stringify(" + e[3:-2] + ")"], capture_output=True, text=True, check=True).stdout)
+            v, csv = c["convite"], lambda xs: ",".join(str(x) for x in xs)
+            self.assertEqual(p, [v["ativo"], csv(v["dias_semana"]), v["hora_inicio"], v["hora_fim"], v["max_por_dia"], v["falhas_max_hora"], v["dias_min"], v["dias_max"],
+                                 c["handoff"]["setor_id"], csv(c["handoff"]["avisar_numeros"]), v["sem_conversa_dias"], csv(v["rampa"]), csv(v["dias_sem_envio"])])
+            self.assertEqual((p[0], p[11:]), (True, ["10,20", "2026-12-25,2027-01-01"]))
         for n in ("Graces cliente", "Graces convite"):
             self.assertEqual((self.nos[n]["parameters"]["method"], self.nos[n]["credentials"]["httpHeaderAuth"]["id"], self.nos[n]["onError"]), ("GET", "{{BV:credenciais.graces}}", "continueRegularOutput"))
         # os outros ramos nao enxergam o tipo novo
@@ -313,7 +333,7 @@ class BvMensagens(Base, unittest.TestCase):
         d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}], {"Pedir cliente": pc})
         self.assertEqual(d, [{"contato_id": "9", "origem": "convite", "texto": None, "req": None, "simulado": True, "convite": {"id": "77", "situacao": "cancelada", "motivo": "sem_cadastro"}}])
         import datetime
-        ha31 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=31)).strftime("%Y-%m-%d")  # janela de 30 a 32 dias (owner, 30/11)
+        ha31 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=31)).strftime("%Y-%m-%d")  # janela de 30 a 60 dias (owner, 30/11; 60 desde a fila atrasada, 02/12)
         resp = [{"statusCode": 200, "body": [{"dataAbertura": ha31 + "T10:00:00"}]}, {"statusCode": 200, "body": []},
                 {"statusCode": 200, "body": [{"dataValidade": None, "secoes": [{"idClienteItemPacote": U, "idProdutoServico": "s"}, {"idClienteItemPacote": U.replace("1111-4", "2222-4"), "idProdutoServico": "s"}]}]}]
         d = rodar(self.ARQ, "Decidir convite", resp, {"Pedir cliente": pc})[0]
@@ -340,7 +360,7 @@ class BvMensagens(Base, unittest.TestCase):
         cedo = rodar(self.ARQ, "Decidir convite", [{"statusCode": 200, "body": [{"dataAbertura": ha29 + "T10:00:00"}]}, resp[1], resp[2]], {"Pedir cliente": pc})[0]
         self.assertEqual(cedo["convite"], {"id": "77", "situacao": "cancelada", "motivo": "voltou"})
         self.assertIn("{ dias_min: {{BV:convite.dias_min}}, dias_max: {{BV:convite.dias_max}} }", self.nos["Decidir convite"]["parameters"]["jsCode"])
-        self.assertEqual([(c["convite"]["dias_min"], c["convite"]["dias_max"]) for c in (CFG, PCFG)], [(30, 32)] * 2)
+        self.assertEqual([(c["convite"]["dias_min"], c["convite"]["dias_max"]) for c in (CFG, PCFG)], [(30, 60)] * 2)  # 60: a fila atrasada cabe na janela (owner, 02/12)
         d2 = rodar(self.ARQ, "Decidir convite", [resp[0], {"statusCode": 200, "body": [{"idAgenda": "a1"}]}, resp[2]], {"Pedir cliente": pc})[0]
         self.assertEqual(d2["convite"], {"id": "77", "situacao": "cancelada", "motivo": "tem_horario"})
         canc = rodar(self.ARQ, "Resultado retomada", [d2], {"Envia retomada?": [d2]}, each=True)  # nao envia: nada gravado como mensagem nem como falha

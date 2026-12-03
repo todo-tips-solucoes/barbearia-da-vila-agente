@@ -15,3 +15,5 @@ tests/fixtures/midia-real.local.json
 # referencia local com credenciais (nunca versionar)
 docs/referencia.md
 relatorios/
+# planilhas exportadas (comandas com dados pessoais)
+*.xlsx
