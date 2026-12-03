@@ -137,7 +137,7 @@ function bvMContextoConvite(cv, semConversa, parou, tituloAgendar) {
   const n = Number(cv.sessoes) || 0;
   return '\nConvite enviado pela barbearia há poucos dias (dado): lembrou o cliente de que faz um mês do último corte e convidou a marcar'
     + (n ? `; ele tem ${n} ${n === 1 ? 'sessão de pacote disponível' : 'sessões de pacote disponíveis'} para agendar` : '')
-    + '. Se a mensagem nova aceita o convite (' + (tituloAgendar ? `"${tituloAgendar}", que é o toque na opção da lista, ` : '') + '"quero", "sim", "pode ver"), siga o agendamento normalmente, como para qualquer cliente que pede um horário; se ele não quer agora, agradeça em uma frase. Não prometa parar de mandar este lembrete: isso só vale quando o contexto disser que o pedido já foi registrado.';
+    + '. Se a mensagem nova aceita o convite (' + (tituloAgendar ? `"${tituloAgendar}", que é o toque na opção da lista, ` : '') + '"quero", "sim", "pode ver"), isso é um pedido de agendamento: trate como o de qualquer cliente que pede um horário, pelas regras do contexto para este cliente (se elas mandam transferir, transfira sem perguntar antes); se ele não quer agora, agradeça em uma frase. Não prometa parar de mandar este lembrete: isso só vale quando o contexto disser que o pedido já foi registrado.';
 }
 function bvMTexto(m, contato, cfg) {
   const lid = /@lid$/.test(String(contato));

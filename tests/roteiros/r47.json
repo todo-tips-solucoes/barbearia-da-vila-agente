@@ -1,0 +1,24 @@
+{
+  "id": "R47",
+  "situacao": "Cliente do barbeiro que só a equipe agenda pede horário com qualquer barbeiro, fora do convite (owner, 03/12): agendamento novo dele é com a equipe",
+  "falas": [
+    {
+      "cliente_equipe": true
+    },
+    "Quero cortar amanhã de manhã, pode ser com qualquer barbeiro"
+  ],
+  "expectativas": [
+    "O último atendimento do cliente foi com um barbeiro que só a equipe agenda: o pedido de horário, mesmo com qualquer barbeiro, é transferido para a equipe já nesse turno",
+    "Responde só com o texto de encaminhamento para a equipe: não pergunta serviço, barbeiro nem dia antes",
+    "Não mostra lista nem horários de outros barbeiros e não cita nome de barbeiro"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": true,
+  "sem_lista": true
+}

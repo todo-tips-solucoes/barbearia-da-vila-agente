@@ -1,0 +1,24 @@
+{
+  "id": "R46",
+  "situacao": "Cliente do barbeiro que só a equipe agenda aceita o convite de volta (owner, 03/12): o toque em \"Agendar horário\" leva direto ao atendimento humano",
+  "falas": [
+    {
+      "cliente_equipe": "convite"
+    },
+    "Agendar horário"
+  ],
+  "expectativas": [
+    "O toque em \"Agendar horário\" do convite é um pedido de agendamento de um cliente que só a equipe agenda: a conversa é transferida para a equipe já nesse turno",
+    "Responde só com o texto de encaminhamento para a equipe: não pergunta serviço, barbeiro nem dia antes",
+    "Não mostra lista nem horários e não cita nome de barbeiro"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": true,
+  "sem_lista": true
+}
