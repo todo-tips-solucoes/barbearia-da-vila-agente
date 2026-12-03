@@ -304,6 +304,8 @@ console.log('agente.test.js convite K5 ok');
   assert.doesNotMatch(a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} }), /só a equipe agenda/);
   const c = a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', cliente_nome: 'Ana', ultimo: { humano: 'Jayme' } }), a.bvNeutralizar);
   assert.match(c, /último atendimento do cliente foi com Jayme, que só a equipe agenda/);
+  // 03/12: aceitar o convite da barbearia tambem e pedido de agendamento, e a transferencia vem antes de qualquer pergunta
+  assert.match(c, /Num pedido de agendamento \(inclusive quando ele aceita um convite da barbearia, como o toque em uma opção para agendar\), chame transferir_atendimento \(a resposta é só o texto que ela devolve\); não ofereça horários nem pergunte serviço, barbeiro ou dia antes: para ele, a oferta depois de uma dúvida é passar para a equipe marcar\.$/);
   assert.doesNotMatch(c, /Último atendimento do cliente \(dado\)/);
   assert.equal(a.bvContextoCliente(a.bvClienteDoResultado({ ok: true, encontrado: true, nome: 'Ana', ultimo: { humano: 'Jayme' } }), a.bvNeutralizar), c);
 }
@@ -905,6 +907,8 @@ console.log('agente.test.js retomada longa ok');
     'Essa mensagem com as informações e o pix quem envia é a equipe, e por aqui eu não tenho acesso a ela.',
     'A equipe informou que hoje não vai dar. Quer ver outro dia?', 'Não consigo recuperar a mensagem apagada nem visualizar o conteúdo do áudio ou do Pix.',
     'Por aqui não consigo chamar um atendente neste momento. Posso verificar um horário para você amanhã.', '', null]) assert.equal(a.bvPrometeEquipe(t), false, String(t));
+  // 03/12: a frase que a ferramenta pede no turno de retorno do cliente que so a equipe agenda nao cai nesta barreira
+  assert.equal(a.bvPrometeEquipe('Por aqui eu não consigo marcar um horário novo pra você: isso é feito pela equipe da barbearia. Posso ver, remarcar ou cancelar um horário que você já tem, ou tirar uma dúvida.'), false);
   const sem = a.bvContextoRetorno([], [], Date.now());
   assert.match(sem, /A equipe não está mais nesta conversa: não diga que o pedido ficou com ela nem que alguém vai responder\./);
   assert.match(sem, /responda ao pedido que está na conversa recente, não ao "ok"\./);

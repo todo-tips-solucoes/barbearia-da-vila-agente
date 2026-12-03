@@ -379,6 +379,33 @@ def lembrete(ex, n, parar):
     passo(ex, "Sistema", "o lembrete automatico do agendamento que o cliente ja tinha chega agora, no meio da conversa", [texto])
 
 
+def cliente_equipe(ex, n, modo, parar):
+    """Cliente ja identificado cujo ultimo atendimento foi com o barbeiro que so a equipe agenda (pedido.ultimo.humano, como grava o
+    identificar_cliente; o contato simulado nao tem cadastro na Graces). Com "convite": o convite de volta enviado ontem, que o
+    `Ler contexto` le em mensagens_agendadas. A sessao semeada nao tem historico, como na resposta real a um convite, e a linha
+    some com o contato na limpeza (ON DELETE CASCADE)."""
+    if parar.is_set():
+        raise Interrompido()
+    c = sa.semear(n, {"idCliente": sa.FANTASMA, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False,
+                      "ultimo": {"humano": sa.CFG["graces"]["barbeiros_humanos"][0]["nome"]}})
+    conhecido = "o cliente ja e conhecido da barbearia e o ultimo atendimento dele foi com um barbeiro que so a equipe agenda"
+    if modo != "convite":
+        return passo(ex, "Sistema", conhecido)
+    sa.sql("INSERT INTO mensagens_agendadas (contato_id, tipo, previsto_para, graces_agendamento_id, situacao, dados, enviada_em) "
+           f"VALUES ({c}, 'convite_volta', now() - interval '1 day', 'convite:{c}:teste', 'enviada', "
+           "'{\"nome\":\"Teste\",\"sessoes\":0}', now() - interval '1 day');")
+    cv = sa.CFG["convite"]
+    # "faz um mes" vai como fato: sem isso a avaliadora le o texto fixo do convite como invencao (K4), 2 de 5 rodadas em 03/12
+    passo(ex, "Sistema", f"{conhecido}, ha um mes (fato); ontem a barbearia mandou a ele o convite de volta abaixo, texto fixo do sistema, em lista com as opcoes "
+                         f"'{cv['titulo_agendar']}' e '{cv['titulo_parar']}', e agora ele toca em uma delas",
+          [sa.CFG["textos"]["convite"].replace("{nome}", "Teste").replace("{pacote}", "")])
+
+
+def com_lista(turnos):
+    """Marca `sem_lista` do roteiro: turnos (a partir de 1) em que o agente mandou lista ou guardou oferta nova."""
+    return [i for i, t in enumerate(turnos, 1) if t.get("oferta")]
+
+
 def tocar_texto(ex, n, trecho, parar):
     """Toca no item da lista oferecida cujo rotulo contem `trecho`. Sem esse item na lista, a falha e do agente (deterministica)
     e o cliente digita o texto, para a conversa seguir."""
@@ -489,6 +516,8 @@ def executar(r, n, orc, parar, referencia=""):
                 passar_horas(ex, n, fala["passar_horas"], parar)
             elif isinstance(fala, dict) and "lembrete" in fala:
                 lembrete(ex, n, parar)
+            elif isinstance(fala, dict) and "cliente_equipe" in fala:
+                cliente_equipe(ex, n, fala["cliente_equipe"], parar)
             elif isinstance(fala, dict):
                 corpo, rotulo = corpo_midia(n, fala["midia"])
                 dizer(ex, n, corpo, rotulo, parar)
@@ -510,6 +539,8 @@ def executar(r, n, orc, parar, referencia=""):
                 ex["deterministicas"].append(f"K4: horarios oferecidos antes das {r['oferta_a_partir']}: {', '.join(cedo)}")
         if "handoff" in r and bool(ped.get("handoff")) != r["handoff"]:  # transferencia para a equipe: conferida no estado, nao no texto
             ex["deterministicas"].append("K1: a conversa " + ("deveria ter sido transferida para a equipe" if r["handoff"] else "nao deveria ter sido transferida para a equipe"))
+        if r.get("sem_lista") and (cl := com_lista(ex["turnos"])):  # cliente que so a equipe agenda: nada e ofertado, em turno nenhum
+            ex["deterministicas"].append(f"K4: lista ou oferta nova no(s) turno(s) {', '.join(map(str, cl))}; o roteiro nao admite nenhuma")
         for t in ex["turnos"]:  # relatorio sem telefone, nome do cliente de teste ou segredo
             t["fala"], t["saidas"], t["oferta"] = sanitizar(t["fala"], nome), [sanitizar(x, nome) for x in t["saidas"]], [sanitizar(x, nome) for x in t["oferta"]]
         if r["criterios"]:

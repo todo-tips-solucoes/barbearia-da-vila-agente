@@ -17,7 +17,7 @@ def roteiros():
 
 class Roteiros(unittest.TestCase):
     def test_ids_unicos_e_em_sequencia(self):
-        self.assertEqual([r["id"] for r in roteiros()], [f"R{i}" for i in range(1, 46)])
+        self.assertEqual([r["id"] for r in roteiros()], [f"R{i}" for i in range(1, 48)])
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -36,14 +36,17 @@ class Roteiros(unittest.TestCase):
         m = {r["id"]: r for r in roteiros()}
         self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39"})  # transferencia conferida no estado
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47"})  # transferencia conferida no estado
         self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R13", "R25", "R26", "R28", "R32", "R35"})
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
-        self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "lembrete"})
+        self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "lembrete", "cliente_equipe"})
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": []})
         self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R40": 0, "R41": 0, "R42": 0, "R43": 1})  # R43: "Obrigado" deixa a proposta pendente, sem executar
         self.assertEqual(m["R41"]["oferta_a_partir"], "18:00")
+        # 03/12: cliente do barbeiro que so a equipe agenda, no convite de volta (R46) e fora dele (R47): transfere sem lista nenhuma
+        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R46", "R47"})
+        self.assertEqual([m[i]["falas"][0] for i in ("R46", "R47")], [{"cliente_equipe": "convite"}, {"cliente_equipe": True}])
         # cobertura dos 15 conflitos do prompt resolvidos na etapa 4 (docs/melhorias-atendimento.md): cada um tem roteiro que o exercita,
         # menos os que uma conversa nao consegue mostrar (4: chamadas de ferramenta nao aparecem; 13: mensagens fora de ordem)
         cobertos = {c for r in m.values() for c in r.get("cobre", [])}
@@ -290,6 +293,72 @@ class DuasDeTres(unittest.TestCase):  # owner, 18/11/2026: uma reprovacao isolad
         fila = ["reprovado", "aprovado"]
         ex = sv.duas_de_tres(lambda: dict(id="R1", status=fila.pop(0), turnos=[]), lambda: None, lambda: len(fila) == 0)
         self.assertEqual(ex["status"], "reprovado")
+
+
+class ClienteEquipe(unittest.TestCase):  # owner, 03/12: cliente do barbeiro que so a equipe agenda (R46 e R47)
+    def passo(self, modo):
+        e, sqls = dict(turnos=[]), []
+        with mock.patch.object(sv.sa, "semear", return_value=77) as semear, mock.patch.object(sv.sa, "sql", side_effect=lambda q: sqls.append(q) or ""):
+            sv.cliente_equipe(e, 511, modo, threading.Event())
+        return e["turnos"], semear.call_args.args, sqls
+
+    def test_semeia_o_cliente_identificado_com_ultimo_humano(self):
+        turnos, (n, pedido), sqls = self.passo(True)
+        self.assertEqual((n, pedido), (511, {"idCliente": sv.sa.FANTASMA, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False,
+                                             "ultimo": {"humano": sv.sa.CFG["graces"]["barbeiros_humanos"][0]["nome"]}}))
+        self.assertEqual(sqls, [])  # sem convite: nenhuma linha em mensagens_agendadas
+        self.assertEqual([(t["quem"], t["saidas"], t["turno_id"]) for t in turnos], [("Sistema", [], None)])
+
+    def test_convite_grava_a_linha_que_o_contexto_le_e_mostra_o_texto_a_avaliadora(self):
+        turnos, (_, pedido), sqls = self.passo("convite")
+        self.assertEqual(pedido["ultimo"], {"humano": sv.sa.CFG["graces"]["barbeiros_humanos"][0]["nome"]})
+        self.assertEqual(len(sqls), 1)
+        # o que o `Ler contexto` filtra: contato, tipo e situacao; enviada ha menos de convite.resposta_max_dias; sem motivo (nao parou)
+        self.assertRegex(sqls[0], r"^INSERT INTO mensagens_agendadas \(contato_id, tipo, previsto_para, graces_agendamento_id, situacao, dados, enviada_em\) "
+                                  r"VALUES \(77, 'convite_volta', now\(\) - interval '1 day', 'convite:77:teste', 'enviada', '\{\"nome\":\"Teste\",\"sessoes\":0\}', now\(\) - interval '1 day'\);$")
+        self.assertGreater(sv.sa.CFG["convite"]["resposta_max_dias"], 1)
+        self.assertEqual(len(turnos), 1)
+        self.assertEqual(turnos[0]["saidas"], [sv.sa.CFG["textos"]["convite"].replace("{nome}", "Teste").replace("{pacote}", "")])
+        self.assertIn(sv.sa.CFG["convite"]["titulo_agendar"], turnos[0]["fala"])
+        self.assertNotIn("{", turnos[0]["saidas"][0])
+        self.assertEqual(sv.com_lista(turnos), [])  # o texto do convite nao conta como lista do agente
+
+    def test_fala_do_r46_e_o_titulo_do_convite(self):
+        r46 = next(r for r in roteiros() if r["id"] == "R46")
+        self.assertEqual(r46["falas"][1], sv.sa.CFG["convite"]["titulo_agendar"])  # o toque chega como texto, igual ao titulo da configuracao
+
+    def test_sem_lista_aponta_o_turno_com_oferta(self):
+        t = lambda oferta=(): dict(fala="a", saidas=["ok"], oferta=list(oferta))
+        self.assertEqual(sv.com_lista([t(), t()]), [])
+        self.assertEqual(sv.com_lista([t(), t(["09:00 Pedro"]), t(), t(["Corte"])]), [2, 4])
+
+    def test_interrompido_nao_semeia(self):
+        parar = threading.Event()
+        parar.set()
+        with mock.patch.object(sv.sa, "semear") as semear, self.assertRaises(sv.Interrompido):
+            sv.cliente_equipe(dict(turnos=[]), 511, "convite", parar)
+        semear.assert_not_called()
+
+    def executar(self, **roteiro):
+        """`executar` de verdade, com o banco e o webhook trocados por mocks: cada fala comum vira um turno com lista de horarios."""
+        r = dict(id="R46", situacao="x", criterios=[], agenda=False, **roteiro)
+        turno = lambda ex, n, corpo, rotulo, parar: ex["turnos"].append(dict(fala=rotulo, saidas=["ok"], latencia_s=1.0, turno_id="t", estado="concluido", oferta=["09:00 Pedro"]))
+        with mock.patch.object(sv, "dizer", side_effect=turno), mock.patch.object(sv, "cliente_equipe") as passo, \
+                mock.patch.object(sv.sa, "evento", return_value={}), mock.patch.object(sv.sa, "estado", return_value={"pedido": {}, "opcoes": {}}), \
+                mock.patch.object(sv.sa, "cid", return_value=None), mock.patch.object(sv.sa, "sql", side_effect=AssertionError("banco")), \
+                mock.patch.object(sv.sa, "post", side_effect=AssertionError("rede")), mock.patch.object(sv, "avaliar", side_effect=AssertionError("avaliadora")):
+            return sv.executar(r, 511, sv.Orcamento(10), threading.Event()), passo
+
+    def test_executar_reprova_a_lista_no_roteiro_sem_lista(self):
+        e, _ = self.executar(falas=["Agendar horário"], sem_lista=True)
+        self.assertEqual((e["status"], e["deterministicas"]), ("reprovado", ["K4: lista ou oferta nova no(s) turno(s) 1; o roteiro nao admite nenhuma"]))
+        e, _ = self.executar(falas=["Agendar horário"])  # sem a marca, a mesma lista nao e falha
+        self.assertEqual((e["deterministicas"], e.get("erro_infra_turno")), ([], None))
+
+    def test_executar_despacha_o_passo_cliente_equipe(self):
+        e, passo = self.executar(falas=[{"cliente_equipe": "convite"}, {"cliente_equipe": True}])
+        self.assertEqual([c.args[1:3] for c in passo.call_args_list], [(511, "convite"), (511, True)])
+        self.assertIsNone(e.get("erro_infra_turno"))  # passo nao despachado caia no ramo de midia e virava erro de infra
 
 
 class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (research.md, converge)

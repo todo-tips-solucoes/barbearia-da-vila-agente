@@ -607,6 +607,9 @@ const bvgReqsLivre = (pares) => [...pares.map((q) => ({ m: 'GET', path: '/agenda
 const bvgEncaminhar = (motivo, operacao, cfg) => bvgFim(
   { ok: false, code: 'encaminhar_equipe', motivo, orientacao: 'a conversa foi transferida para a equipe, que continua por aqui: responda com o texto de encaminhamento (texto), sem dar nomes, detalhes nem outro contato', texto: cfg.textos && cfg.textos.encaminhar_equipe },
   { pedido: { handoff: true }, handoff: { queueId: (cfg.handoff && cfg.handoff.setor_id) || 78 } /* setor do config (TESTE 78, PROD 106) */, falha: { motivo: `encaminhar_equipe|${motivo}`, operacao, code: 'encaminhar_equipe', status: 0, trace: null } });
+// Cliente do barbeiro que so a equipe agenda (pedido.ultimo.humano, gravado por identificar_cliente): agendamento NOVO e com a
+// equipe (owner, 03/12), inclusive trocar o servico. Remarcar e cancelar o que ja existe seguem as barreiras proprias.
+const bvgDaEquipe = (ctx) => !!(ctx.pedido.ultimo && ctx.pedido.ultimo.humano);
 
 // ctx.rodizio: o do Contexto quando a chave esta ligada (valor que nao e objeto vale vazio: todos sem registro); null = desligado.
 const bvgRodizio = (ctx0, cfg) => (cfg.rodizio && cfg.rodizio.ligado ? (ctx0 && ctx0.rodizio && typeof ctx0.rodizio === 'object' && !Array.isArray(ctx0.rodizio) ? ctx0.rodizio : {}) : null);
@@ -614,12 +617,15 @@ const bvgRodizio = (ctx0, cfg) => (cfg.rodizio && cfg.rodizio.ligado ? (ctx0 && 
 // da equipe, entao nada a devolve neste turno (senao: transfere -> 30 min parada -> retorno -> transfere, com aviso a equipe a cada
 // volta). Um ponto so, na saida do plano e do passo: sai o efeito da transferencia, ficam os demais (proposta_upd).
 const BVG_SEM_EQUIPE = 'neste turno não dá para passar a conversa para a equipe: diga em uma frase que por aqui você não consegue resolver isso, sem dizer nome de barbeiro e sem prometer retorno da equipe, e ofereça o que você faz (ver, marcar, remarcar ou cancelar horário)';
+// Cliente que so a equipe agenda (bvgDaEquipe): o que ele pediu e justamente o que o agente nao faz, entao a oferta de "marcar" sai.
+// A frase pedida ao modelo nao pode cair na barreira de saida do turno de retorno (bvPrometeEquipe e nome do barbeiro, no Compor).
+const BVG_SEM_EQUIPE_DELE = 'neste turno não dá para passar a conversa para a equipe. O agendamento novo deste cliente é feito pela equipe, que ainda não respondeu (não diga isso a ele): diga em uma frase que por aqui você não consegue marcar um horário novo para ele, sem dizer nome de barbeiro, e ofereça só o que dá para fazer por aqui (ver, remarcar ou cancelar um horário que ele já tem, ou tirar dúvidas). Não ofereça marcar nem buscar horário, não prometa que a equipe ou alguém vai responder e não diga que o pedido ficou ou está com a equipe';
 function bvgSemRetransferir(r, pedido, turnoId) {
   const e = r && r.final && r.final.efeitos;
   if (!e || !e.handoff || !turnoId || !pedido || pedido.retorno !== turnoId) return r;
   const { handoff, falha, pedido: ped, ...resto } = e;
   const { handoff: marca, ...pedSem } = ped || {};
-  return bvgFim(bvgRecusa('equipe_neste_turno', BVG_SEM_EQUIPE), { ...resto, pedido: pedSem,
+  return bvgFim(bvgRecusa('equipe_neste_turno', bvgDaEquipe({ pedido }) && r.final.resultado.motivo === 'barbeiro_humano' ? BVG_SEM_EQUIPE_DELE : BVG_SEM_EQUIPE), { ...resto, pedido: pedSem,
     falha: { motivo: `retorno_sem_transferir|${r.final.resultado.motivo || ''}`, operacao: falha && falha.operacao, code: 'equipe_neste_turno', status: 0, trace: null } });
 }
 function bvGPlano(i, ctx0, cfg) { return bvgSemRetransferir(bvgPlanoUm(i, ctx0, cfg), ctx0 && ctx0.pedido, i && i.turno_id); }
@@ -712,6 +718,10 @@ function bvgPlanoUm(i, ctx0, cfg) {
           delete i.id_opcao_agendamento;
         }
       }
+      // Depois da recusa de presenca e do servico a mais (acima), antes de qualquer busca: nada e consultado na agenda para ele. So
+      // segue a remarcacao de um agendamento que existe: o id tem de resolver (campo preenchido que nao resolve abria a busca de horario
+      // novo), sem sequencia e sem modo de encadeamento.
+      if (bvgDaEquipe(ctx) && (i.id_opcoes_servicos || i.id_opcao || !bvgResolver(i.id_opcao_agendamento, 'agendamento', ctx))) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg);
       const bu0 = ctx.pedido.busca;
       // so enquanto a oferta guardada ainda e a lista de horarios (meus_agendamentos ou listar_barbeiros no meio trocam a oferta)
       // Sequencia que nao atendeu o pedido (bvgSeqsDoPedido: outros) nao trava a busca seguinte: "de manha, qualquer dia" e buscado dia
@@ -954,7 +964,10 @@ function bvgFase1(i, ctx, cfg, chamar) {
   // Conta as escritas de agendar deste contato no dia (ctx.dia.agendados, do Contexto); trocar de servico nao e agendamento novo.
   if (i.operacao === 'agendar' && !i.substitui_id_opcao_agendamento && cfg.agendamentosMaxDia > 0 && (ctx.dia.agendados || 0) >= cfg.agendamentosMaxDia) return bvgEncaminhar('limite_agendamentos', 'agendar', cfg);
   const fora = bvgRecusa('escrita_fora_do_teste', 'só é possível mexer em agendamentos de teste neste ambiente');
-  if (i.operacao !== 'cancelar' && bvgTocaHumano(i, ctx, cfg, hp)) return bvgEncaminhar('barbeiro_humano', i.operacao, cfg);
+  // bvgDaEquipe aqui e a barreira de escrita: todo `agendar` (novo, sequencia ou troca de servico), mesmo com a oferta feita antes de
+  // pedido.ultimo.humano existir. Com hp, o cancelar viraria remarcacao ou troca para o horario de um agendar pendente, que e horario novo:
+  // encaminha tambem, e nada e cancelado (o cancelar sem agendar pendente segue o fluxo dele).
+  if (i.operacao !== 'cancelar' && (bvgTocaHumano(i, ctx, cfg, hp) || ((hp || i.operacao === 'agendar') && bvgDaEquipe(ctx)))) return bvgEncaminhar('barbeiro_humano', i.operacao, cfg);
   const prod = cfg.ambiente === 'producao';
   const real = prod && !!cfg.escritaLiberada; // PROD liberada: agenda real de todos os barbeiros (menos o de teste e os so da equipe)
   const soTeste = prod && !real; // PROD em teste fechado: toda escrita so no barbeiro de teste
@@ -1080,8 +1093,9 @@ function bvgFase2(i, ctx, cfg, chamar) {
     return bvgFim(bvgRecusa('cliente_nao_confirmou', 'esta confirmação é de remarcar ou de trocar, não de cancelar, e a mensagem do cliente não é um sim a ela: nada foi feito na agenda e ela deixou de valer. Se ele quer só cancelar, chame cancelar com o id_opcao_agendamento, sem proposta_id, e siga a orientação; se quer outro horário, busque de novo'),
       { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'cliente_nao_confirmou' } }, falha: { motivo: 'graces|cancelar_sem_confirmar', operacao: 'cancelar', code: 'cliente_nao_confirmou', status: 0, trace: null } });
   }
-  if (!/^cancelar/.test(p.acao) && [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => bvBarbeiroHumano(x && { idProfissional: x.idProfissional, apelido: x.barbeiro }, cfg.humanos))) {
-    return bvgFim(bvgRecusa('barbeiro_humano', 'esse barbeiro só é agendado pela equipe; chame transferir_atendimento'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_humano' } } });
+  // ... ou proposta de agendamento novo de cliente que so a equipe agenda, nascida antes da marca (deploy, ou identificacao no meio da sessao)
+  if (!/^cancelar/.test(p.acao) && ((/^(agendar|trocar_servico)/.test(p.acao) && bvgDaEquipe(ctx)) || [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => bvBarbeiroHumano(x && { idProfissional: x.idProfissional, apelido: x.barbeiro }, cfg.humanos)))) {
+    return bvgFim(bvgRecusa('barbeiro_humano', 'esse agendamento só a equipe faz; chame transferir_atendimento'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_humano' } } });
   }
   if (p.acao !== 'cancelar' && bvSegundaVez(d.servico)) return bvgFim(bvgNaoOferecido(), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'servico_nao_oferecido' } } });
   const real = cfg.ambiente === 'producao' && !!cfg.escritaLiberada;
