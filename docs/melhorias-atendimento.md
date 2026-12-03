@@ -1111,10 +1111,10 @@ Pedido do owner em 27/11: mandar um lembrete ao cliente que está há quase um m
 
 | Ponto | Decisão |
 |---|---|
-| Quando | Quem completou 30 dias desde a última visita, sem envio retroativo (owner, 30/11; janela de 30 a 32 dias, a folga só cobre domingo e segunda). Em 27/11 eram 25 dias, com janela de 25 a 28 |
+| Quando | Quem completou 30 dias desde a última visita, sem envio retroativo (owner, 30/11; janela de 30 a 32 dias, a folga só cobre domingo e segunda). Em 27/11 eram 25 dias, com janela de 25 a 28. Em 02/12 o owner pediu o convite também para quem já tinha passado dos 30 dias: a janela foi a 60 dias, com envio escalonado ("Fila atrasada", abaixo) |
 | Para quem | Quem não tem horário marcado; um convite por visita, sem segundo aviso |
 | Dias e horário | Terça a sábado, das 10:00 às 18:00 |
-| Limites | Um envio por rodada de 5 minutos (até 12 por hora) e 30 por dia; três falhas em uma hora (de envio ou de leitura da Graces) param as rodadas |
+| Limites | Um envio por rodada de 5 minutos (até 12 por hora) e 30 por dia; três falhas em uma hora (de envio ou de leitura da Graces) param as rodadas. Desde 02/12 o teto do dia sobe em rampa (10, 20 e depois 30) e o convite não sai nas datas de `convite.dias_sem_envio` |
 | Pacote | Só o total de sessões disponíveis para agendar, somando os pacotes abertos |
 | Cliente do barbeiro que só a equipe agenda | Recebe; o texto não cita barbeiro e, se ele aceitar, a conversa vai para a equipe pelas regras de sempre |
 | Parar de receber | A mensagem diz como; o pedido é respeitado |
@@ -1123,7 +1123,7 @@ Pedido do owner em 27/11: mandar um lembrete ao cliente que está há quase um m
 
 ### Como funciona
 
-- **Candidatos saem do nosso banco, sem chamada.** A reconciliação já grava em `mensagens_agendadas` todo agendamento da loja. A cada 5 minutos, `Reivindicar convite` (ramo novo do `bv-mensagens`) escolhe um contato cujo último horário foi há 30 a 32 dias (25 a 28 até 30/11), sem horário futuro, sem convite para essa visita, que não pediu para parar, não está no atendimento humano, não conversou nos últimos 3 dias e não é número da equipe, e já grava a linha `convite_volta` (tipo novo, migração 0020).
+- **Candidatos saem do nosso banco, sem chamada.** A reconciliação já grava em `mensagens_agendadas` todo agendamento da loja. A cada 5 minutos, `Reivindicar convite` (ramo novo do `bv-mensagens`) escolhe um contato cujo último horário foi há 30 a 60 dias (30 a 32 até 02/12; 25 a 28 até 30/11), sem horário futuro, sem convite para essa visita, que não pediu para parar, não está no atendimento humano, não conversou nos últimos 3 dias e não é número da equipe, e já grava a linha `convite_volta` (tipo novo, migração 0020).
 - **A verdade vem da Graces, só para esse contato, na hora do envio.** Primeiro o cadastro pelo celular (`Graces cliente`); com um cadastro só, três leituras (`Graces convite`): histórico, próximos agendamentos e pacotes. A decisão é `bvgConvite` (`workflows/shared/graces.js`): a última visita é a maior `dataAbertura` do histórico; não recebe quem tem horário marcado, quem voltou depois, quem não vem há bem mais de um mês (o agendamento da base foi falta) e quem nunca veio. Sem cadastro, ou com mais de um no mesmo celular, também não. O motivo fica na linha.
 - **Texto** (`bvMConvite`, `textos.convite`), em lista desde 30/11: "Oi, {nome}! Já faz um mês do seu último corte aqui na Barbearia da Vila. Toque em *Ver opções* para agendar um horário ou para não receber mais este lembrete." Com pacote entra, depois da primeira frase, "Você ainda tem N sessões do seu pacote disponíveis para agendar." Sem barbeiro, sem pergunta (saída com "?" dispara a retomada e conta no laço) e sem nenhum texto da Graces. Pacote que não deu para ler: sai sem a frase. O texto de 27/11 terminava com "Se quiser, é só me chamar que eu vejo um horário pra você. Se preferir não receber este lembrete, é só me avisar."
 - **Envio pela cauda da retomada**, agora compartilhada (`Envia retomada?` → `Enviar retomada` → `Resultado retomada` → `Gravar retomada`): mesma trava do TESTE (contato simulado só grava), e o `Gravar retomada` fecha a linha do convite como enviada, cancelada (com o motivo) ou falhou. O nó de envio posta o caminho e o corpo que recebe: em 27/11 era o de texto; desde 30/11 é o de lista (ver "Convite em lista", abaixo).
@@ -1174,7 +1174,7 @@ O owner aprovou o texto como estava em `textos.convite` e mandou ligar; no mesmo
 - **Limites conhecidos ao ligar (revisão de 30/11, não corrigidos).**
   - Quem voltou sem agendar (encaixe na hora) não está na nossa base, que só vê agendamentos: se o histórico da Graces ainda não mostrar a visita nova quando a rodada o ler, ele recebe o convite. Não medido em quanto tempo o atendimento do dia entra no histórico.
   - Conversa em outro contato do mesmo cliente (`@lid`, celular sem o 9) não segura o convite: o filtro "não conversou nos últimos 3 dias" é por contato.
-  - O pedido de parar só é registrado até 3 dias depois do envio (`convite.resposta_max_dias`). Depois disso a resposta é tratada como conversa comum, nada é marcado e o cliente volta a ser candidato na visita seguinte.
+  - O pedido de parar escrito ou falado só é registrado até 3 dias depois do envio (`convite.resposta_max_dias`). Depois disso a resposta é tratada como conversa comum, nada é marcado e o cliente volta a ser candidato na visita seguinte. Desde o convite em lista (30/11), o toque em "Não receber mais" vale em convite de qualquer idade.
   - Envio incerto que de fato chegou (a rodada caiu depois do envio): a linha fica `falhou` / `incerto`, e o agente só lê e só marca convite `enviada`. Esse cliente responde sem a linha de contexto do convite, e o pedido de parar dele não tem onde ser gravado.
 
 ### Só quem completou 30 dias, sem envio retroativo (30/11)
@@ -1193,8 +1193,8 @@ Decisão do owner em 30/11: "deve enviar apenas os que completaram 30 dias, a pa
 | Sábado | nunca | terça (31 dias) | terça, quarta |
 | Domingo | terça | terça, quarta | terça, quarta, quinta |
 
-- **A folga de 2 dias existe só para cobrir domingo e segunda.** Ao ligar, ou ao religar depois de um período desligado, sai no máximo o acumulado desses 2 dias (visitas de 31 e 32 dias); nada mais antigo entra, porque a base e a janela param em 32 dias.
-- **O que depende dos dois números e acompanha sozinho.** A base de candidatos lê `dias_max + 1` dias para trás (parâmetro da consulta). A decisão com a verdade da Graces (`bvgConvite`) recebe os dois da configuração: com menos de `dias_min` dias da última visita real o motivo é `voltou`; acima de `dias_max` mais 2 dias, `visita_antiga`. Esses 2 dias de tolerância entre a nossa base e o histórico da Graces são fixos no código, não configuração: a última visita real pode ter até 34 dias. O verificador aceita de 7 a 120 dias e mínimo menor ou igual ao máximo.
+- **A folga de 2 dias existe só para cobrir domingo e segunda.** Até 02/12: ao ligar, ou ao religar depois de um período desligado, saía no máximo o acumulado desses 2 dias (visitas de 31 e 32 dias); nada mais antigo entrava, porque a base e a janela paravam em 32 dias. Desde 02/12 a janela vai a 60 dias e o acumulado sai, limitado pelo teto do dia ("Fila atrasada", abaixo).
+- **O que depende dos dois números e acompanha sozinho.** A base de candidatos lê `dias_max + 1` dias para trás (parâmetro da consulta). A decisão com a verdade da Graces (`bvgConvite`) recebe os dois da configuração: com menos de `dias_min` dias da última visita real o motivo é `voltou`; acima de `dias_max` mais 2 dias, `visita_antiga`. Esses 2 dias de tolerância entre a nossa base e o histórico da Graces são fixos no código, não configuração: a última visita real pode ter até 34 dias (62 desde 02/12, com `dias_max: 60`). O verificador aceita de 7 a 120 dias e mínimo menor ou igual ao máximo.
 - **Texto.** "Quase um mês" ficou errado com 30 dias: `textos.convite` passou a dizer "Já faz um mês do seu último corte" (proposto; aguarda a confirmação do owner), e a linha de contexto do agente também.
 - **Limites.** Quem cortou na quinta só tem o sábado, e quem cortou na sexta só tem a terça: se nesse dia as rodadas pararem (disjuntor, Graces fora) ou o teto de 30 envios estourar, essa visita fica sem convite. A terça concentra as visitas de sexta, sábado e domingo; a ordem é a visita mais antiga primeiro, então a sexta, que só tem esse dia, sai na frente. Os primeiros convites passam de 10/12 para 15/12.
 - **Mais fiel ao "sem retroativo", não feito:** em vez da folga fixa, a consulta aceitaria só a visita que completou 30 dias hoje ou cujo trigésimo dia caiu num dia em que o convite não roda, sem nenhum dia de rodada no meio. Ao religar depois de dias desligado não sairia nem o acumulado de 2 dias. É mudança de regra na consulta do `Reivindicar convite`; ficou como proposta.
@@ -1262,12 +1262,91 @@ Um especialista revisou a chave e o ramo em leitura, com ensaios no banco do TES
   - **Pedidos:** os 54 da primeira bateria seguem em 52; dos 18 a mais da segunda passada, 11 (eram 4). Entraram "chega de mensagem", "não me chame mais", "não me procure mais", "não quero ser lembrado", "prefiro não ser avisado", "não autorizo o envio de mensagens", "sem mensagens" como fala inteira, e o cumprimento antes da fala inteira ("oi, pode parar"). Continuam de fora, por ambíguos: "não precisa avisar", "bloquear", "não quero", "não quero mais", "não precisa", "não precisa mandar", "pode tirar meu nome", "me esquece" e "para" sozinho.
   - **Custo aceito:** quem escreve outra coisa primeiro ("oi", "que lembrete?") e só no turno seguinte pede para parar não é reconhecido. Nesse turno a linha do convite também não entra, então o modelo responde sem saber do convite e sem a instrução de não prometer que parou. O cliente continua candidato e pode pedir de novo, em resposta direta, no convite seguinte.
 
+### Fila atrasada: envio escalonado até ficar em dia (02/12)
+
+**O pedido.** O convite estava ligado em produção desde 30/11 e ainda não tinha enviado nada: a nossa base de visitas começa em 16/11, então o primeiro cliente só completaria 30 dias em 16/12. Em 02/12 o owner exportou as comandas de 16/10 a 01/12 e pediu o convite também para quem já passou dos 30 dias, com uma condição: "os disparos não podem ser feitos de uma vez só". O envio é escalonado até a fila ficar em dia e, daí em diante, sai só o convite de quem completa 30 dias.
+
+**Os números medidos na planilha.** São 151 clientes atrasados, sem contar os do barbeiro que só a equipe agenda. Tirando os 19 que a equipe já chamou à mão ("Quem a equipe já chamou à mão", abaixo), a fila atrasada inicial é de 132. A visita mais antiga da fila tem 48 dias em 03/12. De cada 100 visitas, 52 têm volta em até 30 dias: 248 das 476 visitas de 16/10 a 01/11 da planilha tiveram nova visita em até 30 dias.
+
+**O plano dos envios.** A simulação (`scripts/gerar-carga-visitas.py --plano`, com as regras do nó: terça a sábado, 96 avaliações por dia, rampa 10 e 20, teto 30, mais antiga primeiro) dá a previsão, guardada em `relatorios/convite/plano-envios.md`. O que decide a data é a parte dos candidatos que a Graces recusa na hora (quem voltou sem agendar ou já tem horário marcado), que ainda não tem base medida: o primeiro dia de envio vai medi-la.
+
+| Cenário (sem os clientes do barbeiro da equipe) | Fila no primeiro dia | Fica em dia |
+|---|---|---|
+| Início em 03/12, a Graces recusa 30% | 132 | 11/12 |
+| Início em 04/12, a Graces recusa 30% | 144 | 12/12 |
+| Início em 05/12, a Graces recusa 30% | 156 | 17/12 |
+| Início em 04/12, entradas descontadas pelo retorno medido (52%) | 142 | 18/12 |
+| Qualquer início, ninguém recusado nem volta sozinho (pior caso) | 132 a 156 | não fica em dia em dezembro |
+
+No pior caso a entrada diária da planilha (cerca de 25 por dia de envio) quase empata com o teto de 30, e a fila não zera dentro do alcance da planilha. Em nenhum cenário alguém passa de 60 dias sem convite; o maior atraso no fim de um dia é de 47 dias. O sinal a acompanhar é a fila que falta no `acompanhar-convite.sql`: se ela não cair de um dia para o outro na primeira semana, o remédio é subir `convite.max_por_dia` (decisão do owner). Com os clientes do barbeiro da equipe na carga, a fila inicial em 04/12 sobe para 186 e, com 30% de recusa, fica em dia em 24/12.
+
+**O que mudou.** Nenhum nó novo, nenhuma ligação nova, nenhum ciclo, nenhuma migração. Mudaram a consulta do nó `Reivindicar convite` (`bv-mensagens`), a configuração dos dois ambientes e o verificador. O gerador da carga entrou como script novo (`scripts/gerar-carga-visitas.py`), e o `.gitignore` passou a recusar planilhas (`*.xlsx`).
+
+1. **Janela larga.** `convite.dias_max` passou de 32 para 60. A fila inteira cabe na janela, com folga de 12 dias: a visita de 16/10 fica dentro dela até 15/12. A decisão com a verdade da Graces (`bvgConvite`) recebe o mesmo número da configuração e não mudou.
+2. **Rampa do teto diário.** A chave nova `convite.rampa` (`[10, 20]`) dá o teto do primeiro e do segundo dia com envio. Acabada a lista, vale `convite.max_por_dia` (30), que ficou como estava.
+3. **Dias sem envio.** A chave nova `convite.dias_sem_envio` (`["2026-12-25", "2027-01-01"]`) lista as datas em que o convite não sai. Nesses dias a rodada não reivindica ninguém.
+4. **O teto do dia conta também o envio que falhou.** Convite fechado como `falhou` (o canal recusou, ou a rodada caiu no meio e não se sabe se a mensagem saiu) pode ter chegado ao cliente. A contagem de hoje soma às enviadas as linhas `falhou` criadas hoje, no dia de São Paulo. Sem isso, com o disjuntor deixando passar 3 falhas por hora, o primeiro dia poderia passar do teto de 10. A contagem dos dias anteriores com envio, que escolhe o degrau da rampa, continua só com o que foi enviado.
+
+**Como a rampa funciona.** O teto do dia depende de quantos dias anteriores já tiveram algum convite enviado: nenhum dia, vale o primeiro número da rampa (10); um dia, o segundo (20); dois dias ou mais, `max_por_dia` (30). A contagem é relativa e não por data: se a ativação atrasar, a rampa começa no dia em que o primeiro convite sair. O primeiro dia é pequeno de propósito, porque é a primeira vez na história que um convite sai de verdade. A lista vazia desliga a rampa.
+
+**A ordem da fila.** A ordem não mudou: sai primeiro a visita mais antiga (depois de quem nunca teve a leitura da Graces falhando nesta visita). A fila atrasada sai, portanto, da mais antiga para a mais nova, um convite por rodada de 5 minutos, de terça a sábado, das 10:00 às 18:00. Quem já voltou ou já tem horário marcado é descartado na hora pela leitura da Graces, sem gastar o teto do dia, que conta o convite enviado e o envio que falhou, não o descarte.
+
+**O que significa "em dia".** A fila está em dia quando não sobra candidato com mais de 30 dias de visita esperando. Daí em diante cada rodada só encontra quem acabou de completar 30 dias (e, na terça, quem completou no domingo e na segunda). Nenhuma chave precisa mudar para isso: a mesma consulta serve à fila atrasada e ao dia a dia.
+
+**A carga da planilha.** As visitas da planilha inteira, de 16/10 a 01/12, entram na base por um SQL que o owner roda em produção. O período é o da planilha toda, e não só até 15/11, porque a nossa base só enxerga agendamento: quem veio sem agendar entre 16/11 e 01/12 só entra como candidato pela planilha. As linhas entram em `mensagens_agendadas` como `lembrete_hora`, `cancelada`, motivo `carga_relatorio`, sem barbeiro, uma por celular, com a última visita. A consulta do convite já lê essas linhas como visita.
+
+- **O gerador é versionado, as saídas não.** `scripts/gerar-carga-visitas.py` lê a planilha e não carrega nenhum dado de cliente. O que ele gera fica em `relatorios/convite/`, pasta local fora do git, porque os arquivos da carga têm celular e primeiro nome: o ensaio (`carga-visitas-ensaio.sql`, que faz tudo e desfaz), a carga (`carga-visitas.sql`), o desfazer (`desfazer-carga-visitas.sql`), o acompanhamento (`acompanhar-convite.sql`) e o `recolocar-na-fila.sql`.
+- **Opções.** `--excluir` recebe um arquivo com um celular por linha, de quem fica de fora (quem a equipe já chamou à mão). `--incluir-equipe` inclui os clientes cuja última visita foi com o barbeiro que só a equipe agenda, que por padrão ficam de fora. `--desde` limita a carga às visitas de um dia em diante. `--plano` não gera SQL: simula os envios dia a dia pela regra do nó e grava só contagens e datas.
+- **A carga pode ser repetida.** O SQL apaga a carga anterior antes de inserir. Com uma planilha mais nova, a carga regrava tudo, e quem já recebeu o convite daquela visita não recebe de novo, porque as linhas de convite ficam.
+- **Celular com contato gêmeo fica de fora.** A carga não grava a visita quando o banco já tem um contato com o mesmo número sem o nono dígito, ou com o mesmo número gravado com máscara. O convite sairia por um contato duplicado, e o "Não receber mais" se perderia. O ensaio mostra quantos são (`fora_por_gemeo_sem_o_nono_digito` e `fora_por_contato_gravado_com_mascara`); se o segundo número for grande em produção, os contatos são gravados com máscara por norma e a carga não deve ser gravada antes de rever essa regra.
+- **O que já foi ensaiado.** O SQL da carga foi ensaiado no banco do TESTE numa transação desfeita (628 visitas, sem os clientes do barbeiro da equipe e sem os 26 que a equipe já chamou à mão; 0 linhas fora do esperado, nada gravado). A gravação em produção e o SQL de desfazer nunca rodaram.
+
+**Quem a equipe já chamou à mão.** Lido nos chamados de produção em 02/12: a equipe mandou pelo aparelho um texto de reativação a 68 contatos, em 23/11, 26/11 e 01/12. Desses, 26 estão na planilha e 19 estão na fila atrasada. A carga os deixa de fora (`--excluir`), para ninguém receber duas vezes. Por isso a fila atrasada inicial cai de 151 para 132.
+
+**A ordem é DEPLOY primeiro, CARGA depois.** Invertida, a carga cairia sob a consulta antiga: sairiam até 30 convites já no primeiro dia, sem rampa, para quem está na janela de 30 a 32 dias. Com o deploy antes, a consulta nova não acha ninguém até a carga entrar (a base própria só tem visitas a partir de 16/11). Três cuidados em volta da carga:
+
+1. **Antes da carga, o ensaio em produção.** O owner roda o `carga-visitas-ensaio.sql` em produção, que desfaz tudo, e confere três coisas: não existe nenhum `convite_volta` com envio anterior (se existir, a rampa começa em 20 ou em 30), a contagem de contatos gêmeos, e zero linhas fora do esperado.
+2. **A carga é gravada fora das 10:00 às 18:00.** Gravada no fim da tarde, o primeiro dia gastaria o degrau de 10 com um ou dois envios.
+3. **No primeiro dia, conferir depois da primeira hora.** Passadas 12 avaliações, o acompanhamento tem de mostrar convite enviado e os motivos de descarte. A rampa limita o envio, não o descarte: se a decisão errasse de forma sistemática, as 96 avaliações do dia fechariam os 96 clientes mais antigos sem enviar nada. O remédio é o `recolocar-na-fila.sql`, que apaga as linhas de convite descartadas pelo motivo errado; esses clientes voltam à fila.
+
+**Acompanhamento.** O arquivo é `relatorios/convite/acompanhar-convite.sql`, regerado pelo gerador. Ele mostra o teto do dia pela rampa, os dias com envio, a fila que falta e os descartes do dia por motivo.
+
+**Como voltar atrás.** Há três caminhos, do mais leve ao mais completo.
+
+- **Parar por dado, sem deploy.** O `desfazer-carga-visitas.sql` apaga as linhas da carga e esvazia a fila atrasada: sem a carga, a consulta não acha ninguém até 16/12. Recarregar depois não repete convite, porque as linhas de convite ficam. Esse SQL nunca rodou em produção.
+- **Parar o envio.** `convite.ativo: false` em `config/ambientes/producao.json` e deploy só do `bv-mensagens`, como em "Como desligar", acima. Os convites já enviados ficam como histórico.
+- **Voltar só à regra anterior, sem desligar.** `convite.dias_max: 32`, `convite.rampa: []` e `convite.dias_sem_envio: []`. O teto do dia continua contando o envio que falhou.
+
+**Testes.**
+
+- Unidade: `tests/test_workflows_mensagens.py` (o portão da consulta inteiro, literal, os parâmetros de `$1` a `$13` e a lista inteira dos parâmetros avaliada e comparada com a configuração dos dois ambientes), `tests/test_verificacoes_repo.py` (`rampa` e `dias_sem_envio`, e os valores que dão o ritmo do envio nos dois ambientes reais), `tests/graces.test.js` (a decisão com a janela de 60 dias) e `tests/test_carga_visitas.py` (o gerador da carga). Doze mutações na consulta, nos parâmetros e na configuração de produção, todas derrubadas.
+- Banco do TESTE, numa transação desfeita, com a consulta do nó renderizada para integração e contatos fictícios: 47 cenários, todos como esperado. Rampa (teto 10 sem dia anterior com envio, 20 com um, 30 com dois ou mais, 30 com a lista vazia; a virada do dia segue o horário de São Paulo); teto com falha (9 enviados e 1 `falhou` de hoje não reivindica com teto 10; com o `falhou` de ontem ou com uma `cancelada` de hoje, reivindica); dia da lista não reivindica e lista vazia reivindica; visita de 30, 48 e 60 dias entra, de 29 e de 61 não; a mais antiga sai primeiro; e os filtros de antes continuam (horário futuro, pediu para parar, conversou há pouco, atendimento humano, um por visita, disjuntor, linha presa, um por rodada; o cliente do barbeiro que só a equipe agenda continua candidato).
+- n8n do TESTE (02/12), com a branch publicada: uma cópia temporária só do nó `Reivindicar convite` publicado (mesma consulta e credencial, a cada minuto, com dia da semana e horário liberados só na cópia, sem nenhum nó de envio) reivindicou um contato fictício semeado no formato da carga (visita de 40 dias) e, na rodada seguinte, não reivindicou de novo. A cópia e os dados da prova foram apagados, e o n8n respondeu saudável.
+- Desempenho, medido com cerca de dez vezes o volume de produção (28 mil linhas em `mensagens_agendadas`, 5 mil contatos, 50 mil mensagens): cerca de 60 ms por rodada com candidato, contra cerca de 30 ms da consulta anterior na janela de 30 a 32 dias. A diferença vem da contagem dos dias com envio (cerca de 10 ms) e da janela maior. Em dia sem envio a rodada termina em cerca de 5 ms. As leituras da tabela inteira são as que já existiam, mais uma (a contagem dos dias com envio). A rodada é a cada 5 minutos.
+
+**Limites.**
+
+- **O texto diz "Já faz um mês"** também para quem está há 48 dias sem cortar (e para quem estiver há até 60).
+- **O dia da rampa conta qualquer dia com envio.** Se no primeiro dia sair um convite só (ativação no fim da tarde, por exemplo), esse dia gasta o degrau de 10 e o dia seguinte já vale 20. A rampa também não recomeça depois de uma pausa: passados dois dias com envio, vale sempre o teto de 30.
+- **Clientes do barbeiro que só a equipe agenda.** Na carga da planilha, os clientes cuja última visita foi com o barbeiro que só a equipe agenda ficam de fora por padrão (o gerador tem a opção de incluí-los): no dia a dia a decisão de 27/11 continua valendo (recebem), mas o toque em "Agendar horário" seguido da transferência para a equipe nunca foi medido, e incluir os 39 atrasados e os demais aumenta a entrada diária. O owner decide antes da carga.
+- **Quem vier sem agendar depois de 01/12 não é visto.** A base só enxerga agendamento, e a planilha para em 01/12. Esse cliente só vira candidato com uma nova exportação e uma nova carga.
+- **Envio manual que não foi visto.** A leitura dos chamados não alcança o texto de reativação enviado antes de 14/11, por áudio ou por outro número. Quem recebeu assim pode receber também o convite.
+- **Não existe registro de quem pediu para não receber mensagens antes de o convite existir** (por exemplo, em resposta ao texto manual da equipe). Se a equipe tiver essa lista, ela entra na carga como parada.
+- **A janela de 60 dias desfaz o "sem envio retroativo" de 30/11.** Se o convite ficar desligado por alguns dias e for religado, o acumulado sai, limitado pelo teto do dia. Para voltar à regra de 30/11 depois que a fila estiver em dia, basta `convite.dias_max: 32`. É decisão do owner.
+- **A janela de 60 dias também muda quem não é da fila atrasada.** A defesa contra falta (o agendamento da base que foi falta) passou de 34 para 62 dias em `bvgConvite`. Quem estava barrado dos 30 aos 32 dias (conversa recente, atendimento humano, horário futuro depois cancelado) passa a receber até o dia 60. O candidato com a leitura da Graces sempre falhando é tentado por cerca de 30 dias, em vez de 2.
+- **A partir de 16/12 os clientes do barbeiro que só a equipe agenda entram pela agenda** (decisão de 27/11). São cerca de um quarto a mais de entrada diária, e a simulação não os conta.
+- **Convite fechado como falha de envio não é reenviado,** para não duplicar. Com a conexão caída, isso custa cerca de 3 clientes por hora (o disjuntor) até alguém ver. O acompanhamento mostra, e o `recolocar-na-fila.sql` os devolve à fila.
+- **O teto do dia conta também o envio que falhou.** Um dia com falhas envia menos que o teto.
+- **Visita com mais de 60 dias não recebe.** Se o primeiro envio ficar para depois de 15/12, as visitas mais antigas da planilha começam a sair da janela, sem registro.
+- **Feriados são só as datas da lista.** A lista não se renova sozinha: os feriados de 2027 em diante precisam ser acrescentados.
+- **Não verificado:** o envio real de um convite continua sem nunca ter rodado de ponta a ponta, como registrado em "Ligado em produção". A gravação da carga, o desfazer e a gravação do `recolocar-na-fila.sql` nunca rodaram (só o ensaio, desfeito). A taxa de recusa da Graces não tem base medida.
+
 ### O que falta e limites
 
 - **Bloqueio do número:** não há limite de envio documentado para a conexão por QR Code. Os limites acima são conservadores, sem base medida.
 - **Quem fica de fora:** cliente sem celular válido na agenda, celular com mais de um cadastro, e quem agendou com menos de uma hora de antecedência (não gera linha na nossa base).
 - **Sessões do pacote:** a Graces só lista o que é agendável; seção de agendamento cancelado pode ficar presa como agendada e o número sair menor que o real.
-- **Vazão:** uma avaliação por rodada dá no máximo 96 por dia (terça a sábado), contando as que terminam canceladas. Acima disso, quem passar dos 32 dias fica sem o convite daquela visita, sem registro.
+- **Vazão:** uma avaliação por rodada dá no máximo 96 por dia (terça a sábado), contando as que terminam canceladas. Acima disso, quem passar dos 60 dias (32 até 02/12) fica sem o convite daquela visita, sem registro.
 - **Resposta por outro número** (`@lid` ou celular sem o 9): o contexto do convite e o pedido de parar são por contato e se perderiam.
 - **Envio real a quem nunca falou com o agente:** não medido em que fila do Chat Master a resposta cai.
 

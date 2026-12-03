@@ -2512,7 +2512,12 @@ console.log('graces.test.js segunda analise ok');
     const r = g.bvgConvite([h(d), ok([]), ok([])], c30, hoje);
     assert.deepEqual(r, typeof quer === 'number' ? { enviar: true, dias: quer, sessoes: 0 } : { enviar: false, motivo: quer }, d);
   }
-  for (const amb of ['producao', 'integracao']) assert.deepEqual([require(`../config/ambientes/${amb}.json`).convite.dias_min, require(`../config/ambientes/${amb}.json`).convite.dias_max], [30, 32], amb);
+  for (const amb of ['producao', 'integracao']) assert.deepEqual([require(`../config/ambientes/${amb}.json`).convite.dias_min, require(`../config/ambientes/${amb}.json`).convite.dias_max], [30, 60], amb);
+  // fila atrasada (owner, 02/12): janela de 30 a 60 dias na configuracao; a visita de 48 dias envia e a tolerancia de 2 dias continua
+  for (const [d, quer] of [['2026-10-23', 48], ['2026-10-09', 62], ['2026-10-08', 'visita_antiga']]) {
+    const r = g.bvgConvite([h(d), ok([]), ok([])], require('../config/ambientes/producao.json').convite, hoje);
+    assert.deepEqual(r, typeof quer === 'number' ? { enviar: true, dias: quer, sessoes: 0 } : { enviar: false, motivo: quer }, d);
+  }
   // O titulo do botao "Agendar horário" passaria na barreira do sim (a palavra "agendar" esta na lista): por isso o Preparar do
   // entregar-rajada nao entrega a linha do toque as ferramentas, e o turno so do toque chega como "(sem texto)", que nao confirma nada
   for (const op of ['agendar', 'reagendar', 'cancelar']) assert.equal(g.bvgConfirmou('(sem texto)', op), false, op);

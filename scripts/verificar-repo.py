@@ -1,5 +1,6 @@
 """Regras de config/ambientes/*.json (contracts/config-ambiente.md) + ids presentes em docs/infra.md.
 Exit 1 com violacoes. Uso (da raiz): python3 -I scripts/verificar-repo.py"""
+import datetime
 import json
 import os
 import re
@@ -123,6 +124,13 @@ def regras_habitual(amb, c):
     return []
 
 
+def _data_valida(x):
+    try:
+        return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", x)) and bool(datetime.date.fromisoformat(x))
+    except (TypeError, ValueError):
+        return False
+
+
 def regras_convite(amb, c):
     """Convite de volta (27/11/2026): bloco `convite` e textos nos dois ambientes; ligado em producao pelo owner em 30/11/2026."""
     v, t, erros = c.get("convite"), c.get("textos", {}), []
@@ -143,6 +151,14 @@ def regras_convite(amb, c):
     d = v.get("dias_semana")
     if not isinstance(d, list) or not d or any(isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= 7 for x in d):
         erros.append(f"{amb}: convite.dias_semana deve ser lista de 1 (segunda) a 7 (domingo)")
+    # Fila atrasada (owner, 02/12/2026): rampa = teto do 1o, 2o... dia com envio (acabada a lista vale max_por_dia);
+    # dias_sem_envio = datas em que o convite nao sai (feriados). As duas listas podem ser vazias.
+    r, teto = v.get("rampa"), v.get("max_por_dia")
+    if not isinstance(r, list) or any(isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= (teto if isinstance(teto, int) else 100) for x in r):
+        erros.append(f"{amb}: convite.rampa deve ser lista de inteiros entre 1 e convite.max_por_dia")
+    s = v.get("dias_sem_envio")
+    if not isinstance(s, list) or any(not _data_valida(x) for x in s):
+        erros.append(f"{amb}: convite.dias_sem_envio deve ser lista de datas AAAA-MM-DD")
     # sem "?" (saida com pergunta dispara a retomada e conta no laco) e sem barbeiro (clausula petrea: o convite nao cita ninguem)
     for k in ("convite", "convite_pacote", "convite_pacote_uma", "convite_parou"):  # convite_parou: resposta fixa ao toque em "Não receber mais"
         x = str(t.get(k, ""))

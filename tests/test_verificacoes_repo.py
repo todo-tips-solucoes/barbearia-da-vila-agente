@@ -27,7 +27,7 @@ MENS = {"ativo": True, "lembretes": [{"tipo": "lembrete_dia", "antes_min": 1440}
         "titulo_sim": "Confirmo", "titulo_nao": "Nao vou", "repetida_max_por_hora": 2, "max_por_varredura": 20, "max_por_contato_dia": 6}
 TXT_M = {k: "x" for k in vr.TEXTOS_MENSAGENS}
 CONVITE = {"ativo": False, "dias_min": 25, "dias_max": 28, "hora_inicio": "10:00", "hora_fim": "18:00", "dias_semana": [2, 3, 4, 5, 6], "intervalo_min": 5, "max_por_dia": 30,
-           "falhas_max_hora": 3, "sem_conversa_dias": 3, "resposta_max_dias": 3, "titulo_agendar": "Agendar horário", "titulo_parar": "Não receber mais"}
+           "rampa": [10, 20], "dias_sem_envio": ["2026-12-25"], "falhas_max_hora": 3, "sem_conversa_dias": 3, "resposta_max_dias": 3, "titulo_agendar": "Agendar horário", "titulo_parar": "Não receber mais"}
 TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.", "convite_pacote": "Tem {sessoes} sessões.", "convite_pacote_uma": "Tem 1 sessão.", "convite_parou": "Pronto, você não recebe mais."}
 
 
@@ -79,9 +79,20 @@ class T(unittest.TestCase):
         self.assertIn("todos diferentes", com(conv={"titulo_parar": "Não vou poder"}))
         self.assertIn("todos diferentes", com(conv={"titulo_agendar": "confirmo"}))
         self.assertIn("lista.max_titulo", "\n".join(vr.regras_convite("producao", {"convite": {**CONVITE, "titulo_agendar": "Agendar um horário"}, "textos": TXT_CONVITE, "lista": {"max_titulo": 10}})))
+        # fila atrasada (owner, 02/12/2026): rampa do teto diario (cada degrau de 1 a max_por_dia) e dias sem envio; listas vazias valem
+        for conv in ({"rampa": []}, {"rampa": [1, 30]}, {"dias_sem_envio": []}, {"dias_sem_envio": ["2028-02-29", "2027-01-01"]}):
+            self.assertEqual(erros(conv), "", conv)
+        for conv in ({"rampa": None}, {"rampa": 10}, {"rampa": "10,20"}, {"rampa": [0]}, {"rampa": [10, 31]}, {"rampa": [10.5]}, {"rampa": [True]}, {"rampa": ["10"]}, {"rampa": [10], "max_por_dia": 5}):
+            self.assertIn("convite.rampa", erros(conv), conv)
+        for conv in ({"dias_sem_envio": None}, {"dias_sem_envio": "2026-12-25"}, {"dias_sem_envio": ["25/12/2026"]}, {"dias_sem_envio": ["2026-02-30"]}, {"dias_sem_envio": ["20261225"]}, {"dias_sem_envio": [20261225]}, {"dias_sem_envio": ["2026-12-25 "]}):
+            self.assertIn("convite.dias_sem_envio", erros(conv), conv)
         for amb in ("integracao", "producao"):
             c = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "ambientes", amb + ".json"), encoding="utf-8"))
             self.assertEqual(vr.regras_convite(amb, c), [])
+            # o ritmo prudente do envio: mudar qualquer um destes e decisao, nao ajuste
+            v = c["convite"]
+            self.assertEqual((v["rampa"], v["dias_sem_envio"], v["max_por_dia"], v["intervalo_min"], v["dias_semana"], v["hora_inicio"], v["hora_fim"], v["sem_conversa_dias"]),
+                             ([10, 20], ["2026-12-25", "2027-01-01"], 30, 5, [2, 3, 4, 5, 6], "10:00", "18:00", 3))
             self.assertEqual((c["convite"]["titulo_agendar"], c["convite"]["titulo_parar"]), ("Agendar horário", "Não receber mais"))
             self.assertIs(c["convite"]["ativo"], True)  # ligado nos dois: em producao nasceu desligado e o owner ligou em 30/11/2026, com o texto aprovado
 

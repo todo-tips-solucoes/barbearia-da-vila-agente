@@ -289,7 +289,7 @@
   "convite": {
     "ativo": true,
     "dias_min": 30,
-    "dias_max": 32,
+    "dias_max": 60,
     "hora_inicio": "10:00",
     "hora_fim": "18:00",
     "dias_semana": [
@@ -301,6 +301,8 @@
     ],
     "intervalo_min": 5,
     "max_por_dia": 30,
+    "rampa": [10, 20],
+    "dias_sem_envio": ["2026-12-25", "2027-01-01"],
     "falhas_max_hora": 3,
     "sem_conversa_dias": 3,
     "resposta_max_dias": 3,
