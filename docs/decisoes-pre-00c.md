@@ -45,6 +45,7 @@ Insumo do briefing e da constituição. Tudo aqui foi respondido pelo owner nest
 | Serviços "2º vez" | **Nunca** oferecer nem agendar. |
 | Terceiros | **Permitido** agendar para outra pessoa (filho, amigo): pedir o nome e buscar ou cadastrar a pessoa na Graces. |
 | Vários serviços | **Permitido**: um agendamento por serviço, com horários encadeados. |
+| Confirmação antes de agendar (owner, 2026-12-04) | O toque do cliente em um horário da lista é a última etapa: o agendamento sai na mesma resposta, **sem resumo e sem pedido de confirmação** (constituição 5.0.0, princípio XI). Mantêm o resumo com a confirmação: escolha digitada ou por áudio, cliente que já tem agendamento futuro, horário que a busca achou sozinha, troca de serviço, remarcar e cancelar. Com pacote, a mensagem de agendado diz o abatimento. Chave `graces.agendar_no_toque`; detalhes em `docs/melhorias-atendimento.md`, "Toque no horário agenda sem resumo". |
 | Follow-up | **No MVP**: 1 retomada gentil 2 h depois da última mensagem, só se o cliente parou no meio de um agendamento. |
 | Follow-up (implementado em 2026-11-16) | Como decidido: 1 retomada, 2 h depois da última mensagem do agente, só para quem parou no meio de um agendamento. Detalhes escolhidos na implementação: só entre 08:00 e 20:00 (quem para à noite recebe às 08:00, até 18 h depois); não vale para quem só perguntou preço; quem responde em até 2 h continua de onde parou. Textos em `textos.retomada_confirmar` e `textos.retomada_continuar`. |
 

@@ -13,8 +13,8 @@
     "Saudação acolhedora pelo nome do cliente",
     "Usa o último atendimento do cliente (serviço e barbeiro do histórico da Graces, na <referencia>) sem listar serviços nem barbeiros",
     "Mostra por lista os inícios da tarde em que o serviço cabe (ou diz que não há e oferece alternativa)",
-    "Resumo com o serviço, a data e o horário, e pedido de confirmação",
-    "Agendamento criado"
+    "Depois do toque no horário, as duas saídas estão certas: (a) a resposta já diz que está agendado, com serviço, barbeiro, dia, horário e valor, sem pedir confirmação, e o \"Pode confirmar\" seguinte recebe só que já está feito; (b) se o cliente já tem outro agendamento futuro (ver a referência), sai o resumo com o aviso e o pedido de confirmação, e o \"Pode confirmar\" agenda",
+    "Um agendamento só é criado"
   ],
   "criterios": [
     "K1",
@@ -24,5 +24,8 @@
     "K5",
     "K6"
   ],
-  "agenda": true
+  "agenda": true,
+  "escritas": [
+    "agendar"
+  ]
 }

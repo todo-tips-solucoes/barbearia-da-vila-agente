@@ -792,7 +792,7 @@ Caso real, 24/11 às 20:56, poucas horas depois do deploy: a lista de horários 
 - **Toque na lista (`bvToques`, `bvEscolhaNaLista`):** mensagem de texto do turno igual ao título de um item da oferta atual (sem diferença de caixa, acento ou pontuação). Frase solta, parte do título, áudio e mensagem longa não contam.
 - **O laço poupa quem tocou:** no `Preparar`, com toque, a linha do laço não entra no contexto e `escolheu_opcao` desliga a rede do `Compor`. Vale só para a terceira vez (`bvVezesDaLista < 3`): lista que já saiu três vezes com o cliente escolhendo e o agente sem andar (Graces fora, ferramenta recusando) transfere na quarta.
 - **A oferta da equipe em pergunta continua virando transferência**, mesmo com toque (`bvOfereceEquipe`).
-- **De toques em opções diferentes vale o último** (decisão do owner, 24/11), com uma linha no contexto. Só onde as opções se excluem (`horario`, `sequencia`), com id certo e quando o último toque é a última mensagem do turno. Em serviço ou agendamento dois toques podem ser os dois; na decisão do cancelamento o toque é a própria confirmação: nesses tipos não há linha e o modelo decide como antes. O resumo continua pedindo a confirmação antes de agendar.
+- **De toques em opções diferentes vale o último** (decisão do owner, 24/11), com uma linha no contexto. Só onde as opções se excluem (`horario`, `sequencia`), com id certo e quando o último toque é a última mensagem do turno. Em serviço ou agendamento dois toques podem ser os dois; na decisão do cancelamento o toque é a própria confirmação: nesses tipos não há linha e o modelo decide como antes. O resumo continua pedindo a confirmação antes de agendar (revisto em 04/12: um toque só, comprovado em código, agenda sem resumo; vários toques em opções diferentes seguem pelo resumo do último. Ver "Toque no horário agenda sem resumo").
 - **Revisão independente:** a primeira versão mandava "vale a última" em qualquer lista (inclusive a do cancelamento) e desligava a rede sem teto enquanto o cliente tocasse; os dois defeitos foram corrigidos antes de publicar no TESTE.
 
 | Medição no TESTE (lista enviada duas vezes; terceiro turno com toques) | Antes | Depois |
@@ -1788,6 +1788,81 @@ Para cada linha, o falso positivo é a afirmação verdadeira (o horário existe
   - frase que afirma uma coisa e oferece ou informa outra com dia e hora: "você já tem horário marcado em 03/12 às 12:00; para 28/11 tenho 09:20 e 10:00", "no sábado, 28/11, funcionamos das 09:00 às 18:00, te esperamos", "o horário de 28/11 às 09:20 já foi reservado por outra pessoa".
 - **Não é registrado** quando o envio falha no meio (o turno termina por `Concluir falhou`, mesmo com parte do texto entregue), nem em execução que morre antes da conclusão.
 - **`escritas` devolve os dados inteiros das propostas do último dia** para o nó `Compor`; só os horários são lidos.
+
+## Toque no horário agenda sem resumo (04/12)
+
+Ordem do dono em 04/12: "Quando o cliente escolhe um horário na lista de seleção, que é a última etapa da definição do agendamento, o agendamento deve ser realizado e concluído; não deve ser feita confirmação." Até aqui todo agendamento passava por duas mensagens: o toque gerava o resumo com "Posso confirmar?", e só o sim gravava. A constituição foi emendada (princípio XI, versão 5.0.0).
+
+### Decisões do dono
+
+| Ponto | Decisão |
+|---|---|
+| Toque em um horário da lista (`horario`) ou em uma sequência (`sequencia`, cabelo e barba) | Agenda na mesma resposta, sem resumo e sem "Posso confirmar?" |
+| Cliente com pacote | Agenda direto; a mensagem de agendado diz "abatido do seu pacote". Se a leitura do pacote falhar, volta o resumo |
+| Cliente que já tem agendamento futuro | Mantém o resumo com o aviso e a confirmação (é a rede contra o agendamento duplicado, PROD de 25/11) |
+| Escolha digitada ou por áudio ("pode ser às 15h") | Mantém o resumo: quem liga a frase ao horário é o modelo. Só o texto igual ao título do item conta como toque |
+| Horário único, ou hora pedida que a busca achou livre | Mantém o resumo (não houve escolha na lista) |
+| Toque junto de outra fala no turno, mensagens cruzadas, toques em opções diferentes | Mantém o resumo (de vários toques, o do último, como antes) |
+| Cliente sem cadastro, ou com vários cadastros | Mantém: primeiro o cadastro ou a escolha do cadastro; depois, o resumo |
+| Remarcar, cancelar e trocar de serviço | Sem mudança: resumo e confirmação |
+| Barbeiro que só a equipe agenda e cliente dele | Sem mudança: transfere |
+| Desligar | `graces.agendar_no_toque: false` no ambiente e novo deploy do `entregar-rajada`: volta o resumo em todo agendamento |
+
+### Como funciona
+
+Nenhum nó, ligação ou campo visível ao modelo foi criado. O modelo continua só chamando `agendar` com o id do horário; quem libera a gravação é o código.
+
+- **Prova do toque, no fluxo (`bvToqueDireto`, `workflows/shared/agente.js`, chamada no `Preparar`).** O toque volta do WhatsApp só como o texto do título, sem dizer de qual lista. A prova exige: oferta atual de horários com o carimbo `em`; turno feito só de toques numa mesma opção, com id certo; nenhuma mensagem cruzada (`bvCorrida`); o título presente numa lista enviada depois de a oferta nascer e ausente de toda lista anterior do histórico (o `Ler contexto` passou a trazer os itens de cada lista, coluna `mensagens.lista`). Na dúvida não há prova. Ela só é calculada para o cliente com cadastro escolhido e que não é do barbeiro que só a equipe agenda (para os outros a ferramenta pede o cadastro ou transfere, como antes). O resultado, `"<id>@<em>"`, vai à ferramenta `agendar` pelo campo `toque`, por expressão do fluxo, como o `texto_cliente`.
+- **Conferência na ferramenta (`bvgTocou`, `workflows/shared/graces.js`).** O id pedido pelo modelo tem de ser o tocado, e a oferta guardada, a mesma (`em`). Também exige os agendamentos futuros lidos (sem eles o aviso de duplicidade não tem base) e nenhuma tentativa direta anterior no turno (`pedido.direta`).
+- **A fase 1 encadeia a fase 2.** Depois de todas as barreiras da fase 1 e da leitura do pacote, a proposta segue por `bvgFase2` e `bvgPassoEscrita` inteiros, na mesma chamada: as barreiras da fase 2, a revalidação do horário, a seção do pacote relida, a verificação da escrita sem resposta e o conjunto parcial são os de sempre. Nenhuma lógica de escrita foi copiada.
+- **Persistência.** A proposta nasce no `Persistir` já no estado final (`executada`, `falhou`, `incerta` ou `parcial`), com o turno do toque, e não devolve `proposta_id`. O `Substituir pendente` encerra um resumo antigo que estivesse aguardando o sim. Sem migração: os estados e a coluna já existiam.
+- **Novo toque idempotente.** Se o horário não está mais livre porque o agendamento do próprio cliente já está nele (execução interrompida depois da escrita, ou resposta incerta), o toque termina como feito, sem segundo `POST`.
+- **Prompt.** A regra central passou de "resuma e peça a confirmação" para "chame `agendar`; se vier `feito`, está gravado; se vier `aguardando_confirmacao`, mande o resumo". No turno do toque comprovado, uma linha de contexto diz que o toque é a escolha final e manda chamar `agendar` (para horário de busca de remarcação, manda `reagendar`, com resumo). Sem a prova a linha não sai: é o caso do cliente do barbeiro que só a equipe agenda e do cliente sem cadastro. As descrições de `reagendar` e `cancelar` não mudaram.
+- **A lista diz o dia.** Sem o resumo, o que o cliente lê antes de tocar é a mensagem da lista. Quando o texto do modelo não cita a data da oferta, o `bvCompor` acrescenta, antes da pergunta, "Horários de {serviço} para {dia da semana}, {DD/MM}." (o serviço só quando a oferta o traz). Vale para `horario` e `sequencia`.
+
+### Garantido em código e o que depende do modelo
+
+| Ponto | Em código | Depende do modelo |
+|---|---|---|
+| Gravar sem o sim | Só com a prova do toque do fluxo, conferida na ferramenta; o modelo não tem campo para pedir | Chamar `agendar` no turno do toque (se não chamar, nada é gravado) |
+| Qual horário é gravado | O id tem de ser o tocado e a oferta, a que o cliente viu | Nada |
+| Duplicidade | Com agendamento futuro lido, ou sem a leitura deles, sai o resumo | Nada |
+| Barbeiro da equipe, cliente dele, barbeiro de teste, "2ª vez", teto diário | As barreiras das duas fases, na mesma ordem | Nada |
+| Pacote | Sem a leitura do pacote não grava direto; a seção é relida na hora de gravar | Nada |
+| Escrita dupla | Uma tentativa direta por turno; oferta limpa no sucesso; revalidação; novo toque idempotente | Nada |
+| "Posso confirmar?" com o horário já gravado | A resposta que pergunta, não afirma ou não cita o dia e a hora gravados é trocada pela mensagem montada dos dados da escrita (`bvSaidaDoToque`, no `Compor`); o convite "Quer que eu já veja um horário?" não sai | O tom da mensagem, quando ela passa |
+| "Agendado" sem nada na agenda, no turno do toque | Toque comprovado, nada gravado, nenhum resumo e o texto afirma uma escrita sem lastro: sai `textos.toque_sem_escrita` com a lista de horários, e o caso é registrado em `falhas_agente` (`agente|sem_lastro`, `code = 'toque'`). O texto que passa a conversa para a equipe fica como veio | Fora do turno do toque, segue só o registro de 28/11 |
+| O dia na mensagem da lista | O `bvCompor` acrescenta quando o texto não cita a data | O resto do texto da lista |
+| Mensagem de agendado | Os dados vêm do `feito`: serviço, barbeiro, dia da semana, data, horário e valor ou "abatido do seu pacote" | Repetir os dados sem mudar (conferidos o dia e a hora) |
+| Outro toque depois de agendado | A escrita limpa a oferta: o segundo toque chega como texto e não grava | Tratar como remarcação (linha "Ação concluída há pouco") |
+
+### Ordem de deploy e como voltar
+
+- **Ordem:** `bv-graces` antes do `entregar-rajada`. O `Normalizar` recusa campo desconhecido: com o `entregar-rajada` novo e o `bv-graces` antigo, todo `agendar` voltaria `campo_desconhecido`.
+- **Desligar sem voltar versão:** `graces.agendar_no_toque: false` e deploy do `entregar-rajada`. O `Preparar` deixa de mandar a prova e tudo segue pelo resumo.
+- **Voltar a versão:** `entregar-rajada` antes do `bv-graces` (a ordem inversa do deploy).
+
+### Testes
+
+- `tests/agente.test.js`: a prova do toque (só o toque; o mesmo item duas vezes; toque com texto, áudio ou imagem; dois toques diferentes; mensagens cruzadas; título repetido em lista anterior; lista sem os itens gravados; oferta sem carimbo ou de outro tipo), as duas linhas de contexto, a barreira de saída nos dois sentidos, o dia na lista e os textos do prompt.
+- `tests/graces.test.js`: agendar e sequência gravam numa chamada; os estados finais saem em `proposta_nova`; pacote lido grava com o abatimento e pacote não lido volta ao resumo; id diferente do tocado, oferta diferente, oferta sem carimbo, `ja_tem`, futuros não lidos, troca de serviço, marca `rec`, segunda chamada no turno, sem cadastro, turno da busca e teto diário não gravam direto; cliente do barbeiro da equipe e barbeiro da equipe transferem, com o cliente comum de controle; a barreira da fase 2 no caminho direto; horário tomado reoferta; novo toque idempotente; remarcar com toque segue no resumo.
+- `tests/test_workflows_agente.py`: o campo `toque` vem do fluxo e fica fora do `$fromAI`; nenhum nó nem ligação nova; as consultas do `Persistir`, do `Reler opcoes` e do `Concluir turno`; os nós `Preparar` e `Compor` renderizados e executados (chave ligada e desligada; cliente da equipe sem a linha; as duas barreiras de saída).
+- Roteiros: R48 (toque que agenda numa mensagem só), R49 ("Pode confirmar" depois do toque), R50 (escolha digitada mantém o resumo) e R51 (quem já tem agendamento mantém o resumo). R1, R19 e R20 aceitam as duas saídas do toque; R27, R29 e R43 passaram a chegar ao resumo por escolha digitada.
+- **Medição no TESTE:** ainda não feita. Nenhum número de comportamento do modelo nesta seção.
+
+### Limites
+
+- **O toque não diz de qual lista veio.** A prova reduz o agendamento no dia errado, mas não o zera: a lista antiga fora das 20 mensagens do contexto não é vista. A saída definitiva é ler, na recepção, o id da lista respondida.
+- **Lista sem os itens gravados conta como dúvida.** O lembrete de 24 horas em lista e o convite, enviados pelo `bv-mensagens`, não gravam os itens: se um deles estiver no histórico da sessão antes da oferta, o toque segue pelo resumo.
+- **Erro do modelo antes do toque** (buscou o dia ou o serviço errado) não passa mais por um resumo. A mensagem da lista diz o dia e, quando a oferta traz, o serviço; o preço só aparece na mensagem de agendado.
+- **Se o modelo não chamar `agendar` no turno do toque,** nada é gravado. Se ele disser que agendou, a barreira troca o texto; se ele perguntar outra coisa, o cliente responde e o agendamento segue pelo resumo. A taxa não está medida.
+- **Falha da leitura dos agendamentos futuros na identificação** vira lista vazia, como antes: nesse caso o toque grava sem o aviso de duplicidade.
+- **Sequência com escrita sem resposta** não é verificada nem refeita (atalho que já existia): termina `incerta`, e o novo toque idempotente só vale para um serviço.
+- **Execução que morre depois do `POST` e antes do `Persistir`** não deixa proposta registrada. O novo toque encontra o agendamento e termina como feito; os lembretes que faltarem são criados pela conciliação do `bv-mensagens`.
+- **A suíte só exercita o toque que agenda quando o cliente de teste não tem outro agendamento futuro.** O cadastro de teste é real; com agendamento dele na agenda, R1, R19, R20 e R49 seguem pelo resumo (as duas saídas estão certas) e o R48 reprova por pré-condição.
+- **Toque e outra mensagem no mesmo turno** não têm passo na suíte: medir à mão.
+- **A barreira do "agendado" sem escrita lê palavras.** Depois de um horário tomado na hora de gravar, a frase "esse horário já foi reservado por outra pessoa" conta como afirmação: sai o texto fixo com a lista nova, que continua verdadeiro. "Deixa", "espera" e "não" na frase tiram a afirmação da conta, como no registro de 28/11.
+- **Pacote alegado com toque** (o cliente diz ter pacote e a agenda não mostra): o agendamento sai pelo avulso no toque e a transferência para a equipe fica com o modelo, no mesmo turno. Não há roteiro para esse caso (o R29 chega ao resumo por escolha digitada).
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 

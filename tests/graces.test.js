@@ -1367,7 +1367,7 @@ console.log('graces.test.js segunda analise ok');
   const fim = g.bvGPasso(conferido(f2, c).st, [ok({ sucesso: true })], c).final.resultado;
   assert.match(fim.feito, /^Cancelado: corte adulto em terça-feira, 20\/10 às 14:00 com Pedro$/);
   // 25/11 (PROD): depois do cancelamento o agente ofereceu "confirmo o horário de sábado?" sem ter o que confirmar
-  assert.match(fim.orientacao, /depois, numa pergunta só, ofereça marcar outro horário\. Nenhum horário ficou reservado nem aguardando confirmação nesta conversa: não pergunte se confirma um horário visto antes e não diga que algum está confirmado; se ele quiser marcar, chame horarios_livres de novo e mande o resumo$/);
+  assert.match(fim.orientacao, /depois, numa pergunta só, ofereça marcar outro horário\. Nenhum horário ficou reservado nem aguardando confirmação nesta conversa: não pergunte se confirma um horário visto antes e não diga que algum está confirmado; se ele quiser marcar, chame horarios_livres de novo$/);
   console.log('graces.test.js resumo do cancelamento ok');
 }
 
@@ -3483,4 +3483,148 @@ console.log('graces.test.js segunda analise ok');
     assert.equal(bvSemLastro([`Agendado: ${avisoA.resultado.resumo}.`], lastro), '28/11 09:20');
   }
   console.log('graces.test.js cancelar com agendar pendente ok');
+}
+
+// ---- Toque que agenda (owner, 04/12/2026): o toque comprovado no horario da lista grava na mesma chamada, sem resumo ----
+{
+  const EM = '2026-12-04T15:00:00.000Z', D = '2026-12-10', JAY = 'id-jay';
+  const c = { ...cfg, ambiente: 'producao', redirecionar: false, escritaLiberada: true, testeLiberado: false, humanos: [{ id: JAY, nome: 'Jayme' }], agendamentosMaxDia: 3 };
+  const item = (id, hora, extra = {}) => ({ id, rotulo: hora, valor: { data: D, hora, idProfissional: 'kiel', apelido: 'Kiel', idServico: 'sv-corte', servico: 'corte adulto', preco: 90, minutos: 40, ...extra } });
+  const of = { tipo: 'horario', em: EM, completa: true, itens: [item('1', '14:00'), item('2', '14:40')] };
+  const ped = (extra = {}) => ({ idCliente: 'c1', cliente_nome: 'Ana', futuros: [], ...extra });
+  const ent = (o = {}, cf = c) => { const n = g.bvGNormalizar({ ...base, ambiente: cf.ambiente, operacao: 'agendar', id_opcao_horario: '1', toque: `1@${EM}`, ...o }, cf); assert.ok(n.ok, JSON.stringify(n)); return n.in; };
+  const plano = (o = {}, ctx = {}, cf = c) => g.bvGPlano(ent(o, cf), { opcoes: of, pedido: ped(), dia: { agendados: 0 }, ...ctx }, cf);
+  const passo = (p, resps, cf = c) => g.bvGPasso(p.st, resps, cf);
+  const livre = (...hs) => [ok({ horarios: hs }), ok([]), ok({ horarios: [] })];
+  const resumo = (p) => { const f = passo(p, p.reqs.map(() => ok([]))).final; return [f.resultado.aguardando_confirmacao, f.efeitos.proposta_nova.acao, f.efeitos.proposta_nova.estado, !!f.efeitos.pedido]; };
+  const HOJE = [true, 'agendar', undefined, false]; // o comportamento de antes: resumo, proposta pendente, nada no pedido
+
+  // o campo vem do fluxo e passa pela entrada; sem ele (chave desligada no Preparar, ou turno sem toque) tudo segue pelo resumo
+  assert.equal(ent().toque, `1@${EM}`);
+  assert.deepEqual(resumo(plano({ toque: undefined })), HOJE);
+  assert.deepEqual(resumo(plano({ toque: '' })), HOJE);
+
+  // 1) agendar: leitura do pacote -> revalidacao -> POST -> feito, tudo numa chamada; a proposta nasce ja executada
+  let p = plano();
+  assert.deepEqual(p.reqs.map((q) => q.path), ['/agenda/pacotes']);
+  p = passo(p, [ok([])]);
+  assert.deepEqual(p.reqs.map((q) => q.path), ['/agenda/horarios-livres', '/agenda/agendamentos', '/agenda/horarios']);
+  assert.equal(p.reqs[0].qs.idProfissional, 'kiel');
+  const post = passo(p, livre('14:00', '14:40'));
+  assert.deepEqual([post.reqs.length, post.reqs[0].m, post.reqs[0].path, post.reqs[0].body.idProfissional, post.reqs[0].body.horaInicio, post.reqs[0].body.idCliente], [1, 'POST', '/agenda', 'kiel', '14:00', 'c1']);
+  let f = passo(post, [ok({ sucesso: true, idAgenda: 'n1' })]).final;
+  assert.deepEqual([f.resultado.ok, f.resultado.agendado, f.resultado.aguardando_confirmacao, f.resultado.proposta_id], [true, true, undefined, undefined]);
+  assert.match(f.resultado.feito, /^Agendado: corte adulto com Kiel em quinta-feira, 10\/12 às 14:00 \(R\$ 90,00\)$/);
+  assert.match(f.resultado.orientacao, /está agendado, numa mensagem só.*o valor ou "abatido do seu pacote", como vieram.*não pergunte se pode confirmar \(já está gravado\) e não termine com pergunta$/);
+  assert.equal(f.efeitos.proposta_upd, undefined);
+  assert.deepEqual([f.efeitos.proposta_nova.acao, f.efeitos.proposta_nova.estado, f.efeitos.proposta_nova.resultado, f.efeitos.proposta_nova.dados.hora], ['agendar', 'executada', { ok: true, code: undefined }, '14:00']);
+  assert.deepEqual([f.efeitos.pedido.direta, f.efeitos.opcoes, f.efeitos.pedido.futuros.map((x) => x.idAgenda), f.efeitos.mensagens.criar.map((x) => x.idAgenda)], [T2, {}, ['n1'], ['n1']]);
+  // Persistir: sem proposta a atualizar ($7 vazio), o estado e o resultado da nova vao em $8 e $9; a proposta comum segue sem eles
+  let ps = g.bvGParams(ent(), f.efeitos, null);
+  assert.deepEqual([ps[4], ps[6], ps[7], ps[8]], ['agendar', '', 'executada', '{"ok":true}']);
+  ps = g.bvGParams(ent(), passo(plano({ toque: undefined }), [ok([])]).final.efeitos, null);
+  assert.deepEqual([ps[4], ps[6], ps[7], ps[8]], ['agendar', '', null, null]);
+
+  // com pacote lido: grava pela secao relida na hora e a conclusao diz o abatimento
+  const SEC = '99999999-9999-4999-8999-999999999999', pac = ok([{ secoes: [{ idProdutoServico: 'sv-corte', idClienteItemPacote: SEC }] }]);
+  p = passo(plano(), [pac]);
+  assert.deepEqual(p.reqs.map((q) => q.path), ['/agenda/horarios-livres', '/agenda/agendamentos', '/agenda/horarios', '/agenda/pacotes']);
+  f = passo(passo(p, [...livre('14:00'), pac]), [ok({ sucesso: true, idAgenda: 'n2' })]).final;
+  assert.match(f.resultado.feito, /às 14:00 \(abatido do seu pacote\)$/);
+  assert.equal(f.efeitos.proposta_nova.estado, 'executada');
+  // leitura do pacote que falhou: nada e gravado direto (sairia avulso sem o cliente ver o valor); o resumo de sempre, com a falha
+  f = passo(plano(), [resp(500, {})]).final;
+  assert.deepEqual([f.resultado.aguardando_confirmacao, f.efeitos.proposta_nova.estado, f.efeitos.falha.motivo, f.efeitos.pedido], [true, undefined, 'graces|sem_resposta', undefined]);
+
+  // 2) sequencia: uma revalidacao, um POST por servico, proposta agendar_conjunto ja executada
+  const ofSeq = { tipo: 'sequencia', em: EM, itens: [{ id: '1', rotulo: '10:00 Kiel', valor: { data: D, itens: [{ idServico: 'sv-corte', servico: 'corte adulto', idProfissional: 'kiel', apelido: 'Kiel', hora: '10:00', minutos: 40, valor: 90 }, { idServico: 'sv-barba', servico: 'barba', idProfissional: 'kiel', apelido: 'Kiel', hora: '10:40', minutos: 20, valor: 50 }] } }] };
+  const seq = (o = {}, ctx = {}) => { const s = plano(o, { opcoes: ofSeq, ...ctx }); return s.reqs ? passo(s, s.reqs.map(() => ok([]))) : s; };
+  p = seq();
+  assert.deepEqual(p.reqs.map((q) => q.path), ['/agenda/horarios-livres', '/agenda/horarios-livres', '/agenda/horarios', '/agenda/horarios']);
+  const seqPost = passo(p, [ok({ horarios: ['10:00'] }), ok({ horarios: ['10:40'] }), ok({ horarios: [] }), ok({ horarios: [] })]);
+  assert.deepEqual([seqPost.reqs[0].m, seqPost.reqs[0].body.horaInicio], ['POST', '10:00']);
+  const seq2 = passo(seqPost, [ok({ sucesso: true, idAgenda: 'q1' })]);
+  f = passo(seq2, [ok({ sucesso: true, idAgenda: 'q2' })]).final;
+  assert.deepEqual([f.resultado.ok, f.efeitos.proposta_nova.acao, f.efeitos.proposta_nova.estado, f.efeitos.proposta_upd, f.efeitos.pedido.direta], [true, 'agendar_conjunto', 'executada', undefined, T2]);
+  assert.match(f.resultado.feito, /^Agendado: corte adulto às 10:00 \(R\$ 90,00\) \+ barba às 10:40 \(R\$ 50,00\) com Kiel em quinta-feira, 10\/12$/);
+  assert.deepEqual(seq({ toque: undefined }).final.resultado.aguardando_confirmacao, true); // sem a prova, o resumo unico de sempre
+
+  // 3) estados finais saem em proposta_nova: falhou, incerta e parcial (nunca proposta_upd: a proposta nao existe no banco)
+  const fim = (r) => [r.final.efeitos.proposta_nova.estado, r.final.efeitos.proposta_upd, r.final.efeitos.pedido.direta, r.final.resultado.ok];
+  assert.deepEqual(fim(passo(post, [resp(409, { code: 'CONFLITO' })])), ['falhou', undefined, T2, false]);
+  const ver = passo(post, [resp(503, {})]);
+  assert.deepEqual(ver.reqs.map((q) => q.path), ['/agenda/agendamentos']); // escrita sem resposta: verifica antes de repetir, como na fase 2 de sempre
+  assert.deepEqual(fim(passo(ver, [resp(500, {})])), ['incerta', undefined, T2, false]);
+  assert.deepEqual(fim(passo(seq2, [resp(409, { code: 'CONFLITO' })])), ['parcial', undefined, T2, false]);
+
+  // 4) horario tomado na hora de gravar: reoferta do mesmo barbeiro e dia, proposta `falhou`, nenhum POST
+  f = passo(passo(plano(), [ok([])]), livre('15:20', '16:00')).final;
+  assert.deepEqual([f.resultado.code, f.resultado.opcoes.map((o) => o.hora), f.efeitos.opcoes.tipo, f.efeitos.proposta_nova.estado, f.efeitos.pedido.direta], ['horario_indisponivel', ['15:20', '16:00'], 'horario', 'falhou', T2]);
+
+  // 5) novo toque idempotente: o horario nao esta livre porque o agendamento do proprio cliente ja esta nele -> feito, sem segundo POST
+  const meu = { idAgenda: 'x1', idServico: 'sv-corte', idProfissional: 'kiel', horaInicio: `${D}T14:00:00` };
+  const reval = passo(plano(), [ok([])]);
+  const idem = passo(reval, [ok({ horarios: ['15:20'] }), ok([meu]), ok({ horarios: [] })]);
+  assert.equal(idem.reqs, undefined);
+  assert.deepEqual([idem.final.resultado.agendado, idem.final.resultado.verificada, idem.final.efeitos.proposta_nova.estado, idem.final.efeitos.pedido.futuros.map((x) => x.idAgenda), idem.final.efeitos.mensagens.criar.map((x) => x.idAgenda)], [true, true, 'executada', ['x1'], ['x1']]);
+  // de outro barbeiro, de outro servico ou em outra hora nao e o dele nesse horario: reoferta
+  for (const outro of [{ idProfissional: 'pedro' }, { idServico: 'sv-barba' }, { horaInicio: `${D}T15:00:00` }]) assert.equal(passo(reval, [ok({ horarios: ['15:20'] }), ok([{ ...meu, ...outro }]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
+  // so no caminho direto: na fase 2 de sempre (sim ao resumo) o horario tomado segue reofertando
+  const f2n = g.bvGPlano(ent({ toque: undefined, id_opcao_horario: undefined, proposta_id: '33333333-3333-4333-8333-333333333333', texto_cliente: 'sim' }), { pedido: ped(), proposta: { id: '33333333-3333-4333-8333-333333333333', acao: 'agendar', dados: reval.st.meta.proposta.dados } }, c);
+  assert.equal(passo(f2n, [ok({ horarios: ['15:20'] }), ok([meu]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
+
+  // 6) a prova e do codigo: id diferente do tocado, oferta diferente (em), oferta de outro tipo ou sem carimbo -> resumo
+  assert.deepEqual(resumo(plano({ toque: `2@${EM}` })), HOJE);
+  assert.deepEqual(resumo(plano({ id_opcao_horario: '2' })), HOJE);
+  assert.deepEqual(resumo(plano({ toque: '1@2026-12-04T14:00:00.000Z' })), HOJE);
+  assert.deepEqual(resumo(plano({ toque: '1@undefined' }, { opcoes: { ...of, em: undefined } })), HOJE);
+  // meus_agendamentos no meio trocou a oferta: o horario ainda resolve pelo pedido (horarios_oferta), mas a oferta atual nao e a tocada
+  assert.deepEqual(resumo(plano({}, { opcoes: { tipo: 'agendamento', em: EM, itens: [] }, pedido: ped({ horarios_oferta: of }) })), HOJE);
+  // 7) cliente que ja tem agendamento futuro: resumo com o aviso (a rede contra o duplicado), mesmo com o toque comprovado
+  f = passo(plano({}, { pedido: ped({ futuros: [{ idAgenda: 'a9', idServico: 'sv-barba', horaInicio: '2026-12-20T09:00:00', servico: 'barba' }] }) }), [ok([])]).final;
+  assert.deepEqual([f.resultado.aguardando_confirmacao, f.resultado.ja_tem, f.efeitos.proposta_nova.estado], [true, 'barba em domingo, 20/12 às 09:00', undefined]);
+  assert.equal(seq({}, { pedido: ped({ futuros: [{ idAgenda: 'a9', idServico: 'sv-barba', horaInicio: '2026-12-20T09:00:00', servico: 'barba' }] }) }).final.resultado.aguardando_confirmacao, true);
+  // futuros nao lidos (varios cadastros com o cadastro escolhido, cadastro feito na conversa): sem base para o aviso, segue pelo resumo
+  assert.deepEqual(resumo(plano({}, { pedido: { idCliente: 'c1' } })), HOJE);
+  // 8) uma tentativa direta por turno: a segunda chamada no mesmo turno nao grava; no turno seguinte a marca nao vale
+  assert.deepEqual(resumo(plano({}, { pedido: ped({ direta: T2 }) })), HOJE);
+  assert.ok(passo(plano({}, { pedido: ped({ direta: T1 }) }), [ok([])]).reqs);
+  // 9) troca de servico e horario de busca de remarcacao (marca `rec`) nunca gravam sem o resumo
+  const agX = { opcao_id: '1', idAgenda: 'a9', idServico: 'sv-barba', servico: 'barba', horaInicio: '2026-12-20T09:00:00', idProfissional: 'kiel', profissional: 'Kiel' };
+  f = passo(plano({ substitui_id_opcao_agendamento: '1' }, { pedido: ped({ agendamentos: [agX] }) }), [ok([])]).final;
+  assert.deepEqual([f.resultado.aguardando_confirmacao, f.efeitos.proposta_nova.acao, f.efeitos.proposta_nova.estado], [true, 'trocar_servico', undefined]);
+  const ofRec = { ...of, itens: [item('1', '14:00', { rec: { idAgenda: 'a9', inicio: '2026-12-20T09:00' } })] };
+  assert.deepEqual(resumo(plano({}, { opcoes: ofRec })), HOJE);
+  // 10) sem cadastro, varios cadastros sem escolha, turno da busca e teto diario: as recusas de sempre, sem nada consultado
+  assert.equal(plano({}, { pedido: { cliente_sem_cadastro: true } }).final.resultado.code, 'cadastre_primeiro');
+  assert.equal(plano({}, { pedido: {} }).final.resultado.code, 'cliente_nao_identificado');
+  assert.equal(plano({}, { pedido: ped({ busca: { turno: T2, n: 2, livre: null, hora: false, outros: false } }) }).final.resultado.code, 'cliente_nao_escolheu');
+  assert.equal(plano({}, { dia: { agendados: 3 } }).final.resultado.motivo, 'limite_agendamentos');
+
+  // 11) clausula petrea: cliente do barbeiro da equipe e horario com barbeiro da equipe transferem antes de qualquer consulta; o
+  // cliente comum, com a mesma chamada, segue para a escrita (controle)
+  for (const ctx of [{ pedido: ped({ ultimo: { humano: 'Jayme' } }) }, { opcoes: { ...of, itens: [item('1', '14:00', { idProfissional: JAY, apelido: 'Jayme' })] } }]) {
+    const e = plano({}, ctx);
+    assert.deepEqual([e.reqs, e.final.resultado.code, e.final.resultado.motivo, e.final.efeitos.pedido.handoff, e.final.efeitos.proposta_nova], [undefined, 'encaminhar_equipe', 'barbeiro_humano', true, undefined]);
+  }
+  assert.deepEqual(seq({}, { pedido: ped({ ultimo: { humano: 'Jayme' } }) }).final.resultado.motivo, 'barbeiro_humano');
+  assert.ok(plano().reqs);
+  // ... e o caminho direto passa pelas barreiras da fase 2: a marca que surge depois da fase 1 (estado do passo) barra antes de consultar
+  const comMarca = (extra) => { const s = plano(); s.st.ctx.pedido = { ...s.st.ctx.pedido, ...extra }; return passo(s, [ok([])]); };
+  f = comMarca({ ultimo: { humano: 'Jayme' } });
+  assert.deepEqual([f.reqs, f.final.resultado.code, f.final.efeitos.proposta_nova.estado, f.final.efeitos.pedido.direta], [undefined, 'barbeiro_humano', 'falhou', T2]);
+  assert.ok(comMarca({}).reqs);
+  // barbeiro de teste nunca e escolhido pelo modelo, com ou sem toque; no TESTE a escrita direta tambem vai ao barbeiro de teste
+  assert.equal(plano({}, { opcoes: { ...of, itens: [item('1', '14:00', { idProfissional: TESTE })] } }).final.resultado.code, 'opcao_desconhecida');
+  const t = passo(plano({}, {}, cfg), [ok([])], cfg);
+  assert.equal(t.reqs[0].qs.idProfissional, TESTE);
+  assert.equal(passo(t, livre('14:00'), cfg).reqs[0].body.idProfissional, TESTE);
+  // "2a vez" e recusado antes de qualquer consulta
+  assert.equal(plano({}, { opcoes: { ...of, itens: [item('1', '14:00', { servico: 'corte 2ª vez' })] } }).final.resultado.code, 'servico_nao_oferecido');
+
+  // texto final: so o de agendar cobra o valor e proibe a pergunta; os demais seguem como eram
+  const ag2 = { opcao_id: '1', idAgenda: 'a9', idServico: 'sv-corte', servico: 'corte adulto', horaInicio: '2026-12-20T09:00:00', idProfissional: 'kiel', profissional: 'Kiel' };
+  const re = g.bvGPlano(ent({ operacao: 'reagendar', id_opcao_agendamento: '1' }), { opcoes: of, pedido: ped({ agendamentos: [ag2], futuros: [] }), dia: {} }, c).final;
+  assert.deepEqual([re.resultado.aguardando_confirmacao, re.efeitos.proposta_nova.acao, re.efeitos.proposta_nova.estado], [true, 'reagendar', undefined]); // remarcar com o toque: resumo, como antes
+  console.log('graces.test.js toque que agenda ok');
 }

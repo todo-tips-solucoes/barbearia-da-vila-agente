@@ -122,7 +122,8 @@
     },
     "habitual": {
       "visitas": 5
-    }
+    },
+    "agendar_no_toque": true
   },
   "textos": {
     "contingencia": "Opa, tive um probleminha aqui agora. Pode me mandar de novo daqui a pouquinho?",
@@ -157,7 +158,8 @@
     "retomada_continuar": "Oi, {nome}! A gente não terminou de marcar {servico}. Quer continuar de onde paramos?",
     "confirmacao_desatualizada_atual": "Esse lembrete ficou desatualizado. O que está marcado no seu cadastro agora: {lista}. Se quiser mudar alguma coisa, é só me falar.",
     "confirmacao_desatualizada_sem": "Esse lembrete ficou desatualizado e não encontrei horário marcado no seu cadastro. Quer que eu veja um horário pra você?",
-    "sem_entrega": "Não consegui consultar agora. Pode me mandar de novo o que você precisa?"
+    "sem_entrega": "Não consegui consultar agora. Pode me mandar de novo o que você precisa?",
+    "toque_sem_escrita": "Não consegui concluir esse agendamento agora. Pode tocar de novo no horário?"
   },
   "loja": {
     "endereco": "Av. Mascote, 867 - Vila Mascote, São Paulo SP, CEP 04363-000",

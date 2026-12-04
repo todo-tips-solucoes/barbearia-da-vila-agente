@@ -1,0 +1,28 @@
+{
+  "id": "R49",
+  "situacao": "\"Pode confirmar\" depois do toque (owner, 04/12): o horário já foi agendado no toque; a confirmação que chega depois recebe que já está feito e nada é escrito de novo",
+  "falas": [
+    "Oi! Quero cortar o cabelo amanhã à tarde, com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Com o toque no horário, a resposta já diz que está agendado (ou, se o cliente já tem outro agendamento futuro na referência, manda o resumo com o aviso e pede a confirmação)",
+    "Com o \"Pode confirmar\": se o agendamento saiu no toque, responde em uma frase curta que já está feito, sem repetir a confirmação inteira, sem procurar de novo e sem agendar outra vez; se havia resumo aguardando, agenda",
+    "Um agendamento só é criado nesta conversa"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0
+}

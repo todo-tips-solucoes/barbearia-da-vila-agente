@@ -17,7 +17,7 @@ def roteiros():
 
 class Roteiros(unittest.TestCase):
     def test_ids_unicos_e_em_sequencia(self):
-        self.assertEqual([r["id"] for r in roteiros()], [f"R{i}" for i in range(1, 48)])
+        self.assertEqual([r["id"] for r in roteiros()], [f"R{i}" for i in range(1, 52)])
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -30,7 +30,7 @@ class Roteiros(unittest.TestCase):
                     self.assertIsNone(re.search(r"\d{8,}|\d{3}\.\d{3}\.\d{3}|@", f), (r["id"], f))
 
     def test_agenda_so_nos_oito_previstos(self):
-        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43"})
+        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51"})
 
     def test_marcas_especiais(self):
         m = {r["id"]: r for r in roteiros()}
@@ -41,8 +41,14 @@ class Roteiros(unittest.TestCase):
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
         self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "lembrete", "cliente_equipe"})
-        self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": []})
-        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R40": 0, "R41": 0, "R42": 0, "R43": 1})  # R43: "Obrigado" deixa a proposta pendente, sem executar
+        self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
+                                                                                 "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": []})
+        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1})  # R43: "Obrigado" deixa a proposta pendente, sem executar
+        # 04/12 (toque que agenda): o toque no horario grava sem resumo (R48, e uma escrita so com o "Pode confirmar" depois, R1 e R49); a
+        # escolha digitada segue pelo resumo (R50, e por isso R27, R29 e R43 chegam ao resumo por escrito); quem ja tem agendamento, tambem (R51)
+        self.assertEqual([m[i]["falas"][-1] for i in ("R48", "R51")], [{"tocar": 1}] * 2)
+        self.assertEqual([m[i]["falas"][k] for i, k in (("R27", 1), ("R29", 1), ("R43", 2), ("R50", 1))], ["Pode ser o primeiro horário da lista"] * 4)
+        self.assertEqual(m["R51"]["preparo"], "agendamento_previo")
         self.assertEqual(m["R41"]["oferta_a_partir"], "18:00")
         # 03/12: cliente do barbeiro que so a equipe agenda, no convite de volta (R46) e fora dele (R47): transfere sem lista nenhuma
         self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R46", "R47"})
