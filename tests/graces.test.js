@@ -820,6 +820,84 @@ console.log('graces.test.js ultimo atendimento ok');
   assert.equal(rj.resultado.code, 'encaminhar_equipe');
   assert.equal(rj.efeitos.pedido.handoff, true);
   assert.equal(rj.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_humano');
+  { // Cliente do barbeiro so da equipe (owner, 03/12; pedido.ultimo.humano): horario NOVO e com a equipe, por barreira em codigo, na
+    // busca (nenhuma chamada a agenda), na fase 1 e na fase 2. Remarcar e cancelar o que existe e as consultas seguem. Sem
+    // ultimo.humano, nada muda: cada caso roda tambem com o cliente comum, e o que ele recebe esta na ultima coluna.
+    const S2 = '23f2faf7-e848-45e3-b822-ef16af69a2df', D = '2026-10-20', HUM = { humano: 'Jayme' };
+    const pc = { ...cj, ambiente: 'producao', redirecionar: false, escritaLiberada: true, testeLiberado: false, textos: { encaminhar_equipe: 'TXT' } };
+    const ent = (o) => { const n = g.bvGNormalizar({ ...base, ambiente: 'producao', ...o }, pc); assert.ok(n.ok, JSON.stringify(n)); return n.in; };
+    const corte = { idServico: S, nome: 'corte adulto', opcao_id: '1' }, barba = { idServico: S2, nome: 'barba', opcao_id: '2' };
+    const svs = { tipo: 'servico', itens: [{ id: '1', rotulo: 'corte', valor: { idServico: S, nome: 'corte adulto' } }, { id: '2', rotulo: 'barba', valor: { idServico: S2, nome: 'barba' } }] };
+    const hora = { tipo: 'horario', itens: [{ id: '1', rotulo: '10:00', valor: { data: D, hora: '10:00', idProfissional: 'b1', apelido: 'Pedro', idServico: S2, servico: 'barba', preco: 50, minutos: 30 } }] };
+    const horaCorte = { ...hora, itens: [{ ...hora.itens[0], valor: { ...hora.itens[0].valor, idServico: S, servico: 'corte adulto' } }] };
+    const seq = { tipo: 'sequencia', itens: [{ id: '1', rotulo: '10:00 Pedro', valor: { data: D, itens: [{ idServico: S, servico: 'corte adulto', idProfissional: 'b1', apelido: 'Pedro', hora: '10:00', minutos: 40, valor: 90 }, { idServico: S2, servico: 'barba', idProfissional: 'b1', apelido: 'Pedro', hora: '10:40', minutos: 30, valor: 50 }] } }] };
+    const modos = { tipo: 'modo_encadeamento', itens: [{ id: '1', rotulo: 'Outro dia', valor: 'outro_dia' }, { id: '2', rotulo: 'Barbeiros diferentes', valor: 'barbeiros_diferentes' }] };
+    const agP = { opcao_id: '1', idAgenda: 'a1', horaInicio: '2026-10-23T10:00:00', idServico: S, servico: 'corte adulto', idProfissional: 'b1', profissional: 'Pedro' };
+    const ags = { agendamentos: [agP] };
+    // um agendar aguardando o sim (nascido antes da marca) e o pedido de cancelar o agendamento que ele ja tem: viraria remarcacao (mesmo
+    // servico) ou troca (outro servico) para o horario pendente, que e horario novo
+    const pend = (idServico, servico) => ({ pendente: { acao: 'agendar', dados: { idCliente: 'c1', idServico, servico, idProfissional: 'b1', barbeiro: 'Pedro', data: D, hora: '09:20', valor: 90, minutos: 40, resumo: 'r' } } });
+    const PROF = ['/servicos/profissionais'], PROF2 = [...PROF, ...PROF], LIVRE = ['/agenda/horarios-livres', '/agenda/horarios'], PAC = ['/agenda/pacotes'];
+    const casos = [ // [chamada, oferta guardada, pedido a mais, encaminha quando o cliente e da equipe, o que o cliente comum recebe, contexto a mais]
+      [{ operacao: 'horarios_livres', id_opcao_servico: '1', qualquer: true, data: D }, svs, {}, true, PROF],
+      [{ operacao: 'horarios_livres', data: D }, {}, {}, true, ['servico_nao_escolhido', false]], // sem servico: antes de servico_nao_escolhido
+      [{ operacao: 'horarios_livres', id_opcoes_servicos: ['1', '2'], data: D }, svs, {}, true, PROF2], // sequencia
+      [{ operacao: 'horarios_livres', id_opcao: '2', data: D }, modos, { servicos: [corte, barba] }, true, PROF2], // resposta a "barbeiros diferentes"
+      [{ operacao: 'horarios_livres', id_opcao_servico: '1', data: D }, hora, { servico: corte, busca: { turno: T2, n: 1, chave: 'outra' } }, true, ['lista_ja_definida', false]], // antes da trava da lista do turno
+      [{ operacao: 'horarios_livres', id_opcao_servico: '1', id_opcao_barbeiro: '3', data: D }, svs, { barbeiros: [{ opcao_id: '3', idProfissional: 'b1', apelido: 'Pedro' }] }, true, LIVRE], // outro barbeiro, informado
+      [{ operacao: 'horarios_livres', id_opcao_servico: '1', data: D }, svs, { barbeiro: { idProfissional: 'b1', apelido: 'Pedro' } }, true, LIVRE], // outro barbeiro, ja escolhido na conversa
+      [{ operacao: 'horarios_livres', id_opcao_servico: '1', qualquer: true, data: D, periodo: 'manha' }, svs, {}, true, PROF],
+      [{ operacao: 'horarios_livres', id_opcao_servico: '1', qualquer: true, data: D, hora: '10:00' }, svs, {}, true, PROF],
+      [{ operacao: 'horarios_livres', id_opcao_agendamento: '1', id_opcao_servico: '2', data: '2026-10-23' }, svs, ags, true, LIVRE], // servico a mais no dia do agendamento
+      // id_opcao_agendamento preenchido nao abre a busca de horario novo: o que nao resolve, e o que vem junto de sequencia ou de modo
+      [{ operacao: 'horarios_livres', id_opcao_agendamento: '9', id_opcao_servico: '1', qualquer: true, data: D }, svs, ags, true, PROF],
+      [{ operacao: 'horarios_livres', id_opcao_agendamento: '9', qualquer: true, data: D }, {}, { ...ags, servico: corte }, true, PROF],
+      [{ operacao: 'horarios_livres', id_opcao_agendamento: '1', id_opcoes_servicos: ['1', '2'], data: D }, svs, ags, true, PROF2],
+      [{ operacao: 'horarios_livres', id_opcao_agendamento: '1', id_opcao: '2', data: D }, modos, { ...ags, servicos: [corte, barba] }, true, PROF2],
+      [{ operacao: 'agendar', id_opcao_horario: '1' }, hora, {}, true, PAC], // horario ofertado antes de ultimo.humano existir
+      [{ operacao: 'agendar', id_opcao_horario: '1' }, seq, {}, true, [...PAC, ...PAC]], // sequencia ofertada antes
+      [{ operacao: 'agendar', id_opcao_horario: '1', substitui_id_opcao_agendamento: '1' }, hora, ags, true, PAC], // trocar o servico tambem e com a equipe
+      [{ operacao: 'cancelar', id_opcao_agendamento: '1' }, {}, ags, true, [true, false], pend(S, 'corte adulto')], // cliente comum: vira a remarcacao
+      [{ operacao: 'cancelar', id_opcao_agendamento: '1' }, {}, ags, true, [true, false], pend(S2, 'barba')], // cliente comum: vira a troca
+      [{ operacao: 'horarios_livres', id_opcao_agendamento: '1', data: '2026-10-26' }, {}, ags, false, LIVRE], // remarcar o que ja existe, com outro barbeiro
+      [{ operacao: 'horarios_livres', id_opcao_agendamento: '1', id_opcao_servico: '1', data: '2026-10-26' }, svs, ags, false, LIVRE], // idem, com o servico do agendamento informado
+      [{ operacao: 'reagendar', id_opcao_agendamento: '1', id_opcao_horario: '1' }, horaCorte, ags, false, [true, false]],
+      [{ operacao: 'cancelar', id_opcao_agendamento: '1' }, {}, ags, false, [true, false]], // sem agendar pendente: o cancelar de sempre
+      [{ operacao: 'listar_servicos' }, {}, {}, false, ['/agenda/servicos']],
+      [{ operacao: 'meus_agendamentos' }, {}, {}, false, ['/agenda/agendamentos']],
+    ];
+    const rodar = (o, opcoes, mais, ultimo, extra = {}) => g.bvGPlano(ent(o), { opcoes, pedido: { identificado: true, idCliente: 'c1', cliente_nome: 'Ana', cliente_sem_cadastro: false, ultimo, ...mais }, ...extra }, pc);
+    const visto = (r) => (r.reqs ? r.reqs.map((q) => q.path) : [r.final.resultado.code || r.final.resultado.ok, !!r.final.efeitos.handoff]);
+    for (const [o, opcoes, mais, encaminha, comum, extra] of casos) {
+      const r = rodar(o, opcoes, mais, HUM, extra), t = JSON.stringify([o, Object.keys(mais), Object.keys(extra || {})]);
+      assert.deepEqual(visto(rodar(o, opcoes, mais, null, extra)), comum, t); // controle: o cliente comum segue o fluxo de sempre
+      if (!encaminha) { assert.deepEqual(visto(r), comum, t); continue; }
+      assert.equal(r.reqs, undefined, t); // nada e consultado na agenda
+      assert.equal(r.final.resultado.code, 'encaminhar_equipe', t);
+      assert.deepEqual([r.final.resultado.code, r.final.resultado.motivo, r.final.resultado.texto, r.final.efeitos.pedido.handoff, !!r.final.efeitos.handoff.queueId, r.final.efeitos.falha.motivo, r.final.efeitos.proposta_nova],
+        ['encaminhar_equipe', 'barbeiro_humano', 'TXT', true, true, 'encaminhar_equipe|barbeiro_humano', undefined], t);
+      // turno de retorno do atendimento humano: nada devolve a conversa a equipe (bvgSemRetransferir), e a orientacao e a deste cliente
+      const v = rodar(o, opcoes, { ...mais, retorno: T2 }, HUM, extra).final;
+      assert.deepEqual([v.resultado.code, v.efeitos.handoff, v.efeitos.pedido.handoff, v.efeitos.falha.motivo], ['equipe_neste_turno', undefined, undefined, 'retorno_sem_transferir|barbeiro_humano'], t);
+      assert.match(v.resultado.orientacao, /O agendamento novo deste cliente é feito pela equipe.*não consegue marcar um horário novo para ele, sem dizer nome de barbeiro.*\(ver, remarcar ou cancelar um horário que ele já tem, ou tirar dúvidas\)\. Não ofereça marcar nem buscar horário, não prometa que a equipe ou alguém vai responder e não diga que o pedido ficou ou está com a equipe$/, t);
+      assert.doesNotMatch(v.resultado.orientacao, /ver, marcar|Jayme/, t);
+    }
+    // fase 2: a proposta de agendamento novo nascida antes da marca nao e escrita (falha como a de barbeiro so da equipe, sem chamada);
+    // a de remarcar o que ja existe segue. Para o cliente comum, todas seguem.
+    const dAg = { idCliente: 'c1', idServico: S, servico: 'corte adulto', idProfissional: 'b1', barbeiro: 'Pedro', data: D, hora: '10:00' };
+    const props = [['agendar', dAg, true], ['agendar_conjunto', { idCliente: 'c1', itens: [{ ...dAg, ordem: 1 }, { ...dAg, ordem: 2, idServico: S2, servico: 'barba', hora: '10:40' }] }, true],
+      ['trocar_servico', { ...dAg, idServico: S2, servico: 'barba', antigo: { idAgenda: 'a1', horaInicio: '2026-10-23T10:00:00' } }, true],
+      ['reagendar', { ...dAg, idAgenda: 'a1', horaInicio: '2026-10-23T10:00:00' }, false]];
+    for (const [acao, dados, barra] of props) {
+      const fase2 = (ultimo) => g.bvGPlano(ent({ operacao: acao === 'reagendar' ? 'reagendar' : 'agendar', proposta_id: PJ }), { pedido: { idCliente: 'c1', ultimo }, proposta: { id: PJ, acao, dados } }, pc);
+      assert.ok(fase2(null).reqs, acao);
+      const r = fase2(HUM);
+      if (!barra) { assert.ok(r.reqs, acao); continue; }
+      assert.equal(r.reqs, undefined, acao);
+      assert.deepEqual([r.reqs, r.final.resultado.code, r.final.efeitos.proposta_upd, /chame transferir_atendimento$/.test(r.final.resultado.orientacao)],
+        [undefined, 'barbeiro_humano', { id: PJ, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_humano' } }, true], acao);
+    }
+  }
 }
 console.log('graces.test.js jayme ok');
 
@@ -2212,6 +2290,12 @@ console.log('graces.test.js segunda analise ok');
   const r = g.bvGPlano(ent, { pedido: { idCliente: 'c1', retorno: ent.turno_id } }, cfg).final;
   assert.deepEqual([r.resultado.ok, r.resultado.code, r.efeitos.handoff, r.efeitos.pedido.handoff, r.resultado.texto], [false, 'equipe_neste_turno', undefined, undefined, undefined]);
   assert.match(r.resultado.orientacao, /sem dizer nome de barbeiro e sem prometer retorno da equipe/);
+  assert.match(r.resultado.orientacao, /ofereça o que você faz \(ver, marcar, remarcar ou cancelar horário\)$/); // cliente comum: como era
+  // cliente que so a equipe agenda (03/12): a orientacao sem "marcar" so sai quando o motivo e o agendamento dele (bloco "jayme");
+  // atraso, pedido de pessoa e os demais motivos levam a orientacao de todo mundo
+  const rE = g.bvGPlano(ent, { pedido: { idCliente: 'c1', retorno: ent.turno_id, ultimo: { humano: 'Jayme' } } }, cfg).final;
+  assert.equal(rE.resultado.code, 'equipe_neste_turno');
+  assert.equal(rE.resultado.orientacao, r.resultado.orientacao);
   assert.deepEqual([r.efeitos.falha.motivo, r.efeitos.falha.code], ['retorno_sem_transferir|pediu_pessoa', 'equipe_neste_turno']);
   // fim de estagio (bvGPasso) que passaria para a equipe: sai a transferencia, fica o resto dos efeitos (proposta fechada)
   const fimEquipe = { final: { resultado: { ok: false, code: 'encaminhar_equipe', motivo: 'pacote', texto: 'x' }, efeitos: { pedido: { handoff: true }, handoff: { queueId: 78 }, falha: { operacao: 'cancelar' }, proposta_upd: { id: 'p1', estado: 'falhou' } } } };
@@ -2814,6 +2898,12 @@ console.log('graces.test.js segunda analise ok');
   const idf = g.bvGPasso(g.bvGPasso(g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), null, c).st, [ok([{ idCliente: 'c1', nomeCliente: 'Paulo' }])], c).st,
     [ok([]), ok([{ idAgenda: 'serie', idServico: 's1', horaInicio: '2026-11-28T11:20:00', descricaoServico: 'corte adulto', idProfissional: 'b1', profissional: 'Pedro Henrique', recorrente: true }])], c).final;
   assert.deepEqual(idf.efeitos.pedido.futuros, [{ idAgenda: 'serie', idServico: 's1', horaInicio: '2026-11-28T11:20:00', servico: 'corte adulto', idProfissional: 'b1', recorrente: true }]);
+  // cliente do barbeiro que so a equipe agenda (03/12), com o agendamento recusado sendo de OUTRO barbeiro: remarcar o que existe segue
+  // (so com a data e pelo `rec`); com a recusa vencida, a busca so com o servico e horario novo e vai para a equipe
+  const daEquipe = (extra = {}) => ped({ ultimo: { humano: 'Jayme' }, ...extra });
+  doRecusado(busca(daEquipe()));
+  doRecusado(busca(daEquipe(), { id_opcao_agendamento: 'rec' }));
+  assert.equal(busca(daEquipe({ servico: { idServico: 's1', nome: 'corte adulto', opcao_id: '1' } }), { qualquer: true }, AGORA + 3 * 3600000).final.resultado.code, 'encaminhar_equipe');
   console.log('graces.test.js remarcar depois de recusar o lembrete ok');
 }
 
