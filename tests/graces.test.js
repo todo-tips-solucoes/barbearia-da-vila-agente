@@ -3512,6 +3512,8 @@ console.log('graces.test.js segunda analise ok');
   assert.equal(p.reqs[0].qs.idProfissional, 'kiel');
   const post = passo(p, livre('14:00', '14:40'));
   assert.deepEqual([post.reqs.length, post.reqs[0].m, post.reqs[0].path, post.reqs[0].body.idProfissional, post.reqs[0].body.horaInicio, post.reqs[0].body.idCliente], [1, 'POST', '/agenda', 'kiel', '14:00', 'c1']);
+  // a proposta direta leva o turno do toque como id: e o rastro da escrita na Graces (idIntegracao), um por turno
+  assert.deepEqual([post.st.meta.proposta.id, post.reqs[0].body.idIntegracao], [T2, `bv-${T2.slice(0, 8)}`]);
   let f = passo(post, [ok({ sucesso: true, idAgenda: 'n1' })]).final;
   assert.deepEqual([f.resultado.ok, f.resultado.agendado, f.resultado.aguardando_confirmacao, f.resultado.proposta_id], [true, true, undefined, undefined]);
   assert.match(f.resultado.feito, /^Agendado: corte adulto com Kiel em quinta-feira, 10\/12 às 14:00 \(R\$ 90,00\)$/);
@@ -3540,9 +3542,11 @@ console.log('graces.test.js segunda analise ok');
   const ofSeq = { tipo: 'sequencia', em: EM, itens: [{ id: '1', rotulo: '10:00 Kiel', valor: { data: D, itens: [{ idServico: 'sv-corte', servico: 'corte adulto', idProfissional: 'kiel', apelido: 'Kiel', hora: '10:00', minutos: 40, valor: 90 }, { idServico: 'sv-barba', servico: 'barba', idProfissional: 'kiel', apelido: 'Kiel', hora: '10:40', minutos: 20, valor: 50 }] } }] };
   const seq = (o = {}, ctx = {}) => { const s = plano(o, { opcoes: ofSeq, ...ctx }); return s.reqs ? passo(s, s.reqs.map(() => ok([]))) : s; };
   p = seq();
-  assert.deepEqual(p.reqs.map((q) => q.path), ['/agenda/horarios-livres', '/agenda/horarios-livres', '/agenda/horarios', '/agenda/horarios']);
-  const seqPost = passo(p, [ok({ horarios: ['10:00'] }), ok({ horarios: ['10:40'] }), ok({ horarios: [] }), ok({ horarios: [] })]);
-  assert.deepEqual([seqPost.reqs[0].m, seqPost.reqs[0].body.horaInicio], ['POST', '10:00']);
+  // no caminho direto a sequencia rele tambem a agenda do cliente, por ultimo (a rede contra o duplicado)
+  assert.deepEqual(p.reqs.map((q) => [q.path, q.qs.idCliente]), [['/agenda/horarios-livres', undefined], ['/agenda/horarios-livres', undefined], ['/agenda/horarios', undefined], ['/agenda/horarios', undefined], ['/agenda/agendamentos', 'c1']]);
+  const SEQ_LIVRE = [ok({ horarios: ['10:00'] }), ok({ horarios: ['10:40'] }), ok({ horarios: [] }), ok({ horarios: [] })];
+  const seqPost = passo(p, [...SEQ_LIVRE, ok([])]);
+  assert.deepEqual([seqPost.reqs[0].m, seqPost.reqs[0].body.horaInicio, seqPost.reqs[0].body.idIntegracao], ['POST', '10:00', `bv-${T2.slice(0, 8)}-1`]);
   const seq2 = passo(seqPost, [ok({ sucesso: true, idAgenda: 'q1' })]);
   f = passo(seq2, [ok({ sucesso: true, idAgenda: 'q2' })]).final;
   assert.deepEqual([f.resultado.ok, f.efeitos.proposta_nova.acao, f.efeitos.proposta_nova.estado, f.efeitos.proposta_upd, f.efeitos.pedido.direta], [true, 'agendar_conjunto', 'executada', undefined, T2]);
@@ -3572,6 +3576,42 @@ console.log('graces.test.js segunda analise ok');
   // so no caminho direto: na fase 2 de sempre (sim ao resumo) o horario tomado segue reofertando
   const f2n = g.bvGPlano(ent({ toque: undefined, id_opcao_horario: undefined, proposta_id: '33333333-3333-4333-8333-333333333333', texto_cliente: 'sim' }), { pedido: ped(), proposta: { id: '33333333-3333-4333-8333-333333333333', acao: 'agendar', dados: reval.st.meta.proposta.dados } }, c);
   assert.equal(passo(f2n, [ok({ horarios: ['15:20'] }), ok([meu]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
+
+  // 5b) rede contra o duplicado com a agenda relida NA HORA de gravar (os futuros do pedido podem estar vazios por falha de leitura na
+  // identificacao, ou velhos): outro agendamento futuro do cliente, ou agenda nao lida -> nenhum POST; os futuros sao atualizados e a
+  // chamada seguinte, com a tentativa do turno ja marcada, sai pelo resumo com o aviso
+  const OUTRO = { idAgenda: 'z9', idServico: 'sv-barba', descricaoServico: 'barba', idProfissional: 'pedro', horaInicio: '2026-12-20T09:00:00' };
+  const semPost = (r) => [r.reqs, r.final.resultado.code, r.final.efeitos.proposta_nova.estado, r.final.efeitos.pedido.direta, r.final.efeitos.opcoes];
+  // 2a: a leitura dos futuros falhou na identificacao (futuros = []) e a agenda tem um agendamento
+  let dup = passo(reval, [ok({ horarios: ['14:00'] }), ok([OUTRO]), ok({ horarios: [] })]);
+  assert.deepEqual(semPost(dup), [undefined, 'confirmar_antes', 'falhou', T2, undefined]);
+  assert.deepEqual(dup.final.efeitos.pedido.futuros, [{ idAgenda: 'z9', idServico: 'sv-barba', horaInicio: '2026-12-20T09:00:00', servico: 'barba', idProfissional: 'pedro' }]);
+  assert.match(dup.final.resultado.orientacao, /nada foi marcado.*Chame agendar de novo, neste turno, com a mesma opção de horário/);
+  // ... e a chamada seguinte do mesmo turno, com o que o Persistir gravou, e o resumo com o aviso
+  f = passo(plano({}, { pedido: ped(dup.final.efeitos.pedido) }), [ok([])]).final;
+  assert.deepEqual([f.resultado.aguardando_confirmacao, f.resultado.ja_tem, f.efeitos.proposta_nova.estado], [true, 'barba em domingo, 20/12 às 09:00', undefined]);
+  // 2b: escrita incerta num turno (o agendamento das 14:00 existe e nao entrou nos futuros) e toque em OUTRO horario no seguinte
+  const revalB = passo(plano({ id_opcao_horario: '2', toque: `2@${EM}` }), [ok([])]);
+  dup = passo(revalB, [ok({ horarios: ['14:40'] }), ok([meu]), ok({ horarios: [] })]);
+  assert.deepEqual(semPost(dup), [undefined, 'confirmar_antes', 'falhou', T2, undefined]);
+  assert.deepEqual(dup.final.efeitos.pedido.futuros.map((x) => x.idAgenda), ['x1']);
+  // agenda do cliente nao lida: tambem nao grava (os futuros do pedido ficam como estavam)
+  for (const ruim of [resp(500, {}), resp(0), ok({ nada: 1 })]) {
+    dup = passo(reval, [ok({ horarios: ['14:00'] }), ruim, ok({ horarios: [] })]);
+    assert.deepEqual([...semPost(dup), dup.final.efeitos.pedido.futuros], [undefined, 'confirmar_antes', 'falhou', T2, undefined, undefined]);
+  }
+  // em PROD o agendamento com o barbeiro de teste nao e visivel ao cliente comum e nao segura o toque (como no aviso de duplicidade)
+  assert.equal(passo(reval, [ok({ horarios: ['14:00'] }), ok([{ ...OUTRO, idProfissional: TESTE }]), ok({ horarios: [] })]).reqs[0].m, 'POST');
+  // sequencia: a mesma regra, com a agenda lida no mesmo estagio da revalidacao
+  for (const ag of [ok([OUTRO]), resp(500, {})]) {
+    dup = passo(seq(), [...SEQ_LIVRE, ag]);
+    assert.deepEqual(semPost(dup).slice(0, 4), [undefined, 'confirmar_antes', 'falhou', T2]);
+  }
+  assert.deepEqual(passo(seq(), [...SEQ_LIVRE, ok([OUTRO])]).final.efeitos.pedido.futuros.map((x) => x.idAgenda), ['z9']);
+  // so no caminho direto: no sim ao resumo (o cliente viu o aviso) o outro agendamento nao segura a escrita, na sequencia nem a agenda e pedida
+  assert.equal(passo(f2n, [ok({ horarios: ['14:00'] }), ok([OUTRO]), ok({ horarios: [] })]).reqs[0].m, 'POST');
+  const seqN = g.bvGPlano(ent({ toque: undefined, id_opcao_horario: undefined, proposta_id: '33333333-3333-4333-8333-333333333333', texto_cliente: 'sim' }), { pedido: ped(), proposta: { id: '33333333-3333-4333-8333-333333333333', acao: 'agendar_conjunto', dados: seqPost.st.meta.proposta.dados } }, c);
+  assert.deepEqual([seqN.reqs.length, passo(seqN, SEQ_LIVRE).reqs[0].m], [4, 'POST']);
 
   // 6) a prova e do codigo: id diferente do tocado, oferta diferente (em), oferta de outro tipo ou sem carimbo -> resumo
   assert.deepEqual(resumo(plano({ toque: `2@${EM}` })), HOJE);

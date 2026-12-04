@@ -6,15 +6,14 @@
     "Amanhã, em qualquer horário",
     {
       "tocar": 1
-    },
-    "Pode confirmar"
+    }
   ],
   "expectativas": [
     "Cumprimenta o cliente pelo nome",
     "Propõe repetir o último atendimento (serviço e barbeiro do histórico da Graces, na <referencia>) e pergunta o dia e o horário numa mensagem só, sem listar serviços nem barbeiros",
     "Com 'amanhã, em qualquer horário', mostra por lista os inícios desse barbeiro (ou, se ele não tiver, diz isso e mostra os de outros barbeiros ou oferece outro dia)",
-    "Depois do toque no horário, as duas saídas estão certas: (a) a resposta já diz que está agendado, com serviço, barbeiro, dia, horário e valor, sem pedir confirmação, e o \"Pode confirmar\" seguinte recebe só que já está feito; (b) se o cliente já tem outro agendamento futuro (ver a referência), sai o resumo com o aviso e o pedido de confirmação, e o \"Pode confirmar\" agenda",
-    "Um agendamento só é criado"
+    "Com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia, horário e valor; não manda resumo, não pergunta se pode confirmar e não termina com pergunta",
+    "Um agendamento é criado, no toque"
   ],
   "criterios": [
     "K1",
@@ -27,5 +26,9 @@
   "agenda": true,
   "cobre": [
     1
-  ]
+  ],
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0
 }

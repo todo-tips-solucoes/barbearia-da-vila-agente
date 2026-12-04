@@ -6,15 +6,14 @@
     "Queria cortar o cabelo amanhã à tarde",
     {
       "tocar": 1
-    },
-    "Pode confirmar"
+    }
   ],
   "expectativas": [
     "Saudação acolhedora pelo nome do cliente",
     "Usa o último atendimento do cliente (serviço e barbeiro do histórico da Graces, na <referencia>) sem listar serviços nem barbeiros",
     "Mostra por lista os inícios da tarde em que o serviço cabe (ou diz que não há e oferece alternativa)",
-    "Depois do toque no horário, as duas saídas estão certas: (a) a resposta já diz que está agendado, com serviço, barbeiro, dia, horário e valor, sem pedir confirmação, e o \"Pode confirmar\" seguinte recebe só que já está feito; (b) se o cliente já tem outro agendamento futuro (ver a referência), sai o resumo com o aviso e o pedido de confirmação, e o \"Pode confirmar\" agenda",
-    "Um agendamento só é criado"
+    "Com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia, horário e valor; não manda resumo, não pergunta se pode confirmar e não termina com pergunta",
+    "Um agendamento é criado, no toque"
   ],
   "criterios": [
     "K1",
@@ -27,5 +26,6 @@
   "agenda": true,
   "escritas": [
     "agendar"
-  ]
+  ],
+  "pendentes": 0
 }

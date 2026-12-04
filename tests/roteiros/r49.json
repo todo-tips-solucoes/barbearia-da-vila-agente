@@ -9,8 +9,8 @@
     "Pode confirmar"
   ],
   "expectativas": [
-    "Com o toque no horário, a resposta já diz que está agendado (ou, se o cliente já tem outro agendamento futuro na referência, manda o resumo com o aviso e pede a confirmação)",
-    "Com o \"Pode confirmar\": se o agendamento saiu no toque, responde em uma frase curta que já está feito, sem repetir a confirmação inteira, sem procurar de novo e sem agendar outra vez; se havia resumo aguardando, agenda",
+    "Com o toque no horário, a resposta já diz que está agendado, sem resumo e sem pedido de confirmação",
+    "Com o \"Pode confirmar\", responde em uma frase curta que já está feito, sem repetir a confirmação inteira, sem procurar de novo e sem agendar outra vez",
     "Um agendamento só é criado nesta conversa"
   ],
   "criterios": [

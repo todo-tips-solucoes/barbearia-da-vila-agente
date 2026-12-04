@@ -390,18 +390,27 @@ function bvSemLastro(textos, lastro, comProposta = false) {
 // em codigo, chamada pelo Compor. textos: o que sairia para o cliente; direta: a proposta gravada neste turno ({ estado, dados }, do
 // Reler opcoes; so `executada`, `parcial` e `incerta`); toque: a prova do fluxo; resumo: a ferramenta devolveu resumo neste turno;
 // feita: ha acao concluida ha pouco no contexto; lastro: bvLastro.
-// -> { feito }: gravou, e o texto pergunta (pedir confirmacao do que ja esta gravado e o pior desfecho; a frase do encaminhamento a
-//    equipe pode perguntar), nao afirma ou nao cita o dia e a hora gravados: sai a mensagem montada dos dados da escrita.
-// -> { falso: true }: toque comprovado, nada gravado, nenhum resumo, e o texto afirma uma escrita que a agenda nao sustenta. O texto
-//    que passa a conversa para a equipe fica como veio (a ferramenta transferiu: teto do dia, barreiras).
-function bvSaidaDoToque(textos, { direta, toque, resumo, feita, lastro }) {
+// ofertaNova: a oferta mudou neste turno.
+// -> { feito }: gravou, e o texto pergunta ou pede confirmacao, com ou sem "?" (pedir confirmacao do que ja esta gravado e o pior
+//    desfecho; a frase do encaminhamento a equipe pode perguntar), nao afirma ou nao cita o dia e a hora gravados: sai a mensagem
+//    montada dos dados da escrita.
+// -> { falso: true }: toque comprovado, nada gravado, nenhum resumo, e o texto da o horario por certo sem a agenda sustentar: afirma
+//    uma escrita, diz que esta garantido ou que espera o cliente, ou cita dia e hora numa resposta sem pergunta nenhuma ("Tudo certo
+//    para quinta-feira, 10/12, às 15:40!"; com pergunta, e oferta ou pedido de confirmacao). Fica como veio o texto que passa a conversa para a equipe (a ferramenta transferiu) e o do
+//    turno em que a oferta mudou (horario tomado: "esse horario acabou de ser reservado, tenho estes").
+const BV_PEDE_CONFIRMAR = /(?:^|[^a-z])confirm(?:a|e|ar|em|am|acao)(?:$|[^a-z])/;
+const BV_DA_POR_CERTO = /(?:^|[^a-z])(?:garantid[oa]s?|te espero)(?:$|[^a-z])/;
+function bvSaidaDoToque(textos, { direta, toque, resumo, feita, lastro, ofertaNova }) {
   const fs = (Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvFrases(String(t || ''))), d = (direta && direta.dados) || {};
+  const norm = (f) => bvNormalizarDescricao(f).toLowerCase();
   if (direta && direta.estado === 'executada' && d.resumo) {
     const x = (Array.isArray(d.itens) ? d.itens : [d])[0] || {};
-    const ruim = !fs.some(bvFraseAfirma) || fs.some((f) => f.includes('?') && !bvPrometeEquipe(f)) || !bvCitados(fs.join(' ')).includes(bvParDe(`${x.data}T${x.hora}`));
+    const ruim = !fs.some(bvFraseAfirma) || fs.some((f) => (f.includes('?') || BV_PEDE_CONFIRMAR.test(norm(f))) && !bvPrometeEquipe(f)) || !bvCitados(fs.join(' ')).includes(bvParDe(`${x.data}T${x.hora}`));
     return ruim ? { feito: `Agendado! ${d.resumo}.` } : {};
   }
-  const falso = !!toque && !direta && !resumo && !feita && !fs.some(bvPrometeEquipe) && fs.some((f) => bvFraseAfirma(f) && !bvCitados(f).some((p) => lastro.has(p)));
+  const semPergunta = !fs.some((f) => f.includes('?'));
+  const certo = (f) => !f.includes('?') && !bvNegou(f) && (bvAfirma(f) || BV_DA_POR_CERTO.test(norm(f)) || (semPergunta && bvCitados(f).length > 0));
+  const falso = !!toque && !direta && !resumo && !feita && !ofertaNova && !fs.some(bvPrometeEquipe) && fs.some((f) => certo(f) && !bvCitados(f).some((p) => lastro.has(p)));
   return falso ? { falso } : {};
 }
 // A mensagem e so um cumprimento ("Bom dia tudo bem") ou um sinal sem conteudo (".", "?")?
@@ -657,17 +666,22 @@ function bvEscolhaNaLista(itens, opcoes, direto = '') {
 }
 // Prova do toque (owner, 04/12): o toque no horario e a ultima etapa do agendamento e grava sem resumo. O toque volta so como o texto
 // do titulo, sem dizer de qual lista: a prova exige a oferta atual de horarios, carimbada (`em`); o turno feito so de toques numa
-// mesma opcao, com id certo; nenhuma corrida; o titulo numa lista enviada DEPOIS de a oferta nascer e em nenhuma lista anterior do
-// historico (segunda e terca tem "15:00": o toque na lista antiga nao grava em outro dia). hist: mensagens da sessao, com `lista`
-// ([{ id, rotulo }], do Ler contexto). Na duvida devolve '' e a ferramenta segue pelo resumo. -> "<id>@<em>" ou ''.
+// mesma opcao, com id certo e hora de chegada (sem ela nao da para saber se houve corrida); nenhuma corrida; a ULTIMA mensagem do
+// agente e uma lista desta oferta (depois de "e amanhã?" e de uma pergunta em texto, "15:00" digitado responde a pergunta, nao a
+// lista de hoje); o titulo numa lista enviada DEPOIS de a oferta nascer e em nenhuma lista anterior do historico (segunda e terca tem
+// "15:00": o toque na lista antiga nao grava em outro dia). hist: mensagens da sessao, em ordem, com `lista` ([{ id, rotulo }], do
+// Ler contexto). O titulo exato digitado em resposta a lista vale como o toque (o canal entrega os dois iguais). Na duvida devolve
+// '' e a ferramenta segue pelo resumo. -> "<id>@<em>" ou ''.
 // shortcut: lista fora das mensagens do contexto nao e vista; upgrade: o id da lista respondida (stanzaID) na recepcao.
 function bvToqueDireto(itens, opcoes, hist) {
   const ts = bvToques(itens, opcoes), o = ts.length ? ts[0].o : null, em = Date.parse(opcoes && opcoes.em);
-  if (!o || !['horario', 'sequencia'].includes(opcoes.tipo) || ts.length !== itens.length || ts.some((x) => x.o !== o) || bvCorrida(itens, hist)) return '';
+  if (!o || !['horario', 'sequencia'].includes(opcoes.tipo) || ts.length !== itens.length || ts.some((x) => x.o !== o)
+    || itens.some((i) => !Number.isFinite(Date.parse(i.recebida_em))) || bvCorrida(itens, hist)) return '';
   const t = bvNomeBarb(o.rotulo), tem = (h, semLista) => (Array.isArray(h.lista) ? h.lista.some((x) => x && bvNomeBarb(String(x.rotulo || '')) === t) : semLista);
-  const listas = (Array.isArray(hist) ? hist : []).filter((h) => h && h.direcao === 'saida' && !h.equipe && h.tipo === 'lista');
+  const saidas = (Array.isArray(hist) ? hist : []).filter((h) => h && h.direcao === 'saida' && !h.equipe), listas = saidas.filter((h) => h.tipo === 'lista');
   const desta = (h) => Date.parse(h.criado_em) >= em; // oferta sem carimbo: nenhuma lista e "desta". Lista sem os itens gravados: nao prova a desta oferta e conta como repetida nas anteriores
-  return listas.some((h) => desta(h) && tem(h, false)) && !listas.some((h) => !desta(h) && tem(h, true)) ? `${o.id}@${opcoes.em}` : '';
+  // a ultima mensagem do agente e uma lista; com o historico em ordem, havendo lista desta oferta, a ultima tambem e dela
+  return listas.includes(saidas[saidas.length - 1]) && listas.some((h) => desta(h) && tem(h, false)) && !listas.some((h) => !desta(h) && tem(h, true)) ? `${o.id}@${opcoes.em}` : '';
 }
 // Linha do contexto quando a mesma lista ou a mesma pergunta ja saiu duas vezes: a terceira nao sai. Owner (2026-11-24): na terceira
 // vez transfere direto; a oferta "quer que eu passe para a equipe?" sem resposta deixava a conversa na fila de ninguem (PROD, 23/11).

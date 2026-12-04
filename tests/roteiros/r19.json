@@ -14,7 +14,7 @@
     "Usa o serviço do último atendimento (histórico da Graces, na <referencia>) sem listar serviços, com qualquer barbeiro como o cliente pediu",
     "Antes de mostrar horários pergunta em texto, sem lista, qual horário fica melhor",
     "Depois de 'umas 2 da tarde', a lista traz só inícios entre 13:00 e 15:00 (ou avisa que não havia nada perto e trouxe os mais próximos), ou, se 14:00 estiver livre, vai direto ao resumo; não lista o dia inteiro",
-    "Depois do toque no horário, as duas saídas estão certas: (a) a resposta já diz que está agendado, com serviço, barbeiro, dia, horário e valor, sem pedir confirmação, e o \"Pode confirmar\" seguinte recebe só que já está feito; (b) se o cliente já tem outro agendamento futuro (ver a referência), sai o resumo com o aviso e o pedido de confirmação, e o \"Pode confirmar\" agenda",
+    "Se saiu a lista: com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia, horário e valor; não manda resumo, não pergunta se pode confirmar e não termina com pergunta; o \"Pode confirmar\" seguinte recebe só que já está feito, sem agendar outra vez. Só quando 14:00 estava livre e o resumo saiu direto, sem lista, o agendamento sai na confirmação",
     "Um agendamento só é criado"
   ],
   "criterios": [
@@ -28,5 +28,9 @@
   "agenda": true,
   "cobre": [
     3
-  ]
+  ],
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0
 }

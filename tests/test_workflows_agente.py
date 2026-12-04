@@ -1247,8 +1247,8 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         for ped in (dict(self.CLIENTE, ultimo={"humano": "Jayme"}), {"identificado": True, "cliente_sem_cadastro": True}, {"identificado": True}):
             self.assertEqual(self.preparar(["15:40 Kiel"], pedido=ped), ("", False), ped)
 
-    def compor(self, texto, reler, toque="", feita=None, oferta=None):
-        refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": oferta, "historico": [self.LISTA], "feita": feita}],
+    def compor(self, texto, reler, toque="", feita=None, oferta=None, antes=0):
+        refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": oferta if antes == 0 else antes, "historico": [self.LISTA], "feita": feita}],
                 "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": True, "toque": toque}],
                 "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "15:40 Kiel", "recebida_em": "2026-12-04T15:02:00.000Z"}]}]}
         return self.rodar("Compor", [dict({"opcoes": oferta, "proposta_nova": False}, **reler)], refs)
@@ -1260,6 +1260,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertEqual(self.compor(bom, gravou, "2@" + self.EM), {"saida": [{"n": 1, "tipo": "texto", "texto": bom}], "laco": False})  # o texto do modelo fica, byte a byte
         # o pior desfecho: perguntar se pode confirmar com o horario ja gravado; e dizer que agendou sem o dia e a hora, ou sem afirmar
         for ruim in ("Corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00). Posso confirmar?", "Agendado para 10/12 às 15:40! Posso confirmar?", "Agendado! Te esperamos.",
+                     "Agendado para 10/12 às 15:40. Me confirma se está tudo certo.",  # pede confirmacao sem "?"
                      "Seu horário é quinta-feira, 10/12, às 15:40.", "Agendado para 11/12 às 15:40."):
             self.assertEqual(self.compor(ruim, gravou, "2@" + self.EM), {"saida": feito, "laco": False}, ruim)
         # o convite "Quer que eu já veja um horário?" nao sai no turno que gravou ("Marquei ... (R$ 90,00)" o ganhava no bvCompor)
@@ -1290,6 +1291,23 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         # resposta que nao afirma (reoferta, recusa, encaminhamento) fica como veio
         reoferta = "Esse horário não está mais livre. Qual destes fica melhor pra você?"
         self.assertEqual(self.compor(reoferta, {}, "2@" + self.EM)["saida"][0]["texto"], reoferta)
+        # horario tomado na hora de gravar (revisao de 04/12): a oferta mudou no turno (a reoferta) e "acabou de ser reservado por outra
+        # pessoa" e verdade, nao afirmacao de escrita; a mesma frase sem oferta nova cai na barreira
+        tomado = "Esse horário acabou de ser reservado por outra pessoa. Tenho estes outros:"
+        nova = dict(self.OFERTA, em="2026-12-04T15:03:00.000Z", itens=self.OFERTA["itens"][:1])
+        r2 = self.compor(tomado, {}, "2@" + self.EM, oferta=nova, antes=self.OFERTA)
+        self.assertTrue(r2["saida"][0]["texto"].startswith("Esse horário acabou de ser reservado por outra pessoa."))
+        self.assertNotIn("sem_lastro", r2)
+        self.assertEqual(self.compor(tomado, {}, "2@" + self.EM, oferta=self.OFERTA)["sem_lastro"], "toque")
+        # da o horario por certo sem as palavras de escrita: tambem cai
+        for certo in ("Prontinho! Te espero quinta, 10/12, às 15:40.", "Tudo certo para quinta-feira, 10/12, às 15:40 com o Kiel!", "Pode ficar tranquilo, seu horário está garantido."):
+            self.assertEqual(self.compor(certo, {}, "2@" + self.EM)["saida"], [{"n": 1, "tipo": "texto", "texto": fixo}], certo)
+        # a conta toda fica dentro do `try` (um erro nela nao derruba o turno depois da escrita: a saida segue a do modelo, sem marca)
+        cod = self.nos["Compor"]["parameters"]["jsCode"]
+        ini, fim = cod.index("let semLastro = null;\ntry {"), cod.index("} catch (e) { semLastro = null; }")
+        for trecho in ("const lastro = bvLastro(", "const tq = bvSaidaDoToque(", "if (tq.feito) saida = bvCompor(", "if (tq.falso) saida = bvCompor(", "bvSemLastro(saida.map("):
+            self.assertEqual(cod.count(trecho), 1, trecho)
+            self.assertTrue(ini < cod.index(trecho) < fim, trecho)
         # a marca segue pelo Saidas ate o Concluir turno, que a registra em falhas_agente (motivo agente|sem_lastro, code toque)
         s = self.rodar("Saidas", [r], {"Gatilho": [{"telefone": "+5500000000500"}]})
         self.assertEqual((s["sem_lastro"], s["com_proposta"], s["reqs"][0]["tipo"]), ("toque", False, "lista"))
