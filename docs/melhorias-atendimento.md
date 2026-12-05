@@ -1862,7 +1862,7 @@ Branch publicada na integração, com o cadastro de teste da suíte (que tem uma
 - **Hora pedida por texto:** resumo com confirmação, como antes (R19).
 - **Suíte completa na versão final:** 48 de 51. R11 (áudio), R41 e R42 reprovam do mesmo jeito na `develop` anterior (96cdbc0), publicada na integração e medida em seguida: o arquivo de áudio de teste devolve 403, e o agendamento real do cadastro de teste no dia pedido muda a oferta de horários.
 - **Não medido:** quantas vezes as barreiras de saída trocaram o texto do modelo; o toque junto de outra mensagem e o toque em lista antiga (a suíte não tem passo para isso; cobertos só por teste unitário).
-- **Roteiros e o dia da semana:** os roteiros do toque pedem "na próxima terça-feira", que fica fora da janela da série de sábado do cadastro de teste. Um cliente de teste sem agendamentos tira essa dependência.
+- **Roteiros e o cliente de teste:** R48 e R49 usam um cadastro fictício da Graces, sem agendamentos (passo `cliente_limpo` da suíte; o que o roteiro marca é cancelado na limpeza), e passaram em 5 de 5 com ele. R1 e R20 seguem com o cadastro de teste comum, que é real e tem série aos sábados: por isso pedem "na próxima terça-feira", fora da janela dela.
 
 ### Limites
 

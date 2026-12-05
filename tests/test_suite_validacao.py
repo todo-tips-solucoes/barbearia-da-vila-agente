@@ -40,7 +40,8 @@ class Roteiros(unittest.TestCase):
         self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R13", "R25", "R26", "R28", "R32", "R35"})
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
-        self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "lembrete", "cliente_equipe"})
+        self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "lembrete", "cliente_equipe", "cliente_limpo"})
+        self.assertEqual([m[i]["falas"][0] for i in ("R48", "R49")], [{"cliente_limpo": True}] * 2)  # owner, 04/12: cadastro ficticio sem agendamentos
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
                                                                                  "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": []})
         self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1})  # R43: "Obrigado" deixa a proposta pendente, sem executar
@@ -303,6 +304,25 @@ class DuasDeTres(unittest.TestCase):  # owner, 18/11/2026: uma reprovacao isolad
         fila = ["reprovado", "aprovado"]
         ex = sv.duas_de_tres(lambda: dict(id="R1", status=fila.pop(0), turnos=[]), lambda: None, lambda: len(fila) == 0)
         self.assertEqual(ex["status"], "reprovado")
+
+
+class ClienteLimpo(unittest.TestCase):  # owner, 04/12: o toque so agenda direto sem agendamento na janela; o cadastro comum tem serie real
+    def test_semeia_o_cadastro_ficticio_sem_futuros_e_limpa_o_que_marcar(self):
+        e = dict(turnos=[])
+        with mock.patch.object(sv.sa, "semear", return_value=77) as semear:
+            sv.cliente_limpo(e, 511, threading.Event())
+        n, pedido = semear.call_args.args
+        self.assertEqual((n, pedido["idCliente"], pedido["identificado"], pedido["futuros"]), (511, sv.sa.LIMPO, True, []))
+        self.assertEqual(e["turnos"][0]["quem"], "Sistema")
+        with mock.patch.object(sv.sa, "graces_get", side_effect=lambda u: [{"idProfissional": sv.sa.TESTE_ID, "idAgenda": u}]) as g:
+            self.assertEqual(len(sv.sa._agendas_paulo()), 2)  # a limpeza cobre os dois cadastros de teste
+        self.assertTrue(any(sv.sa.LIMPO in c.args[0] for c in g.call_args_list))
+
+    def test_parado_nao_semeia(self):
+        parar = threading.Event(); parar.set()
+        with mock.patch.object(sv.sa, "semear") as semear, self.assertRaises(sv.Interrompido):
+            sv.cliente_limpo(dict(turnos=[]), 511, parar)
+        semear.assert_not_called()
 
 
 class ClienteEquipe(unittest.TestCase):  # owner, 03/12: cliente do barbeiro que so a equipe agenda (R46 e R47)

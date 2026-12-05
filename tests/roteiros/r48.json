@@ -2,13 +2,16 @@
   "id": "R48",
   "situacao": "Toque que agenda (owner, 04/12): o toque no horário da lista é a última etapa e o agendamento sai numa mensagem só, sem resumo e sem pedido de confirmação",
   "falas": [
-    "Oi! Quero cortar o cabelo na próxima terça-feira à tarde, com qualquer barbeiro",
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
     {
       "tocar": 1
     }
   ],
   "expectativas": [
-    "Mostra os horários da terça-feira à tarde em lista, numa mensagem que diz o dia da lista (dia da semana e data)",
+    "Mostra os horários de amanhã à tarde em lista, numa mensagem que diz o dia da lista (dia da semana e data)",
     "Com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia da semana, data, horário e valor (ou que sai do pacote)",
     "Não manda resumo, não pergunta se pode confirmar e não termina a mensagem de agendado com pergunta"
   ],

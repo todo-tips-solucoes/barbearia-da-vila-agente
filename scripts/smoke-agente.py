@@ -25,6 +25,7 @@ TESTE_ID = CFG["graces"]["barbeiro_teste_id"]
 _falhas, _info, _lat = [], [], []
 PAULO = "95e69175-6021-4280-a001-5ef2a0135bf8"  # cliente de teste autorizado pelo owner (P1): GET /agenda/clientes?celular=5511967296849
 _ocupados = []  # idAgenda criados pelo c4 para ocupar horario
+LIMPO = "5c8cf2df-6634-4a9c-9d6b-0e9952806c0c"  # cadastro ficticio "Cliente teste" (celular 00 00000-0000), sem agendamentos: owner, 04/12
 FANTASMA = "00000000-0000-0000-0000-0000000000aa"  # cliente/profissional ficticios: so alimentam a fase 1 (nada vai a Graces)
 
 
@@ -399,7 +400,7 @@ def graces_post(caminho, corpo):
 
 
 def _agendas_paulo():
-    return [a for a in graces_get(f"/agenda/agendamentos?idCliente={PAULO}&proximos=true") if a.get("idProfissional") == TESTE_ID]
+    return [a for c in (PAULO, LIMPO) for a in graces_get(f"/agenda/agendamentos?idCliente={c}&proximos=true") if a.get("idProfissional") == TESTE_ID]
 
 
 def novo_paulo(n):
