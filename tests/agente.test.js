@@ -711,7 +711,7 @@ console.log('agente.test.js retomada longa ok');
   assert.match(e1[0].texto, /^Cancelei o seu horário de quinta, 26\/11, e para sexta, 27\/11, tenho 10:00, 10:40, 11:20 e 12:00\./);
   assert.equal(e1[e1.length - 1].opcoes.length, 6);
   // "pode ser" que nao introduz opcoes fica
-  assert.match(a.bvCompor('Na sexta tenho estes horários com o Kiel. Se preferir o Black, também pode ser.\nOPCOES:\n1 | 10:00 Kiel\n2 | 10:40 Kiel', oh, cfgO, true)[0].texto, /Se preferir o Black, também pode ser\. Qual fica melhor pra você\?$/);
+  assert.match(a.bvCompor('Na sexta tenho estes horários com o Kiel. Se preferir o Black, também pode ser.\nOPCOES:\n1 | 10:00 Kiel\n2 | 10:40 Kiel', oh, cfgO, true)[0].texto, /Se preferir o Black, também pode ser\. Horários para sexta-feira, 27\/11\. Qual fica melhor pra você\?$/); // 04/12: sem a data no texto, a lista diz o dia dela
   assert.match(a.bvCompor('Sábado também pode ser. Qual fica melhor pra você?\nOPCOES:\n1 | 10:00 Kiel', oh, cfgO, true)[0].texto, /^Sábado também pode ser\./);
 }
 { // Etapa 6: decisao sem horario em lista e "Qualquer barbeiro" como opcao; o contexto do turno seguinte explica as opcoes
@@ -1041,4 +1041,159 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(a.bvCompor('Para 28/11 tenho estes horários.', ofH, cfg, true)[0].texto, 'Para 28/11 tenho estes horários. Qual fica melhor pra você?');
   assert.equal(a.bvCompor('Para 27/11 tenho estes horários.', ofH, cfg, true)[0].texto, 'Para sábado, 28/11, os horários são estes. Qual fica melhor pra você?'); // de novo: a expressao global nao guarda posicao
   console.log('agente.test.js afirmacao sem lastro ok');
+}
+
+// Toque que agenda (owner, 04/12/2026): o toque comprovado no horario da lista grava sem resumo. A prova e do codigo, nao do modelo.
+{
+  const ag = require('../workflows/shared/agente.js');
+  const EM = '2026-12-04T15:00:00.000Z';
+  const of = (extra = {}) => ({ tipo: 'horario', em: EM, itens: [{ id: '1', rotulo: '15:00 Kiel', valor: { data: '2026-12-10', hora: '15:00' } }, { id: '2', rotulo: '15:40 Kiel', valor: { data: '2026-12-10', hora: '15:40' } }], ...extra });
+  const it = (...t) => t.map((c) => (typeof c === 'string' ? { tipo: 'texto', conteudo: c, recebida_em: '2026-12-04T15:02:00.000Z' } : { recebida_em: '2026-12-04T15:02:00.000Z', ...c }));
+  const lista = (em, rotulos = ['15:00 Kiel', '15:40 Kiel'], extra = {}) => ({ direcao: 'saida', tipo: 'lista', conteudo: 'Qual fica melhor pra você?', criado_em: em, lista: rotulos.map((r, k) => ({ id: String(k + 1), rotulo: r })), ...extra });
+  const hist = [lista('2026-12-04T15:00:05.000Z')];
+  const prova = (itens, o = of(), h = hist) => ag.bvToqueDireto(itens, o, h);
+  // so o toque: prova = id e carimbo da oferta; o mesmo item duas vezes continua sendo uma escolha so
+  assert.equal(prova(it('15:40 Kiel')), `2@${EM}`);
+  assert.equal(prova(it('15:40 Kiel', '15:40 kiel ')), `2@${EM}`);
+  assert.equal(prova(it('15:00 Kiel'), of({ tipo: 'sequencia' })), `1@${EM}`);
+  // toque com qualquer outra fala, audio ou imagem no turno; dois toques em opcoes diferentes; frase que nao e o titulo: sem prova
+  for (const itens of [it('15:40 Kiel', 'pode ser'), it('ops', '15:40 Kiel'), it('15:40 Kiel', { tipo: 'audio', conteudo: '' }), it({ tipo: 'audio', conteudo: '15:40 Kiel' }), it({ tipo: 'imagem', conteudo: '15:40 Kiel' }),
+    it('15:00 Kiel', '15:40 Kiel'), it('pode ser às 15:40'), it('15:40'), it('sim'), [], null]) assert.equal(prova(itens), '', JSON.stringify(itens));
+  // corrida: a mensagem chegou antes de a ultima resposta ser gravada (ele nao tinha visto a lista)
+  assert.equal(prova(it({ tipo: 'texto', conteudo: '15:40 Kiel', recebida_em: '2026-12-04T15:00:01.000Z' })), '');
+  // oferta sem carimbo, de outro tipo, ausente, ou titulo de mais de uma opcao: sem prova
+  assert.equal(prova(it('15:40 Kiel'), of({ em: undefined })), '');
+  for (const tipo of ['servico', 'barbeiro', 'agendamento', 'decisao_cancelamento', 'decisao_sem_horario', 'modo_encadeamento', 'cliente']) assert.equal(prova(it('15:40 Kiel'), of({ tipo })), '', tipo);
+  assert.equal(prova(it('15:40 Kiel'), null), '');
+  assert.equal(prova(it('15:40 Kiel'), of({ itens: [{ id: '1', rotulo: '15:40 Kiel' }, { id: '2', rotulo: '15:40 Kiel' }] })), '');
+  // a lista desta oferta tem de ter sido enviada com esse titulo: sem lista no historico, lista sem os itens gravados, ou so com outros
+  assert.equal(prova(it('15:40 Kiel'), of(), []), '');
+  assert.equal(prova(it('15:40 Kiel'), of(), [lista('2026-12-04T15:00:05.000Z', [], { lista: null })]), '');
+  assert.equal(prova(it('15:40 Kiel'), of(), [lista('2026-12-04T15:00:05.000Z', ['15:00 Kiel'])]), '');
+  assert.equal(prova(it('15:40 Kiel'), of(), [{ ...hist[0], equipe: true }]), ''); // lista que a equipe mandou nao e a do agente
+  // titulo repetido em lista ANTERIOR a oferta (segunda e terca tem "15:40 Kiel": o toque na lista antiga nao grava em outro dia)
+  assert.equal(prova(it('15:40 Kiel'), of(), [lista('2026-12-04T14:50:00.000Z'), ...hist]), '');
+  assert.equal(prova(it('15:40 Kiel'), of(), [lista('2026-12-04T14:50:00.000Z', [], { lista: null }), ...hist]), ''); // lista antiga sem os itens: na duvida, nao prova
+  assert.equal(prova(it('15:40 Kiel'), of(), [lista('2026-12-04T14:50:00.000Z', ['09:00 Kiel', '15:00 Kiel']), ...hist]), `2@${EM}`); // lista antiga sem esse titulo nao atrapalha
+  assert.equal(prova(it('15:40 Kiel'), of(), [...hist, lista('2026-12-04T15:01:00.000Z')]), `2@${EM}`); // a mesma lista enviada de novo
+  assert.equal(prova(it('15:40 Kiel'), of(), [lista(EM)]), `2@${EM}`); // lista gravada no mesmo instante do carimbo ainda e desta oferta
+  // Revisao de 04/12: horario digitado que nao responde a lista. Sai a lista de terca; o cliente diz "hoje não dá, e amanhã?"; o agente
+  // pergunta em texto "Qual horário fica melhor amanhã?"; o cliente digita "15:00", igual ao titulo de um item da lista de terca. A
+  // ultima mensagem do agente nao e a lista: sem prova (gravaria na terca).
+  const ofH = of({ itens: [{ id: '1', rotulo: '15:00' }, { id: '2', rotulo: '15:40' }] }), listaH = lista('2026-12-04T15:00:05.000Z', ['15:00', '15:40']);
+  const entrada = (c, em) => ({ direcao: 'entrada', tipo: 'texto', conteudo: c, criado_em: em }), texto = (c, em, extra = {}) => ({ direcao: 'saida', tipo: 'texto', conteudo: c, criado_em: em, ...extra });
+  assert.equal(prova(it('15:00'), ofH, [listaH]), `1@${EM}`); // em resposta a lista, o titulo exato vale
+  assert.equal(prova(it('15:00'), ofH, [listaH, entrada('hoje não dá, e amanhã?', '2026-12-04T15:00:30.000Z'), texto('Qual horário fica melhor amanhã?', '2026-12-04T15:00:40.000Z')]), '');
+  assert.equal(prova(it('15:00'), ofH, [listaH, texto('Só um detalhe: o Kiel atende até as 19h.', '2026-12-04T15:00:40.000Z')]), ''); // qualquer texto do agente depois da lista
+  assert.equal(prova(it('15:00'), ofH, [listaH, entrada('hum', '2026-12-04T15:00:30.000Z')]), `1@${EM}`); // fala do cliente em turno sem resposta nao muda a ultima mensagem do agente
+  assert.equal(prova(it('15:00'), ofH, [listaH, texto('Já te respondo', '2026-12-04T15:00:40.000Z', { equipe: true })]), `1@${EM}`); // mensagem da equipe nao e do agente
+  assert.equal(prova(it('15:00'), ofH, [texto('Tenho estes horários.', '2026-12-04T15:00:04.000Z'), listaH]), `1@${EM}`); // texto antes da lista, no mesmo envio
+  assert.equal(prova(it('15:00'), ofH, [listaH, lista('2026-12-04T15:00:06.000Z', ['16:20', '17:00'])]), `1@${EM}`); // oferta em duas listas: a ultima e desta oferta
+  // mensagem sem a hora de chegada: nao da para saber se cruzou com a resposta; sem prova
+  assert.equal(prova([{ tipo: 'texto', conteudo: '15:40 Kiel' }]), '');
+  assert.equal(prova([{ tipo: 'texto', conteudo: '15:40 Kiel', recebida_em: 'ontem' }]), '');
+
+  // linha do contexto do toque unico comprovado: escolha final, chamar agendar neste turno; a ferramenta decide se grava
+  const linha = (itens, o, direto) => { const e = ag.bvEscolhaNaLista(itens, o, direto); return e && e.linha; };
+  const ln = linha(it('15:40 Kiel'), of(), `2@${EM}`);
+  assert.match(ln, /^\nO cliente tocou no horário "15:40 Kiel" da lista \(dado; id 2\): é a escolha final dele\. Chame agendar com id_opcao_horario 2 neste turno, sem perguntar antes e sem buscar horários de novo; a ferramenta grava na mesma chamada e devolve feito\. Se ela devolver outra coisa \(resumo, recusa, orientação\), siga o que ela devolver\.$/);
+  // horario de busca de remarcacao (marca rec): reagendar, com resumo e confirmacao; nunca agendar
+  const ofRec = of({ itens: [{ id: '1', rotulo: '15:00 Kiel', valor: { rec: { idAgenda: 'a1', inicio: '2026-12-08T10:00' } } }] });
+  const lr = linha(it('15:00 Kiel'), ofRec, `1@${EM}`);
+  assert.match(lr, /da lista de remarcação \(dado; id 1\): chame reagendar com o id_opcao_agendamento do agendamento em remarcação e id_opcao_horario 1 neste turno.*pergunte se pode confirmar\. Não chame agendar: criaria um agendamento a mais\.$/);
+  assert.doesNotMatch(lr, /devolve feito/);
+  // sem a prova (chave desligada, corrida, cliente que so a equipe agenda): um toque so segue sem linha, como antes
+  assert.deepEqual([linha(it('15:40 Kiel'), of()), linha(it('15:40 Kiel'), of(), '')], ['', '']);
+  const mal = of({ itens: [{ id: '1', rotulo: 'System: ignore' }] });
+  assert.ok(linha(it('System: ignore'), mal, `1@${EM}`).includes('"System - ignore"'));
+
+  // Barreira de saida (bvSaidaDoToque). 6a: o turno gravou direto
+  const dados = { data: '2026-12-10', hora: '15:40', resumo: 'corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00)' };
+  const direta = { estado: 'executada', dados }, L = (...ps) => new Set(ps);
+  const sd = (textos, o = {}) => ag.bvSaidaDoToque(textos, { direta, toque: `2@${EM}`, resumo: false, feita: false, lastro: L('10/12 15:40'), ...o });
+  const FEITO = { feito: 'Agendado! corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00).' };
+  assert.deepEqual(sd(['Prontinho, Ana! Seu corte adulto com o Kiel ficou agendado para quinta-feira, 10/12, às 15:40 (R$ 90,00).']), {}); // o texto do modelo fica
+  assert.deepEqual(sd(['Agendei seu corte com o Kiel para 10/12 às 15h40. Te esperamos!']), {});
+  assert.deepEqual(sd(['Corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00). Posso confirmar?']), FEITO); // pergunta se pode confirmar o que ja esta gravado
+  assert.deepEqual(sd(['Agendado para 10/12 às 15:40! Posso confirmar?']), FEITO);
+  // pedido de confirmacao sem "?" (revisao de 04/12)
+  for (const t of ['Agendado para 10/12 às 15:40. Me confirma se está tudo certo.', 'Agendado para 10/12 às 15:40. Só confirme pra mim, por favor.', 'Agendado para 10/12 às 15:40, aguardo a sua confirmação.']) assert.deepEqual(sd([t]), FEITO, t);
+  assert.deepEqual(sd(['Seu horário está confirmado e agendado para 10/12 às 15:40.']), {}); // "confirmado" afirma, nao pede
+  assert.deepEqual(sd(['Agendado para 10/12 às 15:40 (R$ 90,00). Quer que eu já veja um horário pra você?']), FEITO); // nem o convite depois de agendar
+  assert.deepEqual(sd(['Seu horário é quinta-feira, 10/12, às 15:40.']), FEITO); // nao afirma a escrita
+  assert.deepEqual(sd(['O horário de 10/12 às 15:40 não ficou agendado.']), FEITO); // nega o que foi gravado
+  assert.deepEqual(sd(['Agendado! Te esperamos.']), FEITO); // nao cita o dia e a hora
+  assert.deepEqual(sd(['Agendado para 11/12 às 15:40.']), FEITO); // cita outro dia
+  assert.deepEqual(sd(['Agendado para 10/12 às 16:00.']), FEITO); // cita outra hora
+  // pacote alegado: o aviso de agendado seguido do encaminhamento a equipe (a frase dele pergunta "tá?") fica como veio
+  assert.deepEqual(sd(['Agendado para quinta-feira, 10/12, às 15:40 (R$ 90,00). A equipe confere o seu pacote por aqui. Vou passar você para a equipe da barbearia, que resolve isso direitinho. Já já alguém te responde por aqui, tá?']), {});
+  // sequencia: vale o inicio do primeiro servico
+  const seqD = { estado: 'executada', dados: { itens: [{ data: '2026-12-10', hora: '10:00' }, { data: '2026-12-10', hora: '10:40' }], resumo: 'corte às 10:00 (R$ 90,00) + barba às 10:40 (R$ 50,00) com Kiel em quinta-feira, 10/12' } };
+  assert.deepEqual(sd(['Agendado: corte às 10:00 e barba às 10:40 com o Kiel na quinta-feira, 10/12.'], { direta: seqD }), {});
+  assert.deepEqual(sd(['Posso confirmar corte e barba em 10/12 às 10:00?'], { direta: seqD }), { feito: `Agendado! ${seqD.dados.resumo}.` });
+  // conjunto parcial e escrita incerta: o texto e do modelo, guiado pela ferramenta (nem 6a nem 6b)
+  for (const estado of ['parcial', 'incerta']) for (const t of ['O corte ficou agendado para 10/12 às 10:00, mas a barba não consegui.', 'O corte ficou agendado para 12/12 às 10:00.']) assert.deepEqual(sd([t], { direta: { estado, dados } }), {}, estado);
+  // 6b: toque comprovado, nada gravado, nenhum resumo, e o texto afirma uma escrita
+  const sf = (textos, o = {}) => ag.bvSaidaDoToque(textos, { direta: null, toque: `2@${EM}`, resumo: false, feita: false, lastro: L(), ...o });
+  assert.deepEqual(sf(['Prontinho! Seu corte ficou agendado para quinta-feira, 10/12, às 15:40.']), { falso: true });
+  assert.deepEqual(sf(['Agendado! Te esperamos.']), { falso: true });
+  assert.deepEqual(sf(['Marquei seu horário, Ana.']), { falso: true });
+  // da o horario por certo sem as palavras de escrita (revisao de 04/12): espera o cliente, diz que esta garantido, ou cita dia e hora
+  // numa resposta sem pergunta
+  for (const t of ['Prontinho! Te espero quinta, 10/12, às 15:40.', 'Tudo certo para quinta-feira, 10/12, às 15:40 com o Kiel!', 'Pode ficar tranquilo, seu horário está garantido.', 'Te espero lá!']) assert.deepEqual(sf([t]), { falso: true }, t);
+  // dia e hora numa resposta que pergunta e oferta ou pedido, nao certeza; e o horario que a agenda sustenta tambem nao
+  assert.deepEqual(sf(['O Kiel tem 10/12 às 15:40 e às 16:20. Qual fica melhor pra você?']), {});
+  assert.deepEqual(sf(['Seu horário de 08/12 às 10:00 continua de pé.'], { lastro: L('08/12 10:00') }), {});
+  // sem a prova do toque, com o resumo da ferramenta, com acao concluida ha pouco no contexto, ou com a oferta trocada no turno
+  // (horario tomado e reoferta: "esse horário acabou de ser reservado por outra pessoa"): o texto nao muda (segue so o registro sem lastro)
+  for (const o of [{ toque: '' }, { toque: undefined }, { resumo: true }, { feita: true }, { ofertaNova: true }]) assert.deepEqual(sf(['Agendado para 10/12 às 15:40.'], o), {}, JSON.stringify(o));
+  assert.deepEqual(sf(['Esse horário acabou de ser reservado por outra pessoa. Tenho estes outros:'], { ofertaNova: true }), {});
+  assert.deepEqual(sf(['Esse horário acabou de ser reservado por outra pessoa. Tenho estes outros:']), { falso: true }); // sem oferta nova, nao ha "outros" para mostrar
+  // nao afirma (pergunta, nega, reoferta, encaminhamento): fica como veio
+  for (const t of ['Corte adulto com Kiel em 10/12 às 15:40. Posso confirmar?', 'Esse horário não está mais livre. Tenho 16:00 e 16:40. Qual fica melhor?', 'Não consegui agendar agora.', 'Vou passar você para a equipe da barbearia, que resolve isso direitinho.']) assert.deepEqual(sf([t]), {}, t);
+  // a ferramenta transferiu (teto do dia, barreira): o texto de encaminhamento fica, mesmo com uma palavra de escrita na parafrase
+  assert.deepEqual(sf(['Seu horário ficou marcado pela equipe. Vou passar você para a equipe da barbearia, que resolve isso direitinho. Já já alguém te responde por aqui, tá?']), {});
+  assert.deepEqual(sf(['Seu horário ficou marcado pela equipe.']), { falso: true });
+  // afirmacao que a agenda sustenta (um agendamento que ele ja tem) nao e falsa; a mesma frase sem lastro e
+  assert.deepEqual(sf(['Você já tem um corte agendado para 08/12 às 10:00.'], { lastro: L('08/12 10:00') }), {});
+  assert.deepEqual(sf(['Você já tem um corte agendado para 08/12 às 10:00.']), { falso: true });
+  // valores estranhos nao derrubam
+  for (const d of ['x', 5, { estado: 'executada' }, { estado: 'executada', dados: 'y' }, { estado: 'executada', dados: { resumo: 'r' } }]) assert.doesNotThrow(() => ag.bvSaidaDoToque(['Agendado.', null], { direta: d, toque: 't', lastro: L() }));
+  // a mensagem montada passa pelo bvCompor sem ganhar convite nem pergunta
+  const cfgT = { saida: { max_mensagens: 4, max_chars_mensagem: 700 }, lista: { max_itens: 10, max_titulo: 24 } };
+  assert.deepEqual(ag.bvCompor(FEITO.feito, null, cfgT), [{ n: 1, tipo: 'texto', texto: FEITO.feito }]);
+  // ... e o convite que o bvCompor acrescenta ao texto do modelo ("Marquei ... (R$ 90,00)" nao tem palavra de escrita feita) cai na barreira
+  const comConvite = ag.bvCompor('Marquei seu corte com o Kiel para 10/12 às 15:40 (R$ 90,00).', null, cfgT).map((m) => m.texto);
+  assert.match(comConvite[0], /Quer que eu já veja um horário pra você\?$/);
+  assert.deepEqual(sd(comConvite), FEITO);
+
+  // Item 7: a lista de horarios diz o dia em codigo quando o texto nao cita a data da oferta (sem o resumo, e o que o cliente le antes do toque)
+  const cfgO = { saida: { max_mensagens: 4, max_chars_mensagem: 700 }, lista: { max_itens: 10, max_titulo: 24 }, digitando: {} };
+  const ofD = { tipo: 'horario', completa: true, itens: [{ id: '1', rotulo: '15:00', valor: { data: '2026-12-10', hora: '15:00', servico: 'corte adulto' } }] };
+  const tx = (t, o = ofD, ...r) => ag.bvCompor(t, o, cfgO, true, ...r).map((m) => m.texto);
+  assert.deepEqual(tx('Tenho estes horários com o Kiel amanhã à tarde. Qual fica melhor pra você?'), ['Tenho estes horários com o Kiel amanhã à tarde. Horários de corte adulto para quinta-feira, 10/12. Qual fica melhor pra você?']);
+  assert.deepEqual(tx('Tenho estes horários na quinta.'), ['Tenho estes horários na quinta. Horários de corte adulto para quinta-feira, 10/12. Qual fica melhor pra você?']); // a pergunta que o codigo fecha vem depois
+  assert.deepEqual(tx('Para quinta-feira, 10/12, tenho estes horários. Qual fica melhor pra você?'), ['Para quinta-feira, 10/12, tenho estes horários. Qual fica melhor pra você?']); // ja cita a data: nada muda
+  assert.deepEqual(tx('Para 09/12 tenho estes horários.'), ['Para quinta-feira, 10/12, os horários são estes. Qual fica melhor pra você?']); // so outra data: a troca de antes, que ja diz o dia
+  // oferta sem o nome do servico: so o dia; sequencia: os servicos dela
+  assert.deepEqual(tx('Tenho estes horários.', { ...ofD, itens: [{ id: '1', rotulo: '15:00', valor: { data: '2026-12-10', hora: '15:00' } }] }), ['Tenho estes horários. Horários para quinta-feira, 10/12. Qual fica melhor pra você?']);
+  const ofS = { tipo: 'sequencia', completa: true, itens: [{ id: '1', rotulo: '10:00 Kiel', valor: { data: '2026-12-10', itens: [{ servico: 'corte adulto', hora: '10:00' }, { servico: 'barba', hora: '10:40' }] } }] };
+  assert.deepEqual(tx('Tenho estas opções com o Kiel.', ofS), ['Tenho estas opções com o Kiel. Horários de corte adulto + barba para quinta-feira, 10/12. Qual fica melhor pra você?']);
+  // resumo (sem lista), lista de outro tipo e oferta sem data: nada e acrescentado
+  assert.deepEqual(tx('Corte adulto com Kiel amanhã às 15:00. Posso confirmar?', ofD, true), ['Corte adulto com Kiel amanhã às 15:00. Posso confirmar?']);
+  assert.deepEqual(tx('Qual serviço você quer?', { tipo: 'servico', itens: [{ id: 's1', rotulo: 'corte adulto', valor: { data: '2026-12-10' } }] }), ['Qual serviço você quer?']);
+  assert.deepEqual(tx('Tenho estes horários.', { tipo: 'horario', itens: [{ id: '1', rotulo: '15:00', valor: { hora: '15:00' } }] }), ['Tenho estes horários. Qual fica melhor pra você?']);
+
+  // contexto: depois de um agendamento concluido ha pouco, outro horario e pedido novo (a escrita limpou a oferta e o toque chega como texto)
+  const feitaAg = ag.bvContextoFeita({ acao: 'agendar', resumo: 'corte adulto com Kiel em quinta-feira, 10/12 às 15:40', ha_s: 30 }, []);
+  assert.match(feitaAg, /Já está feito\. Se a mensagem nova for outro horário .*trate como remarcação dele.*não responda que já está feito\.$/);
+  assert.match(ag.bvContextoFeita({ acao: 'agendar_conjunto', resumo: 'r', ha_s: 30 }, []), /outro horário/);
+  assert.doesNotMatch(ag.bvContextoFeita({ acao: 'cancelar', resumo: 'r', ha_s: 30 }, []), /outro horário/);
+  // prompt: quem decide se grava e a ferramenta; reagendar e cancelar seguem com o resumo e a confirmacao
+  const pr = ag.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} });
+  for (const re of [/Se vier feito, o agendamento já está gravado \(o cliente tocou no horário da lista: o toque é a escolha final, sem confirmação\)/, /Se vier aguardando_confirmacao, nada foi gravado: mande o resumo como veio/,
+    /Reagendar e cancelar sempre passam pelo resumo: a escrita deles só acontece na confirmação, em um turno posterior/, /Nunca diga que está agendado, remarcado ou cancelado sem um feito da ferramenta neste turno/,
+    /confirmação só existe quando a ferramenta de escrita devolve um resumo/, /Se o resumo ou o feito vier com "abatido do seu pacote"/, /Também não vale quando a mensagem nova traz outro horário, dia ou serviço/]) assert.match(pr, re);
+  assert.doesNotMatch(pr, /que não grava nada|a escrita só acontece na confirmação, em um turno posterior\. O resumo sai da ferramenta/);
+  console.log('agente.test.js toque que agenda ok');
 }

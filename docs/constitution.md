@@ -1,18 +1,28 @@
 <!--
 Sync Impact Report
-- Version: 3.0.0 → 4.0.0 (MAJOR)
-- Princípios modificados: XI (Escrita segura na agenda) redefinido. O agente passa a consultar o
-  pacote do cliente na Graces e a agendar abatendo dele, com o abatimento dito no resumo antes da
-  confirmação (decisão do owner em 2026-11-23, item 12 de docs/melhorias-atendimento.md; revê a de
-  2026-10-19). Continua sem perguntar "pacote ou avulso".
+- Version: 4.0.0 → 5.0.0 (MAJOR)
+- Princípios modificados: XI (Escrita segura na agenda) redefinido. O toque do cliente em um horário
+  da lista é a última etapa do agendamento: comprovado em código, o agendamento é gravado na mesma
+  resposta, sem resumo e sem pedido de confirmação (decisão do owner em 2026-12-04, seção "Toque no
+  horário agenda sem resumo" de docs/melhorias-atendimento.md). Vale como toque o título exato do
+  item, sozinho, em resposta à lista. Em 2026-12-05 o owner fixou a regra de quem já tem
+  agendamento: confirmação só com agendamento no mesmo dia do novo ou nos 3 dias seguintes (antes,
+  qualquer agendamento futuro; quem tem série semanal nunca agendaria direto). A confirmação
+  continua valendo antes
+  de reagendar e de cancelar, e antes de agendar quando a escolha não foi um toque comprovado. O
+  abatimento do pacote passa a ser dito na mensagem que o cliente recebe: o resumo ou a conclusão.
 - Seções adicionadas: nenhuma
 - Seções removidas: nenhuma
-- Artefatos que precisam atualização: docs/decisoes-pre-00c.md e docs/melhorias-atendimento.md
-  (atualizados nesta mesma PR)
+- Artefatos que precisam atualização: CLAUDE.md, docs/melhorias-atendimento.md,
+  docs/decisoes-pre-00c.md, docs/roteiros-atendimento.md, workflows/README.md, o contrato
+  docs/specs/agente-conversacional-graces/contracts/ferramentas-graces.md, a FR-007 do spec.md da
+  mesma pasta e graces-api/05-fluxos-do-agente.md (atualizados nesta mesma PR)
 - TODOs pendentes: nenhum
 - Histórico: 1.0.0 → 1.1.0 (MINOR) acrescentou os princípios IX-XVI; 1.1.0 → 2.0.0 (MAJOR) redefiniu
   o X para múltipla escolha sempre por botão de lista; 2.0.0 → 3.0.0 (MAJOR) tirou o pacote do
-  agente (decisão do owner em 2026-10-19: abatimento feito pela equipe na Graces)
+  agente (decisão do owner em 2026-10-19: abatimento feito pela equipe na Graces); 3.0.0 → 4.0.0
+  (MAJOR) devolveu o pacote ao agente, com o abatimento dito no resumo (decisão do owner em
+  2026-11-23)
 -->
 
 # Constituição de Barbearia da Vila - Agente
@@ -178,12 +188,25 @@ repositório são código como qualquer outro.
 
 **MUST:**
 
-- O agente MUST confirmar com o cliente antes de agendar, reagendar ou cancelar.
+- O agente MUST confirmar com o cliente antes de reagendar e de cancelar, e antes de agendar quando a
+  escolha do horário não foi um toque na lista comprovado em código: escolha escrita com outras
+  palavras ou falada, horário que a busca achou sozinha, cliente que já tem agendamento no mesmo dia
+  do novo ou nos 3 dias seguintes, e troca de serviço. Essa escolha continua sendo entendida (princípio X); ela só passa pelo resumo.
+- O toque do cliente em um horário da lista de horários é a escolha final do agendamento. O canal
+  entrega o toque como o texto do título do item: vale como toque esse texto exato, sozinho, em
+  resposta à lista (inclusive quando o cliente o digita). Com o toque comprovado em código, o
+  agendamento MUST ser gravado na mesma resposta, sem resumo e sem pedido de confirmação. A prova
+  do toque MUST vir do código, nunca do modelo; na dúvida, vale a confirmação. A gravação direta
+  MUST passar por todas as barreiras de escrita e MUST reler a agenda do cliente na hora de gravar:
+  com agendamento dele no mesmo dia do novo ou nos 3 dias seguintes, ou sem a leitura, nada é
+  gravado sem a confirmação. Fora dessa janela o toque grava, sem aviso dos outros agendamentos.
 - Erros da Graces MUST ser tratados pelo campo `code`; uma escrita MUST NOT ser repetida às cegas
   após timeout, e sim verificada antes.
-- Antes de propor um agendamento, o agente MUST consultar na Graces o pacote do cliente para o
-  serviço. Havendo sessão em aberto, ele MUST agendar abatendo dela, e o resumo MUST dizer que o
-  horário sai do pacote antes da confirmação do cliente.
+- Antes de propor ou gravar um agendamento, o agente MUST consultar na Graces o pacote do cliente
+  para o serviço. Havendo sessão em aberto, ele MUST agendar abatendo dela, e a mensagem que o
+  cliente recebe MUST dizer que o horário sai do pacote: o resumo, antes da confirmação, ou a
+  conclusão, quando o toque agenda direto. Sem a leitura do pacote, o agendamento MUST NOT ser
+  gravado direto.
 - O identificador da sessão do pacote MUST vir só da leitura da Graces, relida na hora de gravar;
   MUST NOT vir do modelo.
 - O agente MUST NOT perguntar "pacote ou avulso", prometer abatimento que a Graces não mostrou nem
@@ -241,4 +264,4 @@ de um humano registrada no corpo da PR; a versão segue SemVer (MAJOR: princípi
 redefinido; MINOR: princípio ou regra adicionada; PATCH: redação). A primeira versão é a 1.0.0,
 ratificada no merge da PR que adota esta constituição.
 
-**Version**: 4.0.0 | **Ratified**: no merge da PR que adota esta constituição | **Last Amended**: 2026-11-23
+**Version**: 5.0.0 | **Ratified**: no merge da PR que adota esta constituição | **Last Amended**: 2026-12-05

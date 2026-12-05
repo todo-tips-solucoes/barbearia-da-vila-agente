@@ -532,7 +532,10 @@ class EntregarRajadaAgente(unittest.TestCase):
                          "pedido->'futuros' AS futuros, "
                          "(SELECT COALESCE(jsonb_agg(p.dados), '[]'::jsonb) FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado IN ('executada', 'parcial') AND p.atualizada_em > now() - interval '1 day') AS escritas, "
                          "(SELECT COALESCE(jsonb_agg(DISTINCT to_char(m.inicio, 'YYYY-MM-DD\"T\"HH24:MI')), '[]'::jsonb) FROM mensagens_agendadas m WHERE m.contato_id = $1::bigint AND m.situacao <> 'cancelada' AND COALESCE(m.motivo, '') NOT IN ('cancelada_agente', 'reagendada') "
-                         "AND m.inicio > (now() AT TIME ZONE 'America/Sao_Paulo') - interval '1 day') AS lembretes FROM conversas WHERE contato_id = $1::bigint")
+                         "AND m.inicio > (now() AT TIME ZONE 'America/Sao_Paulo') - interval '1 day') AS lembretes, "
+                         # 04/12: a proposta que o toque gravou neste turno (nasce ja encerrada, com o turno do toque); so os estados em que algo pode ter sido escrito
+                         "(SELECT jsonb_build_object('estado', p.estado, 'dados', p.dados) FROM propostas p WHERE p.contato_id = $1::bigint AND p.turno_id = $2::uuid AND p.estado IN ('executada', 'parcial', 'incerta') ORDER BY p.atualizada_em DESC LIMIT 1) AS direta "
+                         "FROM conversas WHERE contato_id = $1::bigint")
         self.assertEqual(self.nos["Reler opcoes"]["parameters"]["options"]["queryReplacement"], "={{ [$('Gatilho').first().json.contato_id, $('Gatilho').first().json.turno_id] }}")
         self.assertIn("CREATE INDEX IF NOT EXISTS propostas_contato_idx ON propostas (contato_id, atualizada_em);", ler("db/migrations/0018_revisao_etapa3.sql"))
         self.assertIn("CREATE INDEX IF NOT EXISTS mensagens_agendadas_contato_idx ON mensagens_agendadas (contato_id, tipo, inicio);", ler("db/migrations/0018_revisao_etapa3.sql"))
@@ -544,7 +547,7 @@ class EntregarRajadaAgente(unittest.TestCase):
                          "WITH t AS (UPDATE turnos SET estado = 'concluido', concluido_em = now() WHERE turno_id = $1::uuid AND estado = 'em_andamento' RETURNING 1), "
                          "c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now() RETURNING 1), "
                          "f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) SELECT 'agente', 'agente|sem_lastro', CASE WHEN $4::text = 'true' THEN 'com_proposta' END, $3::text, $2::bigint FROM t "
-                         "WHERE $3::text ~ '^[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}$' RETURNING 1) "
+                         "WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1) "  # 04/12: `toque` = afirmou a escrita no turno do toque sem nada gravado
                          "SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c")
         rep = self.nos["Concluir turno"]["parameters"]["options"]["queryReplacement"]
         self.assertEqual(rep, "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true)] }}")
@@ -968,7 +971,7 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
     def test_pergunta_em_aberto_so_quando_nao_ha_laco(self):
         p = self.nos["Preparar"]["parameters"]["jsCode"]
         self.assertIn("+ (bvCorrida(itens, hist) ? '' : ((poupa || retorno ? '' : bvLaco(hist, rec.opcoes)) || bvPerguntaAberta(hist, fala, Date.now())))", p)  # em corrida ou com toque na lista a linha do laco nao sai
-        self.assertIn("const toque = bvEscolhaNaLista(itens, rec.opcoes);", p)
+        self.assertIn("const toque = bvEscolhaNaLista(itens, rec.opcoes, direto);", p)  # 04/12: com a prova do toque, a linha do toque unico
         self.assertIn("const poupa = !!toque && bvVezesDaLista(hist, rec.opcoes) < 3;", p)  # o toque poupa so a terceira vez; na quarta transfere
         self.assertIn("+ bvContextoOferta(rec.opcoes) + (toque ? toque.linha : '');", p)
         self.assertIn("escolheu_opcao: poupa,", p)
@@ -1134,3 +1137,184 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
             self.assertLessEqual(c["buffer"]["janela_s"] + lk["espera_s"] * lk["tentativas"] + ex["turno_timeout_s"], ex["timeout_s"])
             # a marca da ultima mensagem tem de durar a rajada inteira (teto) mais uma janela
             self.assertGreaterEqual(c["redis"]["ttl"]["ultima_s"], c["buffer"]["teto_s"] + c["buffer"]["janela_s"])
+
+
+class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovado no horario da lista agenda na mesma chamada, sem resumo
+    EM = "2026-12-04T15:00:00.000Z"
+    OFERTA = {"tipo": "horario", "em": EM, "completa": True, "itens": [
+        {"id": "1", "rotulo": "15:00 Kiel", "valor": {"data": "2026-12-10", "hora": "15:00", "servico": "corte adulto"}},
+        {"id": "2", "rotulo": "15:40 Kiel", "valor": {"data": "2026-12-10", "hora": "15:40", "servico": "corte adulto"}}]}
+    LISTA = {"direcao": "saida", "tipo": "lista", "conteudo": "Qual fica melhor pra você?", "criado_em": "2026-12-04T15:00:05.000Z", "equipe": False,
+             "lista": [{"id": "1", "rotulo": "15:00 Kiel"}, {"id": "2", "rotulo": "15:40 Kiel"}]}
+    DADOS = {"data": "2026-12-10", "hora": "15:40", "resumo": "corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00)"}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("deploy_n8n_toque", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
+        cls.dep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.dep)
+        cls.cfgs = {a: json.loads(ler(f"config/ambientes/{a}.json")) for a in ("integracao", "producao")}
+        cls.rajada = json.loads(ler("workflows/sub/entregar-rajada.json"))
+        cls.nos = {n["name"]: n for n in cls.rajada["nodes"]}
+        cls.wg = json.loads(ler("workflows/sub/bv-graces.json"))
+        cls.graces = {n["name"]: n for n in cls.wg["nodes"]}
+
+    def rodar(self, no, input_, refs, cfg=None):
+        if not shutil.which("node"):
+            self.skipTest("node ausente")
+        js = json.loads(self.dep.renderizar(json.dumps({"js": self.nos[no]["parameters"]["jsCode"]}), cfg or self.cfgs["integracao"], RAIZ))["js"]
+        r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True, input=json.dumps({"js": js, "input": input_, "refs": refs}))
+        self.assertEqual(r.returncode, 0, r.stderr[:500])
+        return json.loads(r.stdout)[0]
+
+    def test_prova_do_toque_vai_pelo_fluxo_e_o_modelo_nao_a_alcanca(self):
+        # nenhum no nem ligacao nova (um laco em torno do Agente ja travou o n8n): so campo do fluxo, codigo e SQL em nos que ja existiam
+        conta = lambda w: (len(w["nodes"]), sum(len(sai or []) for v in w["connections"].values() for tipo in v.values() for sai in tipo))
+        self.assertEqual((conta(self.rajada), conta(self.wg)), ((82, 103), (22, 26)))
+        wi = self.nos["Ferramenta agendar"]["parameters"]["workflowInputs"]
+        self.assertEqual(wi["value"]["toque"], "={{ $('Preparar').first().json.toque }}")
+        self.assertIn("toque", [s["id"] for s in wi["schema"]])
+        # o que o modelo preenche em agendar segue sendo so isto (campo novo visivel travou a chamada ao modelo em 19/11)
+        self.assertEqual({k for k, v in wi["value"].items() if "$fromAI" in str(v)}, {"id_opcao_horario", "proposta_id", "substitui_id_opcao_agendamento"})
+        for n in self.nos.values():  # so a ferramenta agendar leva a prova; nenhuma a recebe do modelo
+            if n["name"].startswith("Ferramenta "):
+                v = n["parameters"]["workflowInputs"]["value"]
+                self.assertEqual("toque" in v, n["name"] == "Ferramenta agendar", n["name"])
+                self.assertNotIn("toque", [k for k, x in v.items() if "$fromAI" in str(x)])
+        # o sub-workflow aceita o campo (o Normalizar recusa campo desconhecido: por isso o bv-graces e publicado antes do entregar-rajada)
+        self.assertIn("toque", {v["name"] for v in self.graces["Gatilho"]["parameters"]["workflowInputs"]["values"]})
+        self.assertIn("'como_conheceu', 'motivo', 'toque'];", ler("workflows/shared/graces.js"))
+        d = self.nos["Ferramenta agendar"]["parameters"]["description"]
+        self.assertIn("se o cliente tocou nesse horário na lista, grava na hora e devolve feito (já está agendado; não peça confirmação)", d)
+        self.assertNotIn("duas fases", d)
+        for nome in ("reagendar", "cancelar"):  # fora da ordem do owner: seguem em duas fases
+            self.assertIn("em duas fases", self.nos["Ferramenta " + nome]["parameters"]["description"], nome)
+
+    def test_chave_por_ambiente_e_texto_fixo(self):
+        self.assertEqual([c["graces"]["agendar_no_toque"] for c in self.cfgs.values()], [True, True])
+        # janela da confirmacao (owner, 05/12): o numero de dias vem da config, lido num lugar so (config.js -> bvgNaJanela)
+        self.assertEqual([c["graces"]["confirma_ate_dias"] for c in self.cfgs.values()], [3, 3])
+        self.assertEqual(ler("workflows/shared/config.js").count("confirmaAteDias: {{BV:graces.confirma_ate_dias}},"), 1)
+        self.assertEqual(ler("workflows/shared/graces.js").count("cfg.confirmaAteDias"), 1)
+        p = self.nos["Preparar"]["parameters"]["jsCode"]
+        self.assertIn("const direto = '{{BV:graces.agendar_no_toque}}' === 'True' && pedT.idCliente && !(pedT.ultimo || {}).humano ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
+        self.assertIn("escolheu_opcao: poupa, toque: direto,", p)
+        for c in self.cfgs.values():
+            self.assertEqual(c["textos"]["toque_sem_escrita"], "Não consegui concluir esse agendamento agora. Pode tocar de novo no horário?")
+        self.assertIn("se mudou de ideia ou escolheu outro horário, chame a ferramenta de novo com a nova escolha (esta confirmação deixa de valer).", p)
+        self.assertNotIn("refaça a fase 1", p)
+
+    def test_sql_grava_a_proposta_direta_ja_encerrada(self):
+        q = self.graces["Persistir"]["parameters"]["query"]
+        # a proposta comum nasce pendente e devolve o id ao modelo; a do toque nasce no estado final ($8, $9) e nao devolve id. O estado so
+        # vale para a nova quando nao ha proposta a atualizar ($7 vazio): proposta_nova e proposta_upd na mesma chamada nao se misturam
+        self.assertIn("np AS (INSERT INTO propostas (id, contato_id, turno_id, acao, dados, estado, resultado) SELECT gen_random_uuid(), $1::bigint, $4::uuid, $5::text, $6::jsonb, "
+                      "COALESCE(CASE WHEN $7::text = '' THEN $8::text END, 'pendente'), COALESCE(CASE WHEN $7::text = '' THEN $9::jsonb END, '{}'::jsonb) "
+                      "WHERE $5::text IS NOT NULL RETURNING CASE WHEN estado = 'pendente' THEN id::text END AS id)", q)
+        self.assertIn("up AS (UPDATE propostas SET estado = $8::text, resultado = COALESCE($9::jsonb, '{}'::jsonb), atualizada_em = now() WHERE id::text = $7::text AND contato_id = $1::bigint AND $8::text IS NOT NULL RETURNING 1)", q)
+        self.assertEqual(q.count("("), q.count(")"))
+        self.assertEqual(sorted({int(x) for x in re.findall(r"\$(\d+)", q)}), list(range(1, 19)))
+        self.assertTrue(q.endswith("SELECT (SELECT id FROM np) AS proposta_id, (SELECT count(*) FROM c) AS gravado"))
+        # a pendente antiga e encerrada antes (toque em outro horario com um resumo aguardando o sim): o no ja rodava com `nova`
+        self.assertEqual(self.graces["Substituir pendente"]["parameters"]["query"], "UPDATE propostas SET estado = 'substituida', atualizada_em = now() WHERE contato_id = $1::bigint AND estado = 'pendente' AND $2::boolean RETURNING id")
+        self.assertIn("nova: !!(j.final.efeitos || {}).proposta_nova,", self.graces["Efeitos"]["parameters"]["jsCode"])
+        self.assertEqual([x["node"] for x in self.wg["connections"]["Substituir pendente"]["main"][0]], ["Persistir"])
+        # os estados que a proposta direta pode ter sao aceitos pela tabela desde a 0007: nenhuma migracao
+        self.assertIn("CHECK (estado IN ('pendente','executando','executada','incerta','falhou','substituida','expirada','parcial'));", ler("db/migrations/0007_regras_agenda.sql"))
+        # o historico leva os itens de cada lista enviada (coluna da 0019): e o que prova de qual lista veio o toque
+        self.assertIn("END AS conteudo, criado_em, lista, (mensagem_id_canal LIKE 'equipe-%') AS equipe FROM mensagens", self.nos["Ler contexto"]["parameters"]["query"])
+        self.assertIn("ALTER TABLE mensagens ADD COLUMN IF NOT EXISTS lista jsonb;", ler("db/migrations/0019_auditoria.sql"))
+
+    CLIENTE = {"identificado": True, "idCliente": "c1", "cliente_nome": "Ana", "futuros": []}
+
+    def preparar(self, falas, pedido=None, historico=None, cfg=None, opcoes=None):
+        itens = [{"tipo": "texto", "conteudo": f, "recebida_em": "2026-12-04T15:02:00.000Z"} for f in falas]
+        of, pedido = self.OFERTA if opcoes is None else opcoes, self.CLIENTE if pedido is None else pedido
+        refs = {"Gatilho": [{"telefone": "+5500000000500", "turno_id": "33333333-3333-4333-8333-333333333333", "itens": itens}],
+                "Ler contexto": [{"pedido": pedido, "opcoes": of, "historico": [self.LISTA] if historico is None else historico}], "Registrar turno": [{}],
+                "Decidir silencio": [{"rec": {"sessaoNova": False, "pedido": pedido, "opcoes": of}, "transferido": False, "limpar": False}]}
+        o = self.rodar("Preparar", [{}], refs, cfg)
+        return o["toque"], "é a escolha final dele. Chame agendar com id_opcao_horario 2 neste turno" in o["system"]
+
+    def test_preparar_calcula_a_prova_e_a_linha(self):
+        self.assertEqual(self.preparar(["15:40 Kiel"]), ("2@" + self.EM, True))
+        # toque com outra fala, escolha digitada, lista que nao foi enviada: sem prova e sem linha (a ferramenta devolve o resumo)
+        for falas, hist in ((["15:40 Kiel", "pode ser"], None), (["pode ser às 15:40"], None), (["15:40 Kiel"], [])):
+            self.assertEqual(self.preparar(falas, historico=hist), ("", False), falas)
+        # chave desligada no ambiente: nenhuma prova sai do Preparar, e tudo segue pelo resumo
+        desligada = json.loads(json.dumps(self.cfgs["integracao"]))
+        desligada["graces"]["agendar_no_toque"] = False
+        self.assertEqual(self.preparar(["15:40 Kiel"], cfg=desligada), ("", False))
+        # cliente que so a equipe agenda, sem cadastro ou com varios cadastros sem escolha: nem prova nem linha (o contexto manda
+        # transferir ou cadastrar, e a ferramenta faz isso em codigo); sem a prova, a barreira de saida do toque tambem nao age
+        for ped in (dict(self.CLIENTE, ultimo={"humano": "Jayme"}), {"identificado": True, "cliente_sem_cadastro": True}, {"identificado": True}):
+            self.assertEqual(self.preparar(["15:40 Kiel"], pedido=ped), ("", False), ped)
+
+    def compor(self, texto, reler, toque="", feita=None, oferta=None, antes=0):
+        refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": oferta if antes == 0 else antes, "historico": [self.LISTA], "feita": feita}],
+                "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": True, "toque": toque}],
+                "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "15:40 Kiel", "recebida_em": "2026-12-04T15:02:00.000Z"}]}]}
+        return self.rodar("Compor", [dict({"opcoes": oferta, "proposta_nova": False}, **reler)], refs)
+
+    def test_saida_do_turno_que_gravou_direto(self):  # 6a
+        gravou = {"direta": {"estado": "executada", "dados": self.DADOS}, "escritas": [self.DADOS]}
+        feito = [{"n": 1, "tipo": "texto", "texto": "Agendado! corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00)."}]
+        bom = "Prontinho! Seu corte adulto com o Kiel ficou agendado para quinta-feira, 10/12, às 15:40 (R$ 90,00)."
+        self.assertEqual(self.compor(bom, gravou, "2@" + self.EM), {"saida": [{"n": 1, "tipo": "texto", "texto": bom}], "laco": False})  # o texto do modelo fica, byte a byte
+        # o pior desfecho: perguntar se pode confirmar com o horario ja gravado; e dizer que agendou sem o dia e a hora, ou sem afirmar
+        for ruim in ("Corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00). Posso confirmar?", "Agendado para 10/12 às 15:40! Posso confirmar?", "Agendado! Te esperamos.",
+                     "Agendado para 10/12 às 15:40. Me confirma se está tudo certo.",  # pede confirmacao sem "?"
+                     "Seu horário é quinta-feira, 10/12, às 15:40.", "Agendado para 11/12 às 15:40."):
+            self.assertEqual(self.compor(ruim, gravou, "2@" + self.EM), {"saida": feito, "laco": False}, ruim)
+        # o convite "Quer que eu já veja um horário?" nao sai no turno que gravou ("Marquei ... (R$ 90,00)" o ganhava no bvCompor)
+        self.assertEqual(self.compor("Marquei seu corte com o Kiel para 10/12 às 15:40 (R$ 90,00).", gravou, "2@" + self.EM)["saida"], feito)
+        # so vale para a proposta gravada NESTE turno pelo toque: sem `direta`, a mesma pergunta e o resumo de sempre
+        resumo = "Corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00). Posso confirmar?"
+        self.assertEqual(self.compor(resumo, {"proposta_nova": True})["saida"], [{"n": 1, "tipo": "texto", "texto": resumo}])
+        self.assertIn("if (tq.feito) saida = bvCompor(tq.feito, null, cfg);", self.nos["Compor"]["parameters"]["jsCode"])
+
+    def test_toque_sem_escrita_com_texto_que_afirma(self):  # 6b
+        falso = "Prontinho! Seu corte ficou agendado para quinta-feira, 10/12, às 15:40."
+        fixo = self.cfgs["integracao"]["textos"]["toque_sem_escrita"]
+        r = self.compor(falso, {}, "2@" + self.EM, oferta=self.OFERTA)
+        # o texto honesto, com a lista de horarios e o dia dela; a falha vai ao registro que ja existia, com o codigo `toque`
+        self.assertEqual([(m["tipo"], m["texto"], [o["id"] for o in m.get("opcoes", [])]) for m in r["saida"]],
+                         [("lista", "Não consegui concluir esse agendamento agora. Horários de corte adulto para quinta-feira, 10/12. Pode tocar de novo no horário?", ["1", "2"])])
+        self.assertEqual((r["sem_lastro"], r["com_proposta"], r["laco"]), ("toque", False, False))
+        self.assertEqual(self.compor(falso, {}, "2@" + self.EM)["saida"], [{"n": 1, "tipo": "texto", "texto": fixo}])  # oferta ja limpa: so o texto
+        marcados = {"tipo": "agendamento", "itens": [{"id": "1", "rotulo": "10/12 15:40 corte"}]}
+        self.assertEqual([m["tipo"] for m in self.compor(falso, {}, "2@" + self.EM, oferta=marcados)["saida"]], ["texto"])  # lista de outro tipo nao vai junto
+        # sem a prova do toque, com o resumo da ferramenta, com acao concluida ha pouco, ou com a escrita deste turno: o texto e o do modelo
+        igual = [{"n": 1, "tipo": "texto", "texto": falso}]
+        sem = self.compor(falso, {})
+        self.assertEqual((sem["saida"], sem["sem_lastro"]), (igual, "10/12 15:40"))  # como antes: so o registro, com o par
+        self.assertEqual(self.compor(falso, {"proposta_nova": True}, "2@" + self.EM)["saida"], igual)
+        self.assertEqual(self.compor(falso, {}, "2@" + self.EM, feita={"acao": "agendar", "resumo": "x", "ha_s": 30})["saida"], igual)
+        self.assertEqual(self.compor(falso, {"direta": {"estado": "incerta", "dados": self.DADOS}}, "2@" + self.EM)["saida"], igual)
+        # resposta que nao afirma (reoferta, recusa, encaminhamento) fica como veio
+        reoferta = "Esse horário não está mais livre. Qual destes fica melhor pra você?"
+        self.assertEqual(self.compor(reoferta, {}, "2@" + self.EM)["saida"][0]["texto"], reoferta)
+        # horario tomado na hora de gravar (revisao de 04/12): a oferta mudou no turno (a reoferta) e "acabou de ser reservado por outra
+        # pessoa" e verdade, nao afirmacao de escrita; a mesma frase sem oferta nova cai na barreira
+        tomado = "Esse horário acabou de ser reservado por outra pessoa. Tenho estes outros:"
+        nova = dict(self.OFERTA, em="2026-12-04T15:03:00.000Z", itens=self.OFERTA["itens"][:1])
+        r2 = self.compor(tomado, {}, "2@" + self.EM, oferta=nova, antes=self.OFERTA)
+        self.assertTrue(r2["saida"][0]["texto"].startswith("Esse horário acabou de ser reservado por outra pessoa."))
+        self.assertNotIn("sem_lastro", r2)
+        self.assertEqual(self.compor(tomado, {}, "2@" + self.EM, oferta=self.OFERTA)["sem_lastro"], "toque")
+        # da o horario por certo sem as palavras de escrita: tambem cai
+        for certo in ("Prontinho! Te espero quinta, 10/12, às 15:40.", "Tudo certo para quinta-feira, 10/12, às 15:40 com o Kiel!", "Pode ficar tranquilo, seu horário está garantido."):
+            self.assertEqual(self.compor(certo, {}, "2@" + self.EM)["saida"], [{"n": 1, "tipo": "texto", "texto": fixo}], certo)
+        # a conta toda fica dentro do `try` (um erro nela nao derruba o turno depois da escrita: a saida segue a do modelo, sem marca)
+        cod = self.nos["Compor"]["parameters"]["jsCode"]
+        ini, fim = cod.index("let semLastro = null;\ntry {"), cod.index("} catch (e) { semLastro = null; }")
+        for trecho in ("const lastro = bvLastro(", "const tq = bvSaidaDoToque(", "if (tq.feito) saida = bvCompor(", "if (tq.falso) saida = bvCompor(", "bvSemLastro(saida.map("):
+            self.assertEqual(cod.count(trecho), 1, trecho)
+            self.assertTrue(ini < cod.index(trecho) < fim, trecho)
+        # a marca segue pelo Saidas ate o Concluir turno, que a registra em falhas_agente (motivo agente|sem_lastro, code toque)
+        s = self.rodar("Saidas", [r], {"Gatilho": [{"telefone": "+5500000000500"}]})
+        self.assertEqual((s["sem_lastro"], s["com_proposta"], s["reqs"][0]["tipo"]), ("toque", False, "lista"))
+        self.assertIn("WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1)", self.nos["Concluir turno"]["parameters"]["query"])
+        self.assertNotIn("bvGPlano", self.nos["Compor"]["parameters"]["jsCode"])  # a escrita nunca e chamada do Compor
+        self.assertNotIn("shared/graces.js", self.nos["Compor"]["parameters"]["jsCode"])

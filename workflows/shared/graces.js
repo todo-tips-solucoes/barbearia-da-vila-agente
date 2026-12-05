@@ -7,7 +7,7 @@ if (typeof module !== 'undefined' && typeof bvMProgramar === 'undefined') Object
 
 const BVG_CAMPOS = ['operacao', 'contato_id', 'telefone', 'turno_id', 'ambiente', 'texto', 'id_opcao', 'id_opcao_servico',
   'id_opcao_barbeiro', 'qualquer', 'data', 'id_opcao_horario', 'id_opcao_agendamento', 'substitui_id_opcao_agendamento',
-  'proposta_id', 'nome', 'id_opcoes_servicos', 'id_opcoes_agendamentos', 'periodo', 'hora', 'a_partir', 'texto_cliente', 'nascimento', 'como_conheceu', 'motivo'];
+  'proposta_id', 'nome', 'id_opcoes_servicos', 'id_opcoes_agendamentos', 'periodo', 'hora', 'a_partir', 'texto_cliente', 'nascimento', 'como_conheceu', 'motivo', 'toque'];
 const BVG_OPS = ['identificar_cliente', 'cadastrar_cliente', 'escolher_cliente', 'listar_servicos', 'listar_barbeiros',
   'horarios_livres', 'meus_agendamentos', 'agendar', 'reagendar', 'cancelar', 'funcionamento', 'transferir_atendimento'];
 // Motivos de transferir_atendimento (owner, 2026-11-16): a equipe atende nesta mesma conversa, entao em vez de mandar o cliente
@@ -506,8 +506,10 @@ function bvgFeito(p) {
   const v = { agendar: 'Agendado', agendar_conjunto: 'Agendado', trocar_servico: 'Serviço trocado', reagendar: 'Remarcado', cancelar: 'Cancelado', cancelar_conjunto: 'Cancelado' }[p.acao];
   // 25/11 (PROD): depois do cancelamento o modelo perguntou "confirmo o horário de sábado?" e respondeu "recebi sua confirmação" sem
   // nada na agenda. A escrita limpa a oferta e nao sobra proposta pendente: marcar exige buscar de novo.
-  const outro = /^cancelar/.test(p.acao) ? '; depois, numa pergunta só, ofereça marcar outro horário. Nenhum horário ficou reservado nem aguardando confirmação nesta conversa: não pergunte se confirma um horário visto antes e não diga que algum está confirmado; se ele quiser marcar, chame horarios_livres de novo e mande o resumo' : '';
-  return r && v ? { feito: `${v}: ${r}`, orientacao: `diga ao cliente que está feito, com o seu jeito caloroso de falar e exatamente estes dados (serviço, barbeiro, dia da semana, data e horário); não copie esta linha seca, e não mude nem recalcule nada${outro}` } : {};
+  const outro = /^cancelar/.test(p.acao) ? '; depois, numa pergunta só, ofereça marcar outro horário. Nenhum horário ficou reservado nem aguardando confirmação nesta conversa: não pergunte se confirma um horário visto antes e não diga que algum está confirmado; se ele quiser marcar, chame horarios_livres de novo' : '';
+  // 04/12: o toque na lista agenda sem resumo, entao o valor (ou o abatimento do pacote) chega ao cliente por esta mensagem
+  const agendou = /^agendar/.test(p.acao);
+  return r && v ? { feito: `${v}: ${r}`, orientacao: `diga ao cliente que está ${agendou ? 'agendado, numa mensagem só' : 'feito'}, com o seu jeito caloroso de falar e exatamente estes dados (serviço, barbeiro, dia da semana, data${agendou ? ', horário e o valor ou "abatido do seu pacote", como vieram' : ' e horário'}); não copie esta linha seca, e não mude nem recalcule nada${agendou ? '; não pergunte se pode confirmar (já está gravado) e não termine com pergunta' : ''}${outro}` } : {};
 }
 const bvgReais = (v) => (v == null ? '' : ` (R$ ${Number(v).toFixed(2).replace('.', ',')})`);
 // Pacote do cliente (item 12, owner 2026-11-23). GET /agenda/pacotes com idServico devolve as secoes em aberto ja na ordem de
@@ -754,7 +756,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
           return encMesmo(ss);
         }
         if (modo === 'separados') {
-          return bvgFim({ ok: true, modo: 'separados', servicos: ss.map((x) => ({ id: x.opcao_id, nome: x.nome })), orientacao: `agende um serviço por vez: comece por ${ss[0].nome} (listar_barbeiros com id_opcao_servico ${ss[0].opcao_id}) e, depois de confirmado, siga para o próximo` }, { opcoes: {}, pedido: { modo_encadeamento: 'separados', servico: ss[0] } });
+          return bvgFim({ ok: true, modo: 'separados', servicos: ss.map((x) => ({ id: x.opcao_id, nome: x.nome })), orientacao: `agende um serviço por vez: comece por ${ss[0].nome} (listar_barbeiros com id_opcao_servico ${ss[0].opcao_id}) e, depois de agendado, siga para o próximo` }, { opcoes: {}, pedido: { modo_encadeamento: 'separados', servico: ss[0] } });
         }
         return encPlano('dif_prof', ss);
       }
@@ -855,11 +857,35 @@ function bvgTocaHumano(i, ctx, cfg, hp) { // hp: o horario da proposta pendente 
     i.substitui_id_opcao_agendamento && bvgResolver(i.substitui_id_opcao_agendamento, 'agendamento', ctx), hp, ...((sq && sq.itens) || [])].some(h);
 }
 
-// Proposta de agendar: antes do resumo, um estagio so de leitura dos pacotes do cliente (um GET por servico distinto).
-const bvgProporPacote = (chamar, acao, dados, jaTem) => {
-  const svs = bvgServicosDe(dados.itens || [dados]);
-  return chamar(svs.map((sv) => bvgReqPacote(dados.idCliente, sv)), { etapa: 'pacote', prop: { acao, dados, jaTem, svs } });
+// Toque comprovado (owner, 04/12): o toque no horario da lista e a ultima etapa do agendamento e grava sem resumo. A prova vem do
+// fluxo (Preparar do entregar-rajada, bvToqueDireto), nunca do modelo: o id pedido e o tocado e a oferta e a que o cliente viu (`em`).
+// So com os futuros lidos na conversa, sem agendamento dele na janela da confirmacao (bvgNaJanela) e uma tentativa por turno
+// (pedido.direta, bvgFimDireta). Os futuros do pedido podem estar velhos, cortados (so os 10 primeiros) ou vazios por falha de leitura:
+// quem garante a janela e a agenda do cliente relida na hora de gravar (semOutro). data: o dia do agendamento novo.
+const bvgTocou = (i, ctx, cfg, data) => !!i.toque && !!ctx.opcoes.em && i.toque === `${i.id_opcao_horario}@${ctx.opcoes.em}` && ['horario', 'sequencia'].includes(ctx.opcoes.tipo)
+  && Array.isArray(ctx.pedido.futuros) && !bvgNaJanela(ctx.pedido.futuros, data, cfg) && ctx.pedido.direta !== i.turno_id;
+// Janela da confirmacao (owner, 05/12; reve a de 28/11 so para o toque): o toque nao grava direto quando o cliente ja tem agendamento
+// no dia do novo ou nos N dias seguintes (graces.confirma_ate_dias, 3); fora dela grava, sem aviso (quem tem serie semanal nunca
+// agendaria direto com "qualquer futuro"). Uma funcao so, para os futuros da conversa (fase 1) e para a agenda relida (semOutro).
+// lista: agendamentos com horaInicio; data: AAAA-MM-DD. Datas sem offset, no fuso de Sao Paulo: a conta e de dias de calendario.
+// Na duvida conta como dentro: data que nao se le, ou a chave ausente (ai vale do dia do novo em diante).
+const bvgNaJanela = (lista, data, cfg) => {
+  const dia = (x) => Date.parse(`${String(x).slice(0, 10)}T00:00:00Z`) / 86400000, n = Number(cfg.confirmaAteDias);
+  return lista.some((a) => { const k = dia(a && a.horaInicio) - dia(data); return !(k < 0 || k > n); });
 };
+// Proposta de agendar: antes do resumo, um estagio so de leitura dos pacotes do cliente (um GET por servico distinto).
+// tocou: bvgTocou. Sem ele sai o resumo; o aviso de duplicidade (ja_tem, qualquer agendamento futuro) segue como era.
+const bvgProporPacote = (chamar, acao, dados, jaTem, tocou) => {
+  const svs = bvgServicosDe(dados.itens || [dados]);
+  return chamar(svs.map((sv) => bvgReqPacote(dados.idCliente, sv)), { etapa: 'pacote', prop: { acao, dados, jaTem, svs, direta: !!tocou } });
+};
+// Fim da escrita direta. A proposta nao existe no banco: o estado final vai em proposta_nova (o Persistir a grava ja encerrada e o
+// Substituir pendente encerra a pendente antiga) e pedido.direta marca a tentativa deste turno.
+function bvgFimDireta(r, st) {
+  const { proposta_upd: u, ...e } = (r.final && r.final.efeitos) || {}, p = st.meta.proposta;
+  if (!st.meta.direta || !u) return r;
+  return bvgFim(r.final.resultado, { ...e, pedido: { ...e.pedido, direta: st.in.turno_id }, proposta_nova: { acao: p.acao, dados: p.dados, estado: u.estado, resultado: u.resultado } });
+}
 // Resumo e proposta com o que a Graces respondeu. Leitura de pacote com falha = sem pacote: o resumo sai pelo valor avulso, como
 // era antes do item 12, e a falha fica registrada.
 function bvgPropor(prop, resps) {
@@ -981,7 +1007,7 @@ function bvgFase1(i, ctx, cfg, chamar) {
     if (soTeste && sq.itens.some((x) => x.idProfissional !== cfg.testeId)) return bvgFim(fora);
     if (sq.itens.some((x) => bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido());
     const itens = sq.itens.map((x, k) => ({ ordem: k + 1, idServico: x.idServico, servico: x.servico, idProfissional: x.idProfissional, barbeiro: x.apelido, data: sq.data, hora: x.hora, minutos: x.minutos, valor: x.valor, ...(x.indicado ? { indicado: true } : {}) }));
-    return bvgProporPacote(chamar, 'agendar_conjunto', { idCliente: ctx.pedido.idCliente, itens }, bvgJaTem(ctx.pedido, itens));
+    return bvgProporPacote(chamar, 'agendar_conjunto', { idCliente: ctx.pedido.idCliente, itens }, bvgJaTem(ctx.pedido, itens), bvgTocou(i, ctx, cfg, sq.data));
   }
   if (i.operacao === 'cancelar' && i.id_opcoes_agendamentos) {
     const ags = i.id_opcoes_agendamentos.map((x) => bvgResolver(x, 'agendamento', ctx));
@@ -1025,7 +1051,8 @@ function bvgFase1(i, ctx, cfg, chamar) {
     if (antigo) dados.antigo = { ...agAnt, servico: antigo.servico }; // o servico que sai vai ao resumo (bvgPropor)
     // horario da proposta pendente: o pacote ja foi lido para ela (a marca segue como estava) e a fase 2 rele a secao; nenhuma chamada a Graces
     if (hp) return bvgPropor({ acao: 'trocar_servico', dados: { ...dados, ...(hp.pacote ? { pacote: true } : {}) }, jaTem: { orientacao: bvgOrientPendente('agendar') }, svs: [] }, []);
-    return bvgProporPacote(chamar, antigo ? 'trocar_servico' : 'agendar', dados, antigo ? {} : bvgJaTem(ctx.pedido, [h]));
+    // troca de servico e horario de busca de remarcacao (marca `rec`) nunca gravam sem o resumo
+    return bvgProporPacote(chamar, antigo ? 'trocar_servico' : 'agendar', dados, antigo ? {} : bvgJaTem(ctx.pedido, [h]), !antigo && !h.rec && bvgTocou(i, ctx, cfg, h.data));
   }
   if (!ag) return bvgFim(!i.id_opcao_agendamento || i.id_opcao_agendamento === 'rec' ? bvgSemAgendamento(i.operacao === 'reagendar' ? ' e este id_opcao_horario' : '') : bvgOpcaoInvalida());
   if (i.operacao === 'reagendar') {
@@ -1277,7 +1304,7 @@ function bvgPassoUm(st, resps0, cfg) {
   const r0 = resps[0] || { status: 0 };
   const ok200 = (r) => r.status >= 200 && r.status < 300;
   const falha = (op, r, extra = {}) => { const e = bvGErro(r, op); return bvgFim({ ok: false, code: e.code, orientacao: e.orientacao, ...extra }, { falha: e.falha }); };
-  if (meta.fase2) return bvgPassoEscrita(st, resps, cfg);
+  if (meta.fase2) return bvgFimDireta(bvgPassoEscrita(st, resps, cfg), st);
   const op = meta.op;
   if (meta.enc) {
     const ruim = resps.find((r) => !ok200(r));
@@ -1286,7 +1313,14 @@ function bvgPassoUm(st, resps0, cfg) {
     return ruim ? falha(op, ruim) : bvgPassoEnc(st, resps, cfg);
   }
   if (op === 'identificar_cliente' && meta.etapa) return bvgPassoUltimo(st, resps, cfg); // historico e catalogo: falha nao desfaz a identificacao
-  if (meta.etapa === 'pacote') return bvgPropor(meta.prop, resps); // falha na leitura do pacote nao impede a proposta
+  if (meta.etapa === 'pacote') {
+    const r = bvgPropor(meta.prop, resps), n = r.final.efeitos.proposta_nova; // falha na leitura do pacote nao impede a proposta
+    if (!meta.prop.direta || r.final.efeitos.falha) return r; // sem a prova do toque, ou sem o pacote lido: o resumo de sempre
+    // Toque comprovado: a fase 2 inteira roda nesta chamada, com as barreiras e a revalidacao dela; nenhuma logica de escrita aqui.
+    const proposta = { id: i.turno_id, acao: n.acao, dados: n.dados }, sd = { ...st, meta: { op, direta: true, proposta } };
+    const chamar = (reqs, m = {}) => ({ reqs: m.etapa === 'reval_c' ? [...reqs, bvgReqAgenda(n.dados.idCliente)] : reqs, st: { ...sd, meta: { ...sd.meta, ...m } } }); // sequencia: a agenda do cliente vai por ultimo (semOutro)
+    return bvgFimDireta(bvgFase2(i, { ...ctx, proposta }, cfg, chamar), sd);
+  }
   if (!resps.some(ok200)) return falha(op, r0);
   const lista = Array.isArray(r0.body) ? r0.body : [];
   switch (op) {
@@ -1688,6 +1722,17 @@ function bvgPassoEscrita(st, resps, cfg) {
       : { fim: termina('falhou', { ok: false, code: 'pacote_nao_conferido', orientacao: BVG_PACOTE_FORA }, { falha: err('pacotes', rs[j] || { status: 0 }).f }) };
   };
   const semSecao = () => termina('falhou', { ok: false, code: 'pacote_indisponivel', orientacao: BVG_SEM_SECAO });
+  // Escrita feita: pela resposta dela, pela verificacao depois de escrita sem resposta, ou porque o agendamento ja estava la (novo toque)
+  const feita = (novoId, verificada, extra = {}) => termina('executada', { ok: true, [{ agendar: 'agendado', trocar_servico: 'serviço_trocado', reagendar: 'remarcado', cancelar: 'cancelado' }[p.acao]]: true, ...(verificada ? { verificada: true } : {}), ...bvgFeito(p) },
+    { ...limpaCom(novoId), mensagens: bvgMsgs(p, meta, novoId), ...extra });
+  // Rede contra o duplicado no caminho direto (04/12): pedido.futuros pode estar vazio por falha de leitura na identificacao, ou velho
+  // (escrita incerta num turno e toque em outro horario no seguinte). A agenda do cliente e relida na hora de gravar: sem a leitura,
+  // ou com agendamento dele na janela da confirmacao (bvgNaJanela, sobre a agenda inteira), nada e gravado; os futuros do pedido sao
+  // atualizados e a chamada seguinte (pedido.direta ja marcada) sai pelo resumo, com o aviso. -> o fim sem escrita, ou null (pode gravar).
+  const semOutro = (ag, data) => {
+    const fut = ag && sucesso2xx(ag) && Array.isArray(ag.body) ? bvgAgsVisiveis(ag.body, cfg).map(bvgFut) : null;
+    return fut && !bvgNaJanela(fut, data, cfg) ? null : termina('falhou', { ok: false, code: 'confirmar_antes', orientacao: 'nada foi marcado: a agenda do cliente, lida agora, mostra outro agendamento dele nesse dia ou nos dias seguintes (ou não pôde ser lida). Chame agendar de novo, neste turno, com a mesma opção de horário, e siga o que ela devolver (o resumo com o pedido de confirmação)' }, fut ? { pedido: { futuros: fut.slice(0, 10) } } : {});
+  };
   if (meta.etapa === 'reval_c') {
     const itens = p.dados.itens;
     const ruim = resps.slice(0, itens.length).findIndex((r) => r.status !== 200); // ocupacoes com falha so tiram o encaixe (bvgLivre)
@@ -1695,6 +1740,8 @@ function bvgPassoEscrita(st, resps, cfg) {
     const livre = itens.every((x, j) => resps[j].body && Array.isArray(resps[j].body.horarios) && bvgLivre(resps[j].body, resps[itens.length + j]).cabe(x.hora));
     if (!livre) return termina('falhou', { ok: false, code: 'horario_indisponivel', orientacao: 'a sequência não está mais livre; consulte horarios_livres de novo e ofereça outras opções' }, { opcoes: {} });
     const svs = meta.svs || [];
+    const outro = meta.direta ? semOutro(resps[2 * itens.length + svs.length], itens[0].data) : null;
+    if (outro) return outro;
     const lidas = lerSecoes(svs, svs.map((_, j) => resps[2 * itens.length + j]), itens[0].data);
     if (lidas.fim) return lidas.fim;
     const secoes = itens.map((x) => (x.pacote ? (lidas.secoes[x.idServico] || []).shift() || '' : null)); // '' = item do pacote sem secao
@@ -1711,12 +1758,18 @@ function bvgPassoEscrita(st, resps, cfg) {
   if (meta.etapa === 'escrita_c') return bvgPassoConjunto(st, r0, cfg);
   if (meta.etapa === 'reval') {
     const livre = r0.status === 200 && r0.body && Array.isArray(r0.body.horarios) && bvgLivre(r0.body, resps[meta.idCliente ? 2 : 1]).cabe(d.hora);
+    // Novo toque depois de uma escrita que nao ficou registrada (execucao interrompida, resposta incerta): quem ocupa o horario e o
+    // agendamento do proprio cliente. Termina como feito, sem segundo POST (a agenda do cliente e a linha de base, lida neste estagio).
+    const meu = meta.direta ? bvgNova(d, meta, (resps[1] || {}).body) : null;
+    if (meu) return feita(meu.idAgenda, true);
     if (!livre) { // US1-4: horario tomado -> falhou + novas opcoes do mesmo dia
       const hs = r0.status === 200 && Array.isArray(r0.body && r0.body.horarios) ? r0.body.horarios.filter((x) => /^\d{2}:\d{2}$/.test(x)) : [];
       const of = bvMontarOferta('horario', hs.map((hh) => ({ rotulo: hh, valor: { data: d.data, hora: hh, idProfissional: d.idProfissional, apelido: d.barbeiro, idServico: d.idServico, servico: d.servico, preco: d.valor, ...(d.indicado ? { indicado: true } : {}), ...(p.acao === 'reagendar' ? { rec: bvgMarcaRec(d) } : {}) } })), cfg); // a reoferta do mesmo barbeiro guarda as marcas da proposta
       const { e, f } = r0.status === 200 ? { e: null, f: null } : err('horarios_livres', r0);
       return termina('falhou', { ok: false, code: 'horario_indisponivel', orientacao: 'esse horário não está mais livre; ofereça as novas opções', opcoes: of.itens.map((x) => ({ id: x.id, hora: x.valor.hora })) }, { opcoes: of, falha: f });
     }
+    const outro = meta.direta ? semOutro(resps[1], d.data) : null;
+    if (outro) return outro;
     if (p.acao === 'trocar_servico') { // o antigo sera apagado depois do novo: confere agora, na linha de base lida neste estagio
       const c = bvgConfereApagar(p, [d.antigo || {}], meta.idCliente ? resps[1] || { status: 0 } : null, cfg, termina);
       if (c.fim) return c.fim;
@@ -1741,11 +1794,7 @@ function bvgPassoEscrita(st, resps, cfg) {
       if (p.acao === 'trocar_servico' && meta.etapa === 'escrita') {
         return prox('escrita2', [bvgDel(d.antigo)], { novoId: (r0.body && r0.body.idAgenda) || null });
       }
-      const msg = { agendar: 'agendado', trocar_servico: 'serviço trocado', reagendar: 'remarcado', cancelar: 'cancelado' }[p.acao];
-      const res = { ok: true, [msg.replace(' ', '_')]: true, ...bvgFeito(p) };
-      if (meta.verificada) res.verificada = true;
-      const novoId = meta.etapa === 'escrita2' ? meta.novoId : (r0.body && r0.body.idAgenda);
-      return termina('executada', res, { ...limpaCom(novoId), mensagens: bvgMsgs(p, meta, novoId), ...(repetida ? { falha: { motivo: 'graces|escrita_repetida', operacao: p.acao, code: 'REPETIDA', status: 0, trace: null } } : {}) });
+      return feita(meta.etapa === 'escrita2' ? meta.novoId : (r0.body && r0.body.idAgenda), meta.verificada, repetida ? { falha: { motivo: 'graces|escrita_repetida', operacao: p.acao, code: 'REPETIDA', status: 0, trace: null } } : {});
     };
     if (ok) return sucessoFim();
     const { e, f } = err(op, r0);
@@ -1760,10 +1809,9 @@ function bvgPassoEscrita(st, resps, cfg) {
     const incerta = () => termina('incerta', { ok: false, code: 'incerta', orientacao: 'a agenda não respondeu; não repita, use a contingência e confira com meus_agendamentos' }, { falha: { ...f, motivo: 'graces|escrita_incerta' } });
     if (!sucesso2xx(r0) || !Array.isArray(r0.body)) return incerta(); // leitura falhou: nenhuma nova escrita
     if (bvgAplicada(p, d, meta, r0.body)) {
-      const msg = { agendar: 'agendado', trocar_servico: 'serviço trocado', reagendar: 'remarcado', cancelar: 'cancelado' }[p.acao];
       const novo = p.acao === 'agendar' || p.acao === 'trocar_servico' ? (bvgNova(d, meta, r0.body) || {}).idAgenda : null;
       if (p.acao === 'trocar_servico') return prox('escrita2', [bvgDel(d.antigo)], { novoId: novo || null });
-      return termina('executada', { ok: true, [msg.replace(' ', '_')]: true, verificada: true, ...bvgFeito(p) }, { ...limpaCom(novo), mensagens: bvgMsgs(p, meta, novo) });
+      return feita(novo, true);
     }
     if ((meta.tent || 0) >= 1) return incerta(); // nunca uma terceira escrita
     return prox('escrita', [meta.w], { tent: 1 });
@@ -1794,7 +1842,7 @@ function bvGParams(i, efeitos, msg) {
   const j = (x) => (x === undefined || x === null ? null : JSON.stringify(x));
   const n = e.proposta_nova, u = e.proposta_upd, f = e.falha;
   return [i.contato_id, j(e.opcoes), j(e.pedido), i.turno_id, n ? n.acao : null, n ? j(n.dados) : null,
-    u ? u.id : '', u ? u.estado : null, u ? j(u.resultado) : null,
+    u ? u.id : '', u ? u.estado : (n && n.estado) || null, j(u ? u.resultado : n && n.resultado), // sem `u`, o estado e o da proposta que ja nasce encerrada (bvgFimDireta)
     f ? f.motivo : null, f ? f.operacao : null, f ? f.code : null, f ? f.status : null, f ? f.trace : null,
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }

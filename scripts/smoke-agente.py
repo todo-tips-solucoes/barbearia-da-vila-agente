@@ -25,6 +25,7 @@ TESTE_ID = CFG["graces"]["barbeiro_teste_id"]
 _falhas, _info, _lat = [], [], []
 PAULO = "95e69175-6021-4280-a001-5ef2a0135bf8"  # cliente de teste autorizado pelo owner (P1): GET /agenda/clientes?celular=5511967296849
 _ocupados = []  # idAgenda criados pelo c4 para ocupar horario
+LIMPO = "5c8cf2df-6634-4a9c-9d6b-0e9952806c0c"  # cadastro ficticio "Cliente teste" (celular 00 00000-0000), sem agendamentos: owner, 04/12
 FANTASMA = "00000000-0000-0000-0000-0000000000aa"  # cliente/profissional ficticios: so alimentam a fase 1 (nada vai a Graces)
 
 
@@ -399,7 +400,7 @@ def graces_post(caminho, corpo):
 
 
 def _agendas_paulo():
-    return [a for a in graces_get(f"/agenda/agendamentos?idCliente={PAULO}&proximos=true") if a.get("idProfissional") == TESTE_ID]
+    return [a for c in (PAULO, LIMPO) for a in graces_get(f"/agenda/agendamentos?idCliente={c}&proximos=true") if a.get("idProfissional") == TESTE_ID]
 
 
 def novo_paulo(n):
@@ -416,9 +417,10 @@ def escolhiveis(op):
     return [i for i in its if "TESTE" not in str(i.get("rotulo", "")).upper()]
 
 
-def guiar(n, falas, parar, maximo=7):
-    """Como conduzir, mas toca cada tipo de oferta uma vez (a oferta de servico pode persistir enquanto o modelo pergunta o dia)."""
-    log, falas, tocados = [], list(falas), set()
+def guiar(n, falas, parar, maximo=7, digitar=()):
+    """Como conduzir, mas toca cada tipo de oferta uma vez (a oferta de servico pode persistir enquanto o modelo pergunta o dia).
+    digitar: tipos de oferta que o cliente responde por escrito (04/12: o toque no horario agenda sem resumo; a escolha digitada nao)."""
+    log, falas, tocados = [], list(falas), set(digitar)
     for _ in range(maximo):
         op = estado(n)["opcoes"]
         itens = escolhiveis(op)
@@ -448,13 +450,14 @@ def _say(n, fala):
 def c1():
     print("C1 agendar, cliente conhecido (US1, SC-008): 1 proposta executada no barbeiro de teste, <= 8 falas, 0 'TESTE' nas ofertas")
     novo_paulo(520)
-    log = guiar(520, ["oi, queria marcar um corte", "amanhã", "qualquer barbeiro"], lambda t: bool(propostas(520, "pendente")), 7)
+    # 04/12: o toque no horario agenda na mesma chamada (sem outro agendamento futuro); com outro, sai o resumo e o sim agenda
+    log = guiar(520, ["oi, queria marcar um corte", "amanhã", "qualquer barbeiro"], lambda t: bool(propostas(520, "pendente") or propostas(520, "executada")), 7)
     pend = propostas(520, "pendente")
-    checar("chegou ao resumo (proposta pendente)", len(pend) == 1, f"falhas={falhas(520)}")
-    if not pend:
+    checar("agendou no toque, ou chegou ao resumo (proposta pendente)", len(pend) == 1 or len(propostas(520, "executada")) == 1, f"falhas={falhas(520)}")
+    if not pend and not propostas(520, "executada"):
         return
-    t = _say(520, "sim")
-    if not propostas(520, "executada"):
+    t = _say(520, "sim") if pend else None
+    if pend and not propostas(520, "executada"):
         print("    (1o 'sim' nao executou; estado:", [(p["acao"], p["estado"]) for p in propostas(520)], ")")
         t = _say(520, "sim, pode confirmar")
     falas = int(sql(f"SELECT count(*) FROM mensagens WHERE contato_id={cid(520)} AND direcao='entrada';"))
@@ -467,7 +470,7 @@ def c1():
 def c4():
     print("C4 horario tomado (US1-4): ocupar o horario entre resumo e 'sim' -> aviso/novas opcoes, 0 duplicado")
     novo_paulo(521)
-    guiar(521, ["oi, queria marcar um corte", "amanhã", "qualquer barbeiro"], lambda t: bool(propostas(521, "pendente")), 7)
+    guiar(521, ["oi, queria marcar um corte", "amanhã", "qualquer barbeiro"], lambda t: bool(propostas(521, "pendente")), 7, digitar=("horario", "sequencia"))  # escolha digitada: ha resumo
     pend = propostas(521, "pendente")
     checar("chegou ao resumo", len(pend) == 1, f"falhas={falhas(521)}")
     if not pend:
