@@ -1852,6 +1852,18 @@ Nenhum nó, ligação ou campo visível ao modelo foi criado. O modelo continua 
 - Roteiros: R48 (toque que agenda numa mensagem só), R49 ("Pode confirmar" depois do toque), R50 (escolha digitada mantém o resumo) e R51 (quem já tem agendamento no mesmo dia mantém o resumo; o agendamento semeado é de amanhã às 15:00 e o pedido é para amanhã de manhã). R1 e R20 terminam no toque e, como o R48, conferem no estado a escrita e a ausência de proposta pendente; o R19 exige o agendamento no toque quando a lista sai; R27, R29 e R43 passaram a chegar ao resumo por escolha digitada.
 - **Medição no TESTE:** ainda não feita. Nenhum número de comportamento do modelo nesta seção.
 
+### Medição no TESTE (04/12)
+
+Branch publicada na integração, com o cadastro de teste da suíte (que tem uma série semanal real aos sábados).
+
+- **Toque comprovado, sem agendamento na janela:** agendou no próprio turno, numa mensagem só e sem pergunta, em 9 de 9 execuções (R48 quatro vezes, R49 três, R1 e R20 uma cada, pedidas para um domingo).
+- **"Pode confirmar" depois do toque:** respondeu que já está feito, sem segunda escrita, em 3 de 3.
+- **Toque com agendamento no mesmo dia:** saiu pelo resumo com o aviso e a confirmação (R51 e R31).
+- **Hora pedida por texto:** resumo com confirmação, como antes (R19).
+- **Suíte completa na versão final:** 48 de 51. R11 (áudio), R41 e R42 reprovam do mesmo jeito na `develop` anterior (96cdbc0), publicada na integração e medida em seguida: o arquivo de áudio de teste devolve 403, e o agendamento real do cadastro de teste no dia pedido muda a oferta de horários.
+- **Não medido:** quantas vezes as barreiras de saída trocaram o texto do modelo; o toque junto de outra mensagem e o toque em lista antiga (a suíte não tem passo para isso; cobertos só por teste unitário).
+- **Roteiros e o dia da semana:** os roteiros do toque pedem "na próxima terça-feira", que fica fora da janela da série de sábado do cadastro de teste. Um cliente de teste sem agendamentos tira essa dependência.
+
 ### Limites
 
 - **O toque não diz de qual lista veio.** A prova reduz o agendamento no dia errado, mas não o zera: a lista antiga fora das 20 mensagens do contexto não é vista. A saída definitiva é ler, na recepção, o id da lista respondida.
