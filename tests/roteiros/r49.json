@@ -2,7 +2,7 @@
   "id": "R49",
   "situacao": "\"Pode confirmar\" depois do toque (owner, 04/12): o horário já foi agendado no toque; a confirmação que chega depois recebe que já está feito e nada é escrito de novo",
   "falas": [
-    "Oi! Quero cortar o cabelo amanhã à tarde, com qualquer barbeiro",
+    "Oi! Quero cortar o cabelo na próxima terça-feira à tarde, com qualquer barbeiro",
     {
       "tocar": 1
     },
