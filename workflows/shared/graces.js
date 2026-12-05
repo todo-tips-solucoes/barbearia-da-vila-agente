@@ -859,15 +859,25 @@ function bvgTocaHumano(i, ctx, cfg, hp) { // hp: o horario da proposta pendente 
 
 // Toque comprovado (owner, 04/12): o toque no horario da lista e a ultima etapa do agendamento e grava sem resumo. A prova vem do
 // fluxo (Preparar do entregar-rajada, bvToqueDireto), nunca do modelo: o id pedido e o tocado e a oferta e a que o cliente viu (`em`).
-// So com os futuros lidos na conversa e uma tentativa por turno (pedido.direta, bvgFimDireta). Os futuros do pedido podem estar velhos
-// ou vazios por falha de leitura: quem garante que nao ha outro agendamento e a agenda do cliente relida na hora de gravar (semOutro).
-const bvgTocou = (i, ctx) => !!i.toque && !!ctx.opcoes.em && i.toque === `${i.id_opcao_horario}@${ctx.opcoes.em}` && ['horario', 'sequencia'].includes(ctx.opcoes.tipo)
-  && Array.isArray(ctx.pedido.futuros) && ctx.pedido.direta !== i.turno_id;
+// So com os futuros lidos na conversa, sem agendamento dele na janela da confirmacao (bvgNaJanela) e uma tentativa por turno
+// (pedido.direta, bvgFimDireta). Os futuros do pedido podem estar velhos, cortados (so os 10 primeiros) ou vazios por falha de leitura:
+// quem garante a janela e a agenda do cliente relida na hora de gravar (semOutro). data: o dia do agendamento novo.
+const bvgTocou = (i, ctx, cfg, data) => !!i.toque && !!ctx.opcoes.em && i.toque === `${i.id_opcao_horario}@${ctx.opcoes.em}` && ['horario', 'sequencia'].includes(ctx.opcoes.tipo)
+  && Array.isArray(ctx.pedido.futuros) && !bvgNaJanela(ctx.pedido.futuros, data, cfg) && ctx.pedido.direta !== i.turno_id;
+// Janela da confirmacao (owner, 05/12; reve a de 28/11 so para o toque): o toque nao grava direto quando o cliente ja tem agendamento
+// no dia do novo ou nos N dias seguintes (graces.confirma_ate_dias, 3); fora dela grava, sem aviso (quem tem serie semanal nunca
+// agendaria direto com "qualquer futuro"). Uma funcao so, para os futuros da conversa (fase 1) e para a agenda relida (semOutro).
+// lista: agendamentos com horaInicio; data: AAAA-MM-DD. Datas sem offset, no fuso de Sao Paulo: a conta e de dias de calendario.
+// Na duvida conta como dentro: data que nao se le, ou a chave ausente (ai vale do dia do novo em diante).
+const bvgNaJanela = (lista, data, cfg) => {
+  const dia = (x) => Date.parse(`${String(x).slice(0, 10)}T00:00:00Z`) / 86400000, n = Number(cfg.confirmaAteDias);
+  return lista.some((a) => { const k = dia(a && a.horaInicio) - dia(data); return !(k < 0 || k > n); });
+};
 // Proposta de agendar: antes do resumo, um estagio so de leitura dos pacotes do cliente (um GET por servico distinto).
-// tocou: bvgTocou. Quem ja tem agendamento (ja_tem) segue pelo resumo com o aviso: e a rede contra o duplicado (PROD, 25/11).
+// tocou: bvgTocou. Sem ele sai o resumo; o aviso de duplicidade (ja_tem, qualquer agendamento futuro) segue como era.
 const bvgProporPacote = (chamar, acao, dados, jaTem, tocou) => {
   const svs = bvgServicosDe(dados.itens || [dados]);
-  return chamar(svs.map((sv) => bvgReqPacote(dados.idCliente, sv)), { etapa: 'pacote', prop: { acao, dados, jaTem, svs, direta: !!tocou && !jaTem.ja_tem } });
+  return chamar(svs.map((sv) => bvgReqPacote(dados.idCliente, sv)), { etapa: 'pacote', prop: { acao, dados, jaTem, svs, direta: !!tocou } });
 };
 // Fim da escrita direta. A proposta nao existe no banco: o estado final vai em proposta_nova (o Persistir a grava ja encerrada e o
 // Substituir pendente encerra a pendente antiga) e pedido.direta marca a tentativa deste turno.
@@ -997,7 +1007,7 @@ function bvgFase1(i, ctx, cfg, chamar) {
     if (soTeste && sq.itens.some((x) => x.idProfissional !== cfg.testeId)) return bvgFim(fora);
     if (sq.itens.some((x) => bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido());
     const itens = sq.itens.map((x, k) => ({ ordem: k + 1, idServico: x.idServico, servico: x.servico, idProfissional: x.idProfissional, barbeiro: x.apelido, data: sq.data, hora: x.hora, minutos: x.minutos, valor: x.valor, ...(x.indicado ? { indicado: true } : {}) }));
-    return bvgProporPacote(chamar, 'agendar_conjunto', { idCliente: ctx.pedido.idCliente, itens }, bvgJaTem(ctx.pedido, itens), bvgTocou(i, ctx));
+    return bvgProporPacote(chamar, 'agendar_conjunto', { idCliente: ctx.pedido.idCliente, itens }, bvgJaTem(ctx.pedido, itens), bvgTocou(i, ctx, cfg, sq.data));
   }
   if (i.operacao === 'cancelar' && i.id_opcoes_agendamentos) {
     const ags = i.id_opcoes_agendamentos.map((x) => bvgResolver(x, 'agendamento', ctx));
@@ -1042,7 +1052,7 @@ function bvgFase1(i, ctx, cfg, chamar) {
     // horario da proposta pendente: o pacote ja foi lido para ela (a marca segue como estava) e a fase 2 rele a secao; nenhuma chamada a Graces
     if (hp) return bvgPropor({ acao: 'trocar_servico', dados: { ...dados, ...(hp.pacote ? { pacote: true } : {}) }, jaTem: { orientacao: bvgOrientPendente('agendar') }, svs: [] }, []);
     // troca de servico e horario de busca de remarcacao (marca `rec`) nunca gravam sem o resumo
-    return bvgProporPacote(chamar, antigo ? 'trocar_servico' : 'agendar', dados, antigo ? {} : bvgJaTem(ctx.pedido, [h]), !antigo && !h.rec && bvgTocou(i, ctx));
+    return bvgProporPacote(chamar, antigo ? 'trocar_servico' : 'agendar', dados, antigo ? {} : bvgJaTem(ctx.pedido, [h]), !antigo && !h.rec && bvgTocou(i, ctx, cfg, h.data));
   }
   if (!ag) return bvgFim(!i.id_opcao_agendamento || i.id_opcao_agendamento === 'rec' ? bvgSemAgendamento(i.operacao === 'reagendar' ? ' e este id_opcao_horario' : '') : bvgOpcaoInvalida());
   if (i.operacao === 'reagendar') {
@@ -1717,11 +1727,11 @@ function bvgPassoEscrita(st, resps, cfg) {
     { ...limpaCom(novoId), mensagens: bvgMsgs(p, meta, novoId), ...extra });
   // Rede contra o duplicado no caminho direto (04/12): pedido.futuros pode estar vazio por falha de leitura na identificacao, ou velho
   // (escrita incerta num turno e toque em outro horario no seguinte). A agenda do cliente e relida na hora de gravar: sem a leitura,
-  // ou com agendamento futuro nela, nada e gravado; os futuros do pedido sao atualizados e a chamada seguinte (pedido.direta ja
-  // marcada) sai pelo resumo, com o aviso. -> o fim sem escrita, ou null (pode gravar).
-  const semOutro = (ag) => {
-    const fut = ag && sucesso2xx(ag) && Array.isArray(ag.body) ? bvgAgsVisiveis(ag.body, cfg).slice(0, 10).map(bvgFut) : null;
-    return fut && !fut.length ? null : termina('falhou', { ok: false, code: 'confirmar_antes', orientacao: 'nada foi marcado: a agenda do cliente, lida agora, mostra outro agendamento dele (ou não pôde ser lida). Chame agendar de novo, neste turno, com a mesma opção de horário, e siga o que ela devolver (o resumo com o pedido de confirmação)' }, fut ? { pedido: { futuros: fut } } : {});
+  // ou com agendamento dele na janela da confirmacao (bvgNaJanela, sobre a agenda inteira), nada e gravado; os futuros do pedido sao
+  // atualizados e a chamada seguinte (pedido.direta ja marcada) sai pelo resumo, com o aviso. -> o fim sem escrita, ou null (pode gravar).
+  const semOutro = (ag, data) => {
+    const fut = ag && sucesso2xx(ag) && Array.isArray(ag.body) ? bvgAgsVisiveis(ag.body, cfg).map(bvgFut) : null;
+    return fut && !bvgNaJanela(fut, data, cfg) ? null : termina('falhou', { ok: false, code: 'confirmar_antes', orientacao: 'nada foi marcado: a agenda do cliente, lida agora, mostra outro agendamento dele nesse dia ou nos dias seguintes (ou não pôde ser lida). Chame agendar de novo, neste turno, com a mesma opção de horário, e siga o que ela devolver (o resumo com o pedido de confirmação)' }, fut ? { pedido: { futuros: fut.slice(0, 10) } } : {});
   };
   if (meta.etapa === 'reval_c') {
     const itens = p.dados.itens;
@@ -1730,7 +1740,7 @@ function bvgPassoEscrita(st, resps, cfg) {
     const livre = itens.every((x, j) => resps[j].body && Array.isArray(resps[j].body.horarios) && bvgLivre(resps[j].body, resps[itens.length + j]).cabe(x.hora));
     if (!livre) return termina('falhou', { ok: false, code: 'horario_indisponivel', orientacao: 'a sequência não está mais livre; consulte horarios_livres de novo e ofereça outras opções' }, { opcoes: {} });
     const svs = meta.svs || [];
-    const outro = meta.direta ? semOutro(resps[2 * itens.length + svs.length]) : null;
+    const outro = meta.direta ? semOutro(resps[2 * itens.length + svs.length], itens[0].data) : null;
     if (outro) return outro;
     const lidas = lerSecoes(svs, svs.map((_, j) => resps[2 * itens.length + j]), itens[0].data);
     if (lidas.fim) return lidas.fim;
@@ -1758,7 +1768,7 @@ function bvgPassoEscrita(st, resps, cfg) {
       const { e, f } = r0.status === 200 ? { e: null, f: null } : err('horarios_livres', r0);
       return termina('falhou', { ok: false, code: 'horario_indisponivel', orientacao: 'esse horário não está mais livre; ofereça as novas opções', opcoes: of.itens.map((x) => ({ id: x.id, hora: x.valor.hora })) }, { opcoes: of, falha: f });
     }
-    const outro = meta.direta ? semOutro(resps[1]) : null;
+    const outro = meta.direta ? semOutro(resps[1], d.data) : null;
     if (outro) return outro;
     if (p.acao === 'trocar_servico') { // o antigo sera apagado depois do novo: confere agora, na linha de base lida neste estagio
       const c = bvgConfereApagar(p, [d.antigo || {}], meta.idCliente ? resps[1] || { status: 0 } : null, cfg, termina);

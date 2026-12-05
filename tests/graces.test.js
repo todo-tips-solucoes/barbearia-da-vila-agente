@@ -3488,7 +3488,7 @@ console.log('graces.test.js segunda analise ok');
 // ---- Toque que agenda (owner, 04/12/2026): o toque comprovado no horario da lista grava na mesma chamada, sem resumo ----
 {
   const EM = '2026-12-04T15:00:00.000Z', D = '2026-12-10', JAY = 'id-jay';
-  const c = { ...cfg, ambiente: 'producao', redirecionar: false, escritaLiberada: true, testeLiberado: false, humanos: [{ id: JAY, nome: 'Jayme' }], agendamentosMaxDia: 3 };
+  const c = { ...cfg, ambiente: 'producao', redirecionar: false, escritaLiberada: true, testeLiberado: false, humanos: [{ id: JAY, nome: 'Jayme' }], agendamentosMaxDia: 3, confirmaAteDias: 3 };
   const item = (id, hora, extra = {}) => ({ id, rotulo: hora, valor: { data: D, hora, idProfissional: 'kiel', apelido: 'Kiel', idServico: 'sv-corte', servico: 'corte adulto', preco: 90, minutos: 40, ...extra } });
   const of = { tipo: 'horario', em: EM, completa: true, itens: [item('1', '14:00'), item('2', '14:40')] };
   const ped = (extra = {}) => ({ idCliente: 'c1', cliente_nome: 'Ana', futuros: [], ...extra });
@@ -3580,16 +3580,16 @@ console.log('graces.test.js segunda analise ok');
   // 5b) rede contra o duplicado com a agenda relida NA HORA de gravar (os futuros do pedido podem estar vazios por falha de leitura na
   // identificacao, ou velhos): outro agendamento futuro do cliente, ou agenda nao lida -> nenhum POST; os futuros sao atualizados e a
   // chamada seguinte, com a tentativa do turno ja marcada, sai pelo resumo com o aviso
-  const OUTRO = { idAgenda: 'z9', idServico: 'sv-barba', descricaoServico: 'barba', idProfissional: 'pedro', horaInicio: '2026-12-20T09:00:00' };
+  const OUTRO = { idAgenda: 'z9', idServico: 'sv-barba', descricaoServico: 'barba', idProfissional: 'pedro', horaInicio: '2026-12-12T09:00:00' };
   const semPost = (r) => [r.reqs, r.final.resultado.code, r.final.efeitos.proposta_nova.estado, r.final.efeitos.pedido.direta, r.final.efeitos.opcoes];
   // 2a: a leitura dos futuros falhou na identificacao (futuros = []) e a agenda tem um agendamento
   let dup = passo(reval, [ok({ horarios: ['14:00'] }), ok([OUTRO]), ok({ horarios: [] })]);
   assert.deepEqual(semPost(dup), [undefined, 'confirmar_antes', 'falhou', T2, undefined]);
-  assert.deepEqual(dup.final.efeitos.pedido.futuros, [{ idAgenda: 'z9', idServico: 'sv-barba', horaInicio: '2026-12-20T09:00:00', servico: 'barba', idProfissional: 'pedro' }]);
+  assert.deepEqual(dup.final.efeitos.pedido.futuros, [{ idAgenda: 'z9', idServico: 'sv-barba', horaInicio: '2026-12-12T09:00:00', servico: 'barba', idProfissional: 'pedro' }]);
   assert.match(dup.final.resultado.orientacao, /nada foi marcado.*Chame agendar de novo, neste turno, com a mesma opção de horário/);
   // ... e a chamada seguinte do mesmo turno, com o que o Persistir gravou, e o resumo com o aviso
   f = passo(plano({}, { pedido: ped(dup.final.efeitos.pedido) }), [ok([])]).final;
-  assert.deepEqual([f.resultado.aguardando_confirmacao, f.resultado.ja_tem, f.efeitos.proposta_nova.estado], [true, 'barba em domingo, 20/12 às 09:00', undefined]);
+  assert.deepEqual([f.resultado.aguardando_confirmacao, f.resultado.ja_tem, f.efeitos.proposta_nova.estado], [true, 'barba em sábado, 12/12 às 09:00', undefined]);
   // 2b: escrita incerta num turno (o agendamento das 14:00 existe e nao entrou nos futuros) e toque em OUTRO horario no seguinte
   const revalB = passo(plano({ id_opcao_horario: '2', toque: `2@${EM}` }), [ok([])]);
   dup = passo(revalB, [ok({ horarios: ['14:40'] }), ok([meu]), ok({ horarios: [] })]);
@@ -3620,10 +3620,41 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual(resumo(plano({ toque: '1@undefined' }, { opcoes: { ...of, em: undefined } })), HOJE);
   // meus_agendamentos no meio trocou a oferta: o horario ainda resolve pelo pedido (horarios_oferta), mas a oferta atual nao e a tocada
   assert.deepEqual(resumo(plano({}, { opcoes: { tipo: 'agendamento', em: EM, itens: [] }, pedido: ped({ horarios_oferta: of }) })), HOJE);
-  // 7) cliente que ja tem agendamento futuro: resumo com o aviso (a rede contra o duplicado), mesmo com o toque comprovado
-  f = passo(plano({}, { pedido: ped({ futuros: [{ idAgenda: 'a9', idServico: 'sv-barba', horaInicio: '2026-12-20T09:00:00', servico: 'barba' }] }) }), [ok([])]).final;
-  assert.deepEqual([f.resultado.aguardando_confirmacao, f.resultado.ja_tem, f.efeitos.proposta_nova.estado], [true, 'barba em domingo, 20/12 às 09:00', undefined]);
-  assert.equal(seq({}, { pedido: ped({ futuros: [{ idAgenda: 'a9', idServico: 'sv-barba', horaInicio: '2026-12-20T09:00:00', servico: 'barba' }] }) }).final.resultado.aguardando_confirmacao, true);
+  // 7) Janela da confirmacao (owner, 05/12): com agendamento do cliente no dia do novo (D = 10/12) ou nos 3 dias seguintes, o toque
+  // comprovado sai pelo resumo com o aviso; fora dela grava direto, e a mensagem de agendado nao fala dos outros agendamentos
+  const dia = (n) => { const x = new Date(`${D}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const fut = (n, extra = {}) => ({ idAgenda: `f${n}`, idServico: 'sv-barba', horaInicio: `${dia(n)}T09:00:00`, servico: 'barba', ...extra });
+  const bruto = (n) => ({ idAgenda: `f${n}`, idServico: 'sv-barba', descricaoServico: 'barba', idProfissional: 'pedro', horaInicio: `${dia(n)}T09:00:00` });
+  // fase 1, pelos futuros da conversa: D-1 e D+4 gravam; D, D+1 e D+3 confirmam. Agendar e sequencia.
+  const fase1 = (futuros, sequencia) => { const r = (sequencia ? seq : (o, ctx) => passo(plano(o, ctx), [ok([])]))({}, { pedido: ped({ futuros }) }); return r.reqs ? 'direto' : [r.final.resultado.aguardando_confirmacao, !!r.final.resultado.ja_tem, r.final.efeitos.proposta_nova.estado].join(); };
+  for (const sequencia of [false, true]) {
+    for (const n of [-1, 4, 30]) assert.equal(fase1([fut(n)], sequencia), 'direto', `fase 1 D${n} seq=${sequencia}`);
+    for (const n of [0, 1, 3]) assert.equal(fase1([fut(n)], sequencia), 'true,true,', `fase 1 D+${n} seq=${sequencia}`);
+    assert.equal(fase1([fut(-1), fut(2), fut(30)], sequencia), 'true,true,'); // basta um na janela
+    assert.equal(fase1([fut(0, { horaInicio: `${D}T23:30:00` })], sequencia), 'true,true,'); // o mesmo dia, em qualquer hora
+    // serie semanal (sabados 12, 19, 26/12...): D = 10/12 (quinta) cai na janela do sabado; D na terca seguinte, nao
+    const serie = [2, 9, 16, 23, 30, 37].map((n) => fut(n, { idAgenda: 'serie', recorrente: true }));
+    assert.equal(fase1(serie, sequencia), 'true,true,');
+    assert.equal(fase1(serie.map((x, k) => fut([-1, 6, 13, 20, 27, 34][k], { idAgenda: 'serie', recorrente: true })), sequencia), 'direto'); // o da vespera e o de D+6: nenhum na janela
+  }
+  // gravou direto com outros agendamentos fora da janela: nada de aviso na mensagem de agendado, e os futuros somam o novo
+  f = passo(passo(passo(plano({}, { pedido: ped({ futuros: [fut(-1), fut(30)] }) }), [ok([])]), [ok({ horarios: ['14:00'] }), ok([bruto(-1), bruto(30)]), ok({ horarios: [] })]), [ok({ sucesso: true, idAgenda: 'n7' })]).final;
+  assert.deepEqual([f.resultado.agendado, f.resultado.ja_tem, /já tem|outro agendamento/.test(JSON.stringify(f.resultado)), f.efeitos.pedido.futuros.map((x) => x.idAgenda)], [true, undefined, false, ['f-1', 'f30', 'n7']]);
+  // agenda relida na hora de gravar (os futuros da conversa estavam vazios ou velhos): as mesmas fronteiras, sem POST dentro da janela
+  const relida = (ags, sequencia) => { const r = sequencia ? passo(seq(), [...SEQ_LIVRE, ok(ags)]) : passo(reval, [ok({ horarios: ['14:00'] }), ok(ags), ok({ horarios: [] })]); return r.reqs ? r.reqs[0].m : r.final.resultado.code; };
+  for (const sequencia of [false, true]) {
+    for (const n of [-1, 4, 30]) assert.equal(relida([bruto(n)], sequencia), 'POST', `relida D${n} seq=${sequencia}`);
+    for (const n of [0, 1, 3]) assert.equal(relida([bruto(n)], sequencia), 'confirmar_antes', `relida D+${n} seq=${sequencia}`);
+    assert.equal(relida([-1, 6, 13, 20, 27, 34].map(bruto), sequencia), 'POST'); // serie semanal fora da janela
+    assert.equal(relida([2, 9, 16, 23, 30, 37].map(bruto), sequencia), 'confirmar_antes');
+    // a janela olha a agenda inteira, nao so os 10 que vao para os futuros da conversa
+    const muitos = [...Array.from({ length: 12 }, (_, k) => bruto(-20 + k)), bruto(1)];
+    assert.equal(relida(muitos, sequencia), 'confirmar_antes');
+  }
+  assert.equal(passo(reval, [ok({ horarios: ['14:00'] }), ok([...Array.from({ length: 12 }, (_, k) => bruto(-20 + k)), bruto(1)]), ok({ horarios: [] })]).final.efeitos.pedido.futuros.length, 10);
+  // a chave vem da configuracao (graces.confirma_ate_dias): 0 = so o mesmo dia; sem ela, na duvida, do dia do novo em diante
+  const com = (dias, n) => { const r = passo(g.bvGPlano(ent({}, { ...c, confirmaAteDias: dias }), { opcoes: of, pedido: ped({ futuros: [fut(n)] }), dia: { agendados: 0 } }, { ...c, confirmaAteDias: dias }), [ok([])], { ...c, confirmaAteDias: dias }); return r.reqs ? 'direto' : 'resumo'; };
+  assert.deepEqual([com(0, 0), com(0, 1), com(7, 7), com(7, 8), com(undefined, 30), com(undefined, -1)], ['resumo', 'direto', 'resumo', 'direto', 'resumo', 'direto']);
   // futuros nao lidos (varios cadastros com o cadastro escolhido, cadastro feito na conversa): sem base para o aviso, segue pelo resumo
   assert.deepEqual(resumo(plano({}, { pedido: { idCliente: 'c1' } })), HOJE);
   // 8) uma tentativa direta por turno: a segunda chamada no mesmo turno nao grava; no turno seguinte a marca nao vale

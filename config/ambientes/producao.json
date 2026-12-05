@@ -123,7 +123,8 @@
     "habitual": {
       "visitas": 5
     },
-    "agendar_no_toque": true
+    "agendar_no_toque": true,
+    "confirma_ate_dias": 3
   },
   "textos": {
     "contingencia": "Opa, tive um probleminha aqui agora. Pode me mandar de novo daqui a pouquinho?",

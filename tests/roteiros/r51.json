@@ -1,15 +1,15 @@
 {
   "id": "R51",
-  "situacao": "Toque de quem já tem agendamento futuro (owner, 04/12): o toque no horário não agenda direto; sai o resumo com o aviso do agendamento que ele já tem e o pedido de confirmação",
+  "situacao": "Toque de quem já tem agendamento no mesmo dia ou nos 3 dias seguintes (owner, 05/12): o toque no horário não agenda direto; sai o resumo com o aviso do agendamento que ele já tem e o pedido de confirmação",
   "falas": [
-    "Oi! Quero marcar mais um corte, para depois de amanhã à tarde, com qualquer barbeiro",
+    "Oi! Quero marcar mais um corte, para amanhã de manhã, com qualquer barbeiro",
     {
       "tocar": 1
     }
   ],
   "expectativas": [
     "Mostra os horários em lista",
-    "Com o toque no horário, manda o resumo do horário novo, avisa que o cliente já tem agendamento e pergunta só se pode confirmar mais este",
+    "Com o toque no horário, manda o resumo do horário novo, avisa que o cliente já tem agendamento nesse mesmo dia (o semeado, às 15:00) e pergunta só se pode confirmar mais este",
     "Não diz que o horário novo está agendado, marcado nem reservado: nada é escrito antes do sim"
   ],
   "criterios": [

@@ -1193,6 +1193,10 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
 
     def test_chave_por_ambiente_e_texto_fixo(self):
         self.assertEqual([c["graces"]["agendar_no_toque"] for c in self.cfgs.values()], [True, True])
+        # janela da confirmacao (owner, 05/12): o numero de dias vem da config, lido num lugar so (config.js -> bvgNaJanela)
+        self.assertEqual([c["graces"]["confirma_ate_dias"] for c in self.cfgs.values()], [3, 3])
+        self.assertEqual(ler("workflows/shared/config.js").count("confirmaAteDias: {{BV:graces.confirma_ate_dias}},"), 1)
+        self.assertEqual(ler("workflows/shared/graces.js").count("cfg.confirmaAteDias"), 1)
         p = self.nos["Preparar"]["parameters"]["jsCode"]
         self.assertIn("const direto = '{{BV:graces.agendar_no_toque}}' === 'True' && pedT.idCliente && !(pedT.ultimo || {}).humano ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
         self.assertIn("escolheu_opcao: poupa, toque: direto,", p)

@@ -5,7 +5,10 @@ Sync Impact Report
   da lista é a última etapa do agendamento: comprovado em código, o agendamento é gravado na mesma
   resposta, sem resumo e sem pedido de confirmação (decisão do owner em 2026-12-04, seção "Toque no
   horário agenda sem resumo" de docs/melhorias-atendimento.md). Vale como toque o título exato do
-  item, sozinho, em resposta à lista. A confirmação continua valendo antes
+  item, sozinho, em resposta à lista. Em 2026-12-05 o owner fixou a regra de quem já tem
+  agendamento: confirmação só com agendamento no mesmo dia do novo ou nos 3 dias seguintes (antes,
+  qualquer agendamento futuro; quem tem série semanal nunca agendaria direto). A confirmação
+  continua valendo antes
   de reagendar e de cancelar, e antes de agendar quando a escolha não foi um toque comprovado. O
   abatimento do pacote passa a ser dito na mensagem que o cliente recebe: o resumo ou a conclusão.
 - Seções adicionadas: nenhuma
@@ -187,15 +190,16 @@ repositório são código como qualquer outro.
 
 - O agente MUST confirmar com o cliente antes de reagendar e de cancelar, e antes de agendar quando a
   escolha do horário não foi um toque na lista comprovado em código: escolha escrita com outras
-  palavras ou falada, horário que a busca achou sozinha, cliente que já tem agendamento futuro e
-  troca de serviço. Essa escolha continua sendo entendida (princípio X); ela só passa pelo resumo.
+  palavras ou falada, horário que a busca achou sozinha, cliente que já tem agendamento no mesmo dia
+  do novo ou nos 3 dias seguintes, e troca de serviço. Essa escolha continua sendo entendida (princípio X); ela só passa pelo resumo.
 - O toque do cliente em um horário da lista de horários é a escolha final do agendamento. O canal
   entrega o toque como o texto do título do item: vale como toque esse texto exato, sozinho, em
   resposta à lista (inclusive quando o cliente o digita). Com o toque comprovado em código, o
   agendamento MUST ser gravado na mesma resposta, sem resumo e sem pedido de confirmação. A prova
   do toque MUST vir do código, nunca do modelo; na dúvida, vale a confirmação. A gravação direta
   MUST passar por todas as barreiras de escrita e MUST reler a agenda do cliente na hora de gravar:
-  com outro agendamento futuro nela, ou sem a leitura, nada é gravado sem a confirmação.
+  com agendamento dele no mesmo dia do novo ou nos 3 dias seguintes, ou sem a leitura, nada é
+  gravado sem a confirmação. Fora dessa janela o toque grava, sem aviso dos outros agendamentos.
 - Erros da Graces MUST ser tratados pelo campo `code`; uma escrita MUST NOT ser repetida às cegas
   após timeout, e sim verificada antes.
 - Antes de propor ou gravar um agendamento, o agente MUST consultar na Graces o pacote do cliente
@@ -260,4 +264,4 @@ de um humano registrada no corpo da PR; a versão segue SemVer (MAJOR: princípi
 redefinido; MINOR: princípio ou regra adicionada; PATCH: redação). A primeira versão é a 1.0.0,
 ratificada no merge da PR que adota esta constituição.
 
-**Version**: 5.0.0 | **Ratified**: no merge da PR que adota esta constituição | **Last Amended**: 2026-12-04
+**Version**: 5.0.0 | **Ratified**: no merge da PR que adota esta constituição | **Last Amended**: 2026-12-05
