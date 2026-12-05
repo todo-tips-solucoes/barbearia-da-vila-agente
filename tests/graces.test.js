@@ -129,6 +129,13 @@ assert.deepEqual(r.efeitos.opcoes.itens[2].valor, { qualquer: true });
 assert.deepEqual(r.efeitos.pedido.barbeiros.map((b) => b.apelido), ['Rodrigo', 'Kiel']); // so barbeiro de verdade entra no pedido
 let pedido = r.efeitos.pedido, opcoesBarb = r.efeitos.opcoes;
 assert.ok(!JSON.stringify(r).includes(TESTE));
+// nome de registro diferente do apelido vai ao modelo e fica na oferta (owner, 05/12: "Ezequiel" e o Kiel); igual ao apelido, nada
+{
+  const lr = g.bvGPasso(p.st, [ok([{ idProfissional: 'b2', apelido: 'Kiel', nomeCompleto: 'ezequiel da Silva' }, { idProfissional: 'b4', apelido: 'Pedro Henrique ', nomeCompleto: 'Pedro Souza' }, { idProfissional: 'b1', apelido: 'Rodrigo ' }])], cfg).final;
+  assert.deepEqual(lr.resultado.barbeiros, [{ id: '1', nome: 'Kiel', tambem_chamado: 'Ezequiel' }, { id: '2', nome: 'Pedro Henrique' }, { id: '3', nome: 'Rodrigo' }, { id: '4', nome: 'Qualquer barbeiro' }]);
+  assert.deepEqual(lr.efeitos.opcoes.itens.map((x) => x.valor.registro), ['Ezequiel', undefined, undefined, undefined]);
+  assert.ok(!JSON.stringify(lr).includes('Silva'));
+}
 
 // horarios_livres: um pedido por barbeiro real no "qualquer"; dia fechado e lotado.
 const ctxH = ctxOp(opcoesBarb, pedido);

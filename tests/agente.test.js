@@ -606,6 +606,7 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(a.bvContextoOferta({ tipo: 'horario', itens: [] }), '');
   const h = a.bvContextoOferta({ tipo: 'horario', itens: [{ id: '1', rotulo: '14:00' }, { id: '2', rotulo: '14:40' }] });
   assert.match(h, /Última oferta mostrada ao cliente \(dado; .*\): 1 = 14:00; 2 = 14:40$/);
+  assert.match(a.bvContextoOferta({ tipo: 'barbeiro', itens: [{ id: '1', rotulo: 'Kiel', valor: { idProfissional: 'b2', apelido: 'Kiel', registro: 'Ezequiel' } }, { id: '2', rotulo: 'Rodrigo', valor: { idProfissional: 'b1' } }] }), /: 1 = Kiel \(também chamado Ezequiel\); 2 = Rodrigo$/); // owner, 05/12
   const d = a.bvContextoOferta({ tipo: 'decisao_cancelamento', itens: [{ id: '1', rotulo: 'Remarcar' }, { id: '2', rotulo: 'Cancelar mesmo' }] });
   assert.match(d, /"Remarcar" = pergunte o dia e o horário que ele prefere e só depois busque/);
   assert.match(d, /"Cancelar mesmo" = é a confirmação do cancelamento, chame cancelar só com o proposta_id/);

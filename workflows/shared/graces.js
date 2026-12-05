@@ -1385,13 +1385,15 @@ function bvgPassoUm(st, resps0, cfg) {
     case 'listar_barbeiros': {
       const bs = bvgBarbeiros(lista, cfg, ctx.rodizio, 'id');
       // "Qualquer barbeiro" e uma opcao da lista (17/11: quem nao conhecia nenhum barbeiro recebia a lista de novo). So com 2 ou mais.
-      const brutos = bs.map((b) => ({ rotulo: b.apelido, valor: { idProfissional: b.id, apelido: b.apelido } }));
+      // Nome de registro na Graces quando difere do apelido (owner, 05/12: o cliente pede "Ezequiel" e a lista traz "Kiel"): so o primeiro nome.
+      const reg = (x) => { const n = String(x.nome || '').trim().split(/\s+/)[0]; return n && bvNomeBarb(n) !== bvNomeBarb(x.apelido).split(' ')[0] ? { registro: n[0].toUpperCase() + n.slice(1) } : {}; };
+      const brutos = bs.map((b) => ({ rotulo: b.apelido, valor: { idProfissional: b.id, apelido: b.apelido, ...reg(b) } }));
       const of = bvMontarOferta('barbeiro', bs.length > 1 ? [...brutos.slice(0, cfg.lista.max_itens - 1), { rotulo: 'Qualquer barbeiro', valor: { qualquer: true } }] : brutos, cfg);
       const esc = meta.escolhido && of.itens.find((x) => x.valor.idProfissional === meta.escolhido.idProfissional);
       const orientacao = !of.itens.length ? 'nenhum barbeiro disponível para este serviço'
         : esc ? `o cliente já escolheu ${esc.rotulo} nesta conversa: siga com horarios_livres dele, sem perguntar o barbeiro de novo`
           : meta.escolhido ? `${meta.escolhido.apelido}, que o cliente escolheu, não faz este serviço: diga isso e ofereça os barbeiros da lista` : undefined;
-      return bvgFim({ ok: true, barbeiros: of.itens.map((x) => ({ id: x.id, nome: x.rotulo })), orientacao },
+      return bvgFim({ ok: true, barbeiros: of.itens.map((x) => ({ id: x.id, nome: x.rotulo, ...(x.valor.registro ? { tambem_chamado: x.valor.registro } : {}) })), orientacao },
         { opcoes: of, pedido: { servico: meta.servico, barbeiros: of.itens.filter((x) => x.valor.idProfissional).map((x) => ({ opcao_id: x.id, ...x.valor })), qualquer_opcao: (of.itens.find((x) => x.valor.qualquer) || {}).id || null, horario: null } });
     }
     case 'horarios_livres': {

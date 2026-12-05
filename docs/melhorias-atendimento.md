@@ -1881,6 +1881,17 @@ Branch publicada na integração, com o cadastro de teste da suíte (que tem uma
 - **A barreira do "agendado" sem escrita lê palavras.** "Deixa", "espera" e "não" na frase tiram a afirmação da conta, como no registro de 28/11. No turno em que a oferta mudou (horário tomado e reoferta, ou nova busca) ela não age: "esse horário acabou de ser reservado por outra pessoa" fica como veio, e um "agendado" falso nesse turno só cai no registro de 28/11.
 - **Pacote alegado com toque** (o cliente diz ter pacote e a agenda não mostra): o agendamento sai pelo avulso no toque e a transferência para a equipe fica com o modelo, no mesmo turno. Não há roteiro para esse caso (o R29 chega ao resumo por escolha digitada).
 
+## Barbeiro pedido pelo nome de registro (05/12)
+
+Pedido do owner: quem chama o barbeiro por Ezequiel quer o Kiel. A lista da loja só trazia o apelido da Graces (`Kiel`), e o nome de registro dele lá (`nomeCompleto`) começa com Ezequiel.
+
+- **Sem cadastro manual:** `listar_barbeiros` passa a devolver ao modelo `tambem_chamado`, o primeiro nome do `nomeCompleto` da Graces, só quando ele difere do apelido (comparação por `bvNomeBarb`). Vale para qualquer barbeiro (hoje também para o Black); sobrenome nunca sai da ferramenta.
+- **Turno seguinte:** o nome fica no `valor.registro` da oferta e aparece na linha "Última oferta mostrada" do contexto (`1 = Kiel (também chamado Ezequiel)`), para quem responde "Ezequiel" à lista de barbeiros.
+- **Prompt:** uma frase na regra do barbeiro (`bvRegraBarbeiros`): é o mesmo barbeiro, segue com o id dele e fala o nome da lista.
+- **O que não muda:** o título da lista enviada ao cliente continua `Kiel`; filtros do barbeiro de teste e dos barbeiros que só a equipe agenda rodam antes (o nome de registro deles nunca aparece).
+- **Depende do modelo:** casar a fala com o `tambem_chamado`. Medido no TESTE em 05/12: 7 de 7 no pedido direto (R52) e 6 de 6 respondendo "Ezequiel" à lista de barbeiros.
+- **Limite:** se o cadastro da Graces mudar o nome completo, o reconhecimento muda junto; apelidos que não estão na Graces (um terceiro nome) não são cobertos.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
