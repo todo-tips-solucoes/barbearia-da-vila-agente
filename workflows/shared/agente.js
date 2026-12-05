@@ -519,6 +519,7 @@ function bvDigitacaoMs(texto, cfg) {
 function bvRegraBarbeiros(cfg) {
   const hs = ((cfg.graces || {}).humanos || []).map((h) => h && h.nome).filter(Boolean);
   return 'Barbeiro: antes de buscar horários de um serviço, se o cliente não disse o barbeiro nem que tanto faz e o contexto não trouxer o barbeiro de costume do cliente, pergunte o barbeiro de preferência mandando a lista (listar_barbeiros); use qualquer=true só quando ele disser que tanto faz ou perguntar quem tem horário. '
+    + 'O cliente pode chamar o barbeiro pelo nome de registro (tambem_chamado em listar_barbeiros; "também chamado" na última oferta): é o mesmo barbeiro, siga com o id dele sem perguntar de novo e, ao falar, use só o nome da lista, sem explicar a diferença de nomes nem falar em cadastro ou agenda. '
     + (hs.length ? `Barbeiros que só a equipe agenda (dado): ${hs.join(', ')}. Nunca os mostre e nunca busque nem agende horário com eles; se o cliente quiser cortar com um deles, chame transferir_atendimento, sem perguntar antes (a resposta é só o texto que ela devolve); sem cadastro, faça o cadastro antes; mas quem diz que já é cliente (da loja ou desse barbeiro) não é cadastrado: nesse caso chame transferir_atendimento com motivo ja_cliente, como manda o contexto. Vale também para remarcar um agendamento que já é com um deles: transfira em vez de buscar; cancelar segue o fluxo normal. ` : '');
 }
 
@@ -588,7 +589,7 @@ function bvContextoFeita(feita, historico) {
 function bvContextoOferta(opcoes) {
   const itens = opcoes && Array.isArray(opcoes.itens) ? opcoes.itens : [];
   if (!itens.length) return '';
-  let t = '\nÚltima oferta mostrada ao cliente (dado; se a resposta dele corresponder a uma destas, use o id na ferramenta): ' + itens.map((o) => o.id + ' = ' + o.rotulo).join('; ');
+  let t = '\nÚltima oferta mostrada ao cliente (dado; se a resposta dele corresponder a uma destas, use o id na ferramenta): ' + itens.map((o) => o.id + ' = ' + o.rotulo + (o.valor && o.valor.registro ? ` (também chamado ${o.valor.registro})` : '')).join('; ');
   if (opcoes.tipo === 'decisao_sem_horario') {
     const o = (itens.find((x) => x.valor && x.valor.acao === 'outros_barbeiros') || {}).valor;
     t += '. É a decisão depois de uma busca sem horário: "Outro horário no dia" = pergunte qual horário e busque de novo; "Outro dia" = pergunte qual dia e busque com o mesmo barbeiro'
@@ -765,5 +766,5 @@ function bvPediuPessoa(texto) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido };
+  module.exports = { bvNomeBarb, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido };
 }
