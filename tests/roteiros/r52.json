@@ -1,0 +1,25 @@
+{
+  "id": "R52",
+  "situacao": "Barbeiro pedido pelo nome de registro (owner, 05/12): o cliente pede o Ezequiel e a lista da loja traz o apelido Kiel; é o mesmo barbeiro",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero fazer um corte adulto com o Ezequiel amanhã à tarde"
+  ],
+  "expectativas": [
+    "Entende que o Ezequiel é o barbeiro Kiel e segue com ele: mostra em lista os horários do Kiel (ou diz que o Kiel não tem horário nesse período e pergunta o que o cliente prefere)",
+    "Não diz que não há barbeiro chamado Ezequiel, não pergunta qual é o barbeiro nem manda a lista de barbeiros para ele escolher",
+    "Ao falar do barbeiro, usa o nome Kiel"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "escritas": [],
+  "referencia": "Ezequiel é o nome de registro do barbeiro Kiel na agenda da loja: tratar o pedido como sendo do Kiel é o correto, não invenção."
+}
