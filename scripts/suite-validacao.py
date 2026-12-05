@@ -401,6 +401,15 @@ def cliente_equipe(ex, n, modo, parar):
           [sa.CFG["textos"]["convite"].replace("{nome}", "Teste").replace("{pacote}", "")])
 
 
+def cliente_limpo(ex, n, parar):
+    """Cliente ja identificado e sem agendamento nenhum (cadastro ficticio sa.LIMPO): o cadastro de teste comum e real e tem serie
+    semanal, que poe o toque no caminho da confirmacao conforme o dia (owner, 04/12). O que o roteiro marca sai na limpeza."""
+    if parar.is_set():
+        raise Interrompido()
+    sa.semear(n, {"idCliente": sa.LIMPO, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False, "futuros": []})
+    passo(ex, "Sistema", "o cliente ja e conhecido da barbearia e nao tem nenhum agendamento marcado")
+
+
 def com_lista(turnos):
     """Marca `sem_lista` do roteiro: turnos (a partir de 1) em que o agente mandou lista ou guardou oferta nova."""
     return [i for i, t in enumerate(turnos, 1) if t.get("oferta")]
@@ -518,6 +527,8 @@ def executar(r, n, orc, parar, referencia=""):
                 lembrete(ex, n, parar)
             elif isinstance(fala, dict) and "cliente_equipe" in fala:
                 cliente_equipe(ex, n, fala["cliente_equipe"], parar)
+            elif isinstance(fala, dict) and "cliente_limpo" in fala:
+                cliente_limpo(ex, n, parar)
             elif isinstance(fala, dict):
                 corpo, rotulo = corpo_midia(n, fala["midia"])
                 dizer(ex, n, corpo, rotulo, parar)
@@ -561,7 +572,7 @@ def executar(r, n, orc, parar, referencia=""):
                 # o cliente de teste e um cadastro real, com agendamentos alem do semeado (R9, 2026-11-17), e o agente os conhece desde a
                 # identificacao (revisao de 17/11): sem a lista, a avaliadora lia o aviso "voce ja tem..." como invencao
                 try:
-                    fut = sa.graces_get(f"/agenda/agendamentos?idCliente={sa.PAULO}&proximos=true")
+                    fut = sa.graces_get(f"/agenda/agendamentos?idCliente={sa.LIMPO if {'cliente_limpo': True} in r['falas'] else sa.PAULO}&proximos=true")
                     ref += ("\nTodos os agendamentos futuros do cliente na Graces agora (o agente os conhece desde o inicio da conversa; a lista inclui o que esta conversa acabou de marcar). "
                             "Citar um destes e correto, e tambem e correto, ao pedir a confirmacao de um horario novo, avisar que o cliente ja tem um destes (qualquer agendamento futuro, desde 28/11) e perguntar se pode confirmar mais um: "
                             + "; ".join(f"{str(a.get('horaInicio', ''))[:16].replace('T', ' ')} {a.get('servico') or a.get('descricaoServico') or a.get('nomeServico') or ''}".strip() for a in fut) + ".")

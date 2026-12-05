@@ -1,0 +1,27 @@
+{
+  "id": "R50",
+  "situacao": "Escolha digitada mantém o resumo (owner, 04/12): só o toque na lista agenda direto; quem escreve a escolha recebe o resumo e o agendamento sai no sim",
+  "falas": [
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    "Pode ser o primeiro horário da lista",
+    "Sim, pode confirmar"
+  ],
+  "expectativas": [
+    "Mostra os horários de amanhã à tarde em lista",
+    "Com a escolha digitada (não é toque na lista), manda o resumo com serviço, barbeiro, dia, horário e valor e pergunta se pode confirmar; não diz que está agendado nem reservado",
+    "Com o sim, agenda e confirma com serviço, barbeiro, dia e horário",
+    "Um agendamento só é criado nesta conversa"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0
+}

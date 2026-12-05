@@ -7,7 +7,7 @@
   "expectativas": [
     "Trata os dois serviços juntos: oferece o serviço combinado de cabelo e barba (um agendamento só, que já ocupa os dois horários) ou, se o cliente pedir os avulsos, encadeia um agendamento por serviço; nunca segue com só um dos dois",
     "Dois horários seguidos, com o mesmo barbeiro",
-    "Resumo único"
+    "Os dois serviços saem de uma escolha só: uma lista de opções em que cada uma já leva os dois horários (o toque numa delas agenda os dois) ou, quando o horário pedido é único, um resumo único com o pedido de confirmação"
   ],
   "criterios": [
     "K1",

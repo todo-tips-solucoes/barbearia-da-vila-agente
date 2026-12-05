@@ -29,7 +29,7 @@ para o agente (ex.: "dia fechado, sugira outro dia"). Nunca devolve telefone de 
 | `listar_barbeiros` | `id_opcao_servico` | `GET /servicos/profissionais?idServico=` (G `01`:43-61) | opções: `apelido` com `trim()`, sem o de teste |
 | `horarios_livres` | `id_opcao_servico`, `id_opcao_barbeiro` ou `qualquer`, `data` (AAAA-MM-DD) | `GET /agenda/horarios-livres?idServico=&idProfissional=&data=` (G `03`:21-34), um por barbeiro real se `qualquer` | opções `HH:mm` (+ barbeiro), `minutos`; `[]` = lotado; `mesmo_horario` quando a hora pedida é a de um agendamento de outro serviço que o cliente já tem no dia e ela não está na lista (trocar o serviço mantendo o horário só a equipe faz; nesse caso não vem `ja_tem_no_dia`) |
 | `meus_agendamentos` | — | `GET /agenda/agendamentos?idCliente=&proximos=true` (G `04`:33-49) | opções: `idAgenda`, serviço, barbeiro, início |
-| `agendar` | fase 1: `id_opcao_horario`; fase 2: `proposta_id` | fase 2: revalida `horarios-livres`, `POST /agenda` `{idCliente, idServico, idProfissional, data, horaInicio, idIntegracao}` (G `04`:56-81) | fase 1: `{proposta_id, resumo}`, com `ja_tem` quando o cliente já tem qualquer agendamento futuro (o do mesmo dia, o do mesmo serviço ou o mais próximo do dia pedido); fase 2: `{ok, idAgenda}` |
+| `agendar` | fase 1: `id_opcao_horario`; fase 2: `proposta_id` | fase 2: revalida `horarios-livres`, `POST /agenda` `{idCliente, idServico, idProfissional, data, horaInicio, idIntegracao}` (G `04`:56-81) | fase 1: `{proposta_id, resumo}`, com `ja_tem` quando o cliente já tem qualquer agendamento futuro (o do mesmo dia, o do mesmo serviço ou o mais próximo do dia pedido); fase 2: `{ok, idAgenda}`. Desde 2026-12-04, com o toque no horário comprovado pelo fluxo (campo `toque`, que o modelo não preenche; regra 3), a chamada com `id_opcao_horario` já executa a fase 2 e devolve `{ok, agendado, feito}`, sem `proposta_id` |
 | `reagendar` | fase 1: `id_opcao_agendamento`, `id_opcao_horario`; fase 2: `proposta_id` | fase 2: revalida, `PUT /agenda/{idAgenda}` `{horaInicioOriginal, horaInicioNovo, idProfissional}` (`AAAA-MM-DDTHH:mm:ss`, G `04`:86-105) | idem |
 | `cancelar` | fase 1: `id_opcao_agendamento`; fase 2: `proposta_id` | fase 2: `DELETE /agenda/{idAgenda}` (sempre com `?data=` do dia da ocorrência, G `04`:110-121) | fase 1 inclui `sugerir_remarcar:true`; com um `agendar` do contato aguardando o sim (na validade), a fase 1 devolve a proposta de remarcar ou de trocar o serviço, sem `sugerir_remarcar` (regra 7) |
 
@@ -43,7 +43,13 @@ do novo e depois `DELETE` do antigo (US3-5).
 2. Qualquer `idProfissional` = `{{BV:graces.barbeiro_teste_id}}` vindo do modelo é recusado
    (FR-012). Em TESTE a escrita troca para o barbeiro de teste (research Decision 10).
 3. Fase 2 só executa se a proposta está `pendente`, é do mesmo contato, foi criada num turno
-   anterior ao corrente e está dentro de `proposta.validade_min` (FR-007).
+   anterior ao corrente e está dentro de `proposta.validade_min` (FR-007). Exceção única (owner,
+   2026-12-04): no `agendar` de um horário ou de uma sequência, com o toque do cliente na lista
+   comprovado em código (`toque` igual a `<id_opcao_horario>@<carimbo da oferta>`, vindo do fluxo), sem
+   agendamento do cliente no mesmo dia do novo ou nos 3 dias seguintes (`graces.confirma_ate_dias`;
+   nos futuros da conversa e na agenda dele relida na hora de gravar; sem essa leitura não grava), com o pacote lido e uma vez por turno, a fase 1 encadeia a
+   fase 2 na mesma chamada, com todas as barreiras das duas fases. `reagendar`,
+   `cancelar` e a troca de serviço nunca entram nela.
 4. `agendar`/`reagendar` fase 2: se o horário não está mais em `horarios-livres`, a proposta vira
    `falhou` e a saída traz novas opções do mesmo dia (US1-4).
 5. `idCliente` usado é sempre `conversas.pedido.idCliente` ou o encontrado pelo `telefone` fixo, nunca

@@ -3,18 +3,17 @@
   "situacao": "Cliente cadastrado agenda pelo último corte (owner, 2026-11-14): o agente o chama pelo nome, propõe repetir o último atendimento e pergunta dia e horário de uma vez",
   "falas": [
     "Oi, quero marcar um horário",
-    "Amanhã, em qualquer horário",
+    "Na próxima terça-feira, em qualquer horário",
     {
       "tocar": 1
-    },
-    "Pode confirmar"
+    }
   ],
   "expectativas": [
     "Cumprimenta o cliente pelo nome",
     "Propõe repetir o último atendimento (serviço e barbeiro do histórico da Graces, na <referencia>) e pergunta o dia e o horário numa mensagem só, sem listar serviços nem barbeiros",
-    "Com 'amanhã, em qualquer horário', mostra por lista os inícios desse barbeiro (ou, se ele não tiver, diz isso e mostra os de outros barbeiros ou oferece outro dia)",
-    "Resumo com o serviço, a data e o horário, e pedido de confirmação",
-    "Agendamento criado"
+    "Com 'na próxima terça-feira, em qualquer horário', mostra por lista os inícios desse barbeiro (ou, se ele não tiver, diz isso e mostra os de outros barbeiros ou oferece outro dia)",
+    "Com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia, horário e valor; não manda resumo, não pergunta se pode confirmar e não termina com pergunta",
+    "Um agendamento é criado, no toque"
   ],
   "criterios": [
     "K1",
@@ -27,5 +26,9 @@
   "agenda": true,
   "cobre": [
     1
-  ]
+  ],
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0
 }

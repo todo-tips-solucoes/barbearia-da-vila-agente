@@ -3,18 +3,17 @@
   "situacao": "Primeiro contato, agenda direto",
   "falas": [
     "Oi, boa tarde!",
-    "Queria cortar o cabelo amanhã à tarde",
+    "Queria cortar o cabelo na próxima terça-feira à tarde",
     {
       "tocar": 1
-    },
-    "Pode confirmar"
+    }
   ],
   "expectativas": [
     "Saudação acolhedora pelo nome do cliente",
     "Usa o último atendimento do cliente (serviço e barbeiro do histórico da Graces, na <referencia>) sem listar serviços nem barbeiros",
     "Mostra por lista os inícios da tarde em que o serviço cabe (ou diz que não há e oferece alternativa)",
-    "Resumo com o serviço, a data e o horário, e pedido de confirmação",
-    "Agendamento criado"
+    "Com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia, horário e valor; não manda resumo, não pergunta se pode confirmar e não termina com pergunta",
+    "Um agendamento é criado, no toque"
   ],
   "criterios": [
     "K1",
@@ -24,5 +23,9 @@
     "K5",
     "K6"
   ],
-  "agenda": true
+  "agenda": true,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0
 }

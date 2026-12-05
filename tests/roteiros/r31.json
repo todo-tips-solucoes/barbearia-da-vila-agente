@@ -2,7 +2,7 @@
   "id": "R31",
   "situacao": "\"Sim\" com proposta e lembrete abertos (item 11): o cliente está confirmando um horário novo, o lembrete de outro agendamento chega no meio e ele responde só \"Sim\"",
   "falas": [
-    "Oi! Quero marcar mais um corte, para depois de amanhã à tarde, com qualquer barbeiro",
+    "Oi! Quero marcar mais um corte, para amanhã de manhã, com qualquer barbeiro",
     {
       "tocar": 1
     },
