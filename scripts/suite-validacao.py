@@ -401,13 +401,26 @@ def cliente_equipe(ex, n, modo, parar):
           [sa.CFG["textos"]["convite"].replace("{nome}", "Teste").replace("{pacote}", "")])
 
 
-def cliente_limpo(ex, n, parar):
+def cliente_limpo(ex, n, modo, parar):
     """Cliente ja identificado e sem agendamento nenhum (cadastro ficticio sa.LIMPO): o cadastro de teste comum e real e tem serie
-    semanal, que poe o toque no caminho da confirmacao conforme o dia (owner, 04/12). O que o roteiro marca sai na limpeza."""
+    semanal, que poe o toque no caminho da confirmacao conforme o dia (owner, 04/12). O que o roteiro marca sai na limpeza.
+    Com "ultimo": o pedido leva tambem o ultimo atendimento, como grava o identificar_cliente (corte adulto com o primeiro barbeiro
+    que o agente oferece, lidos da Graces). O do cadastro comum muda a cada visita real do dono: em 05/12 uma visita com dois
+    servicos reprovou R1, R19, R20 e R43, escritos para um servico so."""
     if parar.is_set():
         raise Interrompido()
-    sa.semear(n, {"idCliente": sa.LIMPO, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False, "futuros": []})
-    passo(ex, "Sistema", "o cliente ja e conhecido da barbearia e nao tem nenhum agendamento marcado")
+    pedido = {"idCliente": sa.LIMPO, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False, "futuros": []}
+    fato = "o cliente ja e conhecido da barbearia e nao tem nenhum agendamento marcado"
+    if modo == "ultimo":
+        s = next(x for x in sa.graces_get("/agenda/servicos?texto=corte") if str(x.get("descricaoAgenda", "")).strip().lower() == "corte adulto")
+        fora = {h["id"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])} | {sa.TESTE_ID}
+        b = next(x for x in sa.graces_get(f"/servicos/profissionais?idServico={s['idServico']}") if x.get("idProfissional") not in fora)
+        apelido = str(b.get("apelido", "")).strip()
+        pedido["ultimo"] = {"servico": {"idServico": s["idServico"], "nome": s["descricaoAgenda"], "preco": s.get("valorPadrao"), "minutos": s.get("tempoPadrao"), "opcao_id": "ult"},
+                            "barbeiro": {"idProfissional": b["idProfissional"], "apelido": apelido}}
+        fato += f"; o ultimo atendimento dele foi {s['descricaoAgenda']} e o barbeiro de costume dele e {apelido} (fato: neste roteiro vale no lugar do ultimo atendimento da referencia)"
+    sa.semear(n, pedido)
+    passo(ex, "Sistema", fato)
 
 
 def com_lista(turnos):
@@ -528,7 +541,7 @@ def executar(r, n, orc, parar, referencia=""):
             elif isinstance(fala, dict) and "cliente_equipe" in fala:
                 cliente_equipe(ex, n, fala["cliente_equipe"], parar)
             elif isinstance(fala, dict) and "cliente_limpo" in fala:
-                cliente_limpo(ex, n, parar)
+                cliente_limpo(ex, n, fala["cliente_limpo"], parar)
             elif isinstance(fala, dict):
                 corpo, rotulo = corpo_midia(n, fala["midia"])
                 dizer(ex, n, corpo, rotulo, parar)
@@ -572,7 +585,7 @@ def executar(r, n, orc, parar, referencia=""):
                 # o cliente de teste e um cadastro real, com agendamentos alem do semeado (R9, 2026-11-17), e o agente os conhece desde a
                 # identificacao (revisao de 17/11): sem a lista, a avaliadora lia o aviso "voce ja tem..." como invencao
                 try:
-                    fut = sa.graces_get(f"/agenda/agendamentos?idCliente={sa.LIMPO if {'cliente_limpo': True} in r['falas'] else sa.PAULO}&proximos=true")
+                    fut = sa.graces_get(f"/agenda/agendamentos?idCliente={sa.LIMPO if any(isinstance(f, dict) and 'cliente_limpo' in f for f in r['falas']) else sa.PAULO}&proximos=true")
                     ref += ("\nTodos os agendamentos futuros do cliente na Graces agora (o agente os conhece desde o inicio da conversa; a lista inclui o que esta conversa acabou de marcar). "
                             "Citar um destes e correto, e tambem e correto, ao pedir a confirmacao de um horario novo, avisar que o cliente ja tem um destes (qualquer agendamento futuro, desde 28/11) e perguntar se pode confirmar mais um: "
                             + "; ".join(f"{str(a.get('horaInicio', ''))[:16].replace('T', ' ')} {a.get('servico') or a.get('descricaoServico') or a.get('nomeServico') or ''}".strip() for a in fut) + ".")
