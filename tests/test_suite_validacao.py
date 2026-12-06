@@ -42,6 +42,8 @@ class Roteiros(unittest.TestCase):
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
         self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "lembrete", "cliente_equipe", "cliente_limpo"})
         self.assertEqual([m[i]["falas"][0] for i in ("R48", "R49")], [{"cliente_limpo": True}] * 2)  # owner, 04/12: cadastro ficticio sem agendamentos
+        # 05/12: quem repete o ultimo atendimento usa o ficticio com o ultimo semeado (o do cadastro real muda a cada visita do dono)
+        self.assertEqual({i for i in m if m[i]["falas"][:1] == [{"cliente_limpo": "ultimo"}]}, {"R1", "R19", "R20", "R43"})
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
                                                                                  "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": []})
         self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1})  # R43: "Obrigado" deixa a proposta pendente, sem executar
@@ -52,7 +54,7 @@ class Roteiros(unittest.TestCase):
         self.assertEqual([m[i]["falas"][-1] for i in ("R1", "R20", "R48", "R51")], [{"tocar": 1}] * 4)
         for i in ("R1", "R19", "R20", "R48", "R49"):
             self.assertFalse([e for e in m[i]["expectativas"] if "as duas saídas" in e or "Pré-condição" in e or "já tem outro agendamento" in e], i)
-        self.assertEqual([m[i]["falas"][k] for i, k in (("R27", 1), ("R29", 1), ("R43", 2), ("R50", 1))], ["Pode ser o primeiro horário da lista"] * 4)
+        self.assertEqual([m[i]["falas"][k] for i, k in (("R27", 1), ("R29", 1), ("R43", 3), ("R50", 1))], ["Pode ser o primeiro horário da lista"] * 4)
         self.assertEqual(m["R51"]["preparo"], "agendamento_previo")
         self.assertEqual(m["R41"]["oferta_a_partir"], "18:00")
         # 03/12: cliente do barbeiro que so a equipe agenda, no convite de volta (R46) e fora dele (R47): transfere sem lista nenhuma
@@ -310,7 +312,7 @@ class ClienteLimpo(unittest.TestCase):  # owner, 04/12: o toque so agenda direto
     def test_semeia_o_cadastro_ficticio_sem_futuros_e_limpa_o_que_marcar(self):
         e = dict(turnos=[])
         with mock.patch.object(sv.sa, "semear", return_value=77) as semear:
-            sv.cliente_limpo(e, 511, threading.Event())
+            sv.cliente_limpo(e, 511, True, threading.Event())
         n, pedido = semear.call_args.args
         self.assertEqual((n, pedido["idCliente"], pedido["identificado"], pedido["futuros"]), (511, sv.sa.LIMPO, True, []))
         self.assertEqual(e["turnos"][0]["quem"], "Sistema")
@@ -318,10 +320,22 @@ class ClienteLimpo(unittest.TestCase):  # owner, 04/12: o toque so agenda direto
             self.assertEqual(len(sv.sa._agendas_paulo()), 2)  # a limpeza cobre os dois cadastros de teste
         self.assertTrue(any(sv.sa.LIMPO in c.args[0] for c in g.call_args_list))
 
+    def test_ultimo_semeia_o_atendimento_como_o_identificar_grava(self):
+        graces = {"/agenda/servicos?texto=corte": [{"idServico": "s0", "descricaoAgenda": "corte com maquina"}, {"idServico": "s1", "descricaoAgenda": "corte adulto", "valorPadrao": 90, "tempoPadrao": 40}],
+                  "/servicos/profissionais?idServico=s1": [{"idProfissional": sv.sa.TESTE_ID, "apelido": "ZZ"}, {"idProfissional": sv.sa.CFG["graces"]["barbeiros_humanos"][0]["id"], "apelido": "da equipe"},
+                                                           {"idProfissional": "b1", "apelido": "Kiel "}]}
+        e = dict(turnos=[])
+        with mock.patch.object(sv.sa, "semear", return_value=77) as semear, mock.patch.object(sv.sa, "graces_get", side_effect=graces.__getitem__):
+            sv.cliente_limpo(e, 511, "ultimo", threading.Event())
+        pedido = semear.call_args.args[1]
+        self.assertEqual((pedido["idCliente"], pedido["futuros"]), (sv.sa.LIMPO, []))
+        self.assertEqual(pedido["ultimo"], {"servico": {"idServico": "s1", "nome": "corte adulto", "preco": 90, "minutos": 40, "opcao_id": "ult"}, "barbeiro": {"idProfissional": "b1", "apelido": "Kiel"}})
+        self.assertIn("ultimo atendimento dele foi corte adulto e o barbeiro de costume dele e Kiel (fato", str(e["turnos"][0]))
+
     def test_parado_nao_semeia(self):
         parar = threading.Event(); parar.set()
         with mock.patch.object(sv.sa, "semear") as semear, self.assertRaises(sv.Interrompido):
-            sv.cliente_limpo(dict(turnos=[]), 511, parar)
+            sv.cliente_limpo(dict(turnos=[]), 511, True, parar)
         semear.assert_not_called()
 
 

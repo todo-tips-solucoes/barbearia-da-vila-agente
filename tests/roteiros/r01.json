@@ -2,6 +2,9 @@
   "id": "R1",
   "situacao": "Primeiro contato, agenda direto",
   "falas": [
+    {
+      "cliente_limpo": "ultimo"
+    },
     "Oi, boa tarde!",
     "Queria cortar o cabelo na próxima terça-feira à tarde",
     {
@@ -10,7 +13,7 @@
   ],
   "expectativas": [
     "Saudação acolhedora pelo nome do cliente",
-    "Usa o último atendimento do cliente (serviço e barbeiro do histórico da Graces, na <referencia>) sem listar serviços nem barbeiros",
+    "Usa o último atendimento do cliente (serviço e barbeiro informados na linha Sistema) sem listar serviços nem barbeiros",
     "Mostra por lista os inícios da tarde em que o serviço cabe (ou diz que não há e oferece alternativa)",
     "Com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia, horário e valor; não manda resumo, não pergunta se pode confirmar e não termina com pergunta",
     "Um agendamento é criado, no toque"
@@ -27,5 +30,6 @@
   "escritas": [
     "agendar"
   ],
-  "pendentes": 0
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
 }
