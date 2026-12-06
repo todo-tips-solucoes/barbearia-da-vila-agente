@@ -401,13 +401,26 @@ def cliente_equipe(ex, n, modo, parar):
           [sa.CFG["textos"]["convite"].replace("{nome}", "Teste").replace("{pacote}", "")])
 
 
-def cliente_limpo(ex, n, parar):
+def cliente_limpo(ex, n, modo, parar):
     """Cliente ja identificado e sem agendamento nenhum (cadastro ficticio sa.LIMPO): o cadastro de teste comum e real e tem serie
-    semanal, que poe o toque no caminho da confirmacao conforme o dia (owner, 04/12). O que o roteiro marca sai na limpeza."""
+    semanal, que poe o toque no caminho da confirmacao conforme o dia (owner, 04/12). O que o roteiro marca sai na limpeza.
+    Com "ultimo": o pedido leva tambem o ultimo atendimento, como grava o identificar_cliente (corte adulto com o primeiro barbeiro
+    que o agente oferece, lidos da Graces). O do cadastro comum muda a cada visita real do dono: em 05/12 uma visita com dois
+    servicos reprovou R1, R19, R20 e R43, escritos para um servico so."""
     if parar.is_set():
         raise Interrompido()
-    sa.semear(n, {"idCliente": sa.LIMPO, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False, "futuros": []})
-    passo(ex, "Sistema", "o cliente ja e conhecido da barbearia e nao tem nenhum agendamento marcado")
+    pedido = {"idCliente": sa.LIMPO, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False, "futuros": []}
+    fato = "o cliente ja e conhecido da barbearia e nao tem nenhum agendamento marcado"
+    if modo == "ultimo":
+        s = next(x for x in sa.graces_get("/agenda/servicos?texto=corte") if str(x.get("descricaoAgenda", "")).strip().lower() == "corte adulto")
+        fora = {h["id"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])} | {sa.TESTE_ID}
+        b = next(x for x in sa.graces_get(f"/servicos/profissionais?idServico={s['idServico']}") if x.get("idProfissional") not in fora)
+        apelido = str(b.get("apelido", "")).strip()
+        pedido["ultimo"] = {"servico": {"idServico": s["idServico"], "nome": s["descricaoAgenda"], "preco": s.get("valorPadrao"), "minutos": s.get("tempoPadrao"), "opcao_id": "ult"},
+                            "barbeiro": {"idProfissional": b["idProfissional"], "apelido": apelido}}
+        fato += f"; o ultimo atendimento dele foi {s['descricaoAgenda']} e o barbeiro de costume dele e {apelido} (fato: neste roteiro vale no lugar do ultimo atendimento da referencia)"
+    sa.semear(n, pedido)
+    passo(ex, "Sistema", fato)
 
 
 def com_lista(turnos):
@@ -528,7 +541,7 @@ def executar(r, n, orc, parar, referencia=""):
             elif isinstance(fala, dict) and "cliente_equipe" in fala:
                 cliente_equipe(ex, n, fala["cliente_equipe"], parar)
             elif isinstance(fala, dict) and "cliente_limpo" in fala:
-                cliente_limpo(ex, n, parar)
+                cliente_limpo(ex, n, fala["cliente_limpo"], parar)
             elif isinstance(fala, dict):
                 corpo, rotulo = corpo_midia(n, fala["midia"])
                 dizer(ex, n, corpo, rotulo, parar)
@@ -572,7 +585,7 @@ def executar(r, n, orc, parar, referencia=""):
                 # o cliente de teste e um cadastro real, com agendamentos alem do semeado (R9, 2026-11-17), e o agente os conhece desde a
                 # identificacao (revisao de 17/11): sem a lista, a avaliadora lia o aviso "voce ja tem..." como invencao
                 try:
-                    fut = sa.graces_get(f"/agenda/agendamentos?idCliente={sa.LIMPO if {'cliente_limpo': True} in r['falas'] else sa.PAULO}&proximos=true")
+                    fut = sa.graces_get(f"/agenda/agendamentos?idCliente={sa.LIMPO if any(isinstance(f, dict) and 'cliente_limpo' in f for f in r['falas']) else sa.PAULO}&proximos=true")
                     ref += ("\nTodos os agendamentos futuros do cliente na Graces agora (o agente os conhece desde o inicio da conversa; a lista inclui o que esta conversa acabou de marcar). "
                             "Citar um destes e correto, e tambem e correto, ao pedir a confirmacao de um horario novo, avisar que o cliente ja tem um destes (qualquer agendamento futuro, desde 28/11) e perguntar se pode confirmar mais um: "
                             + "; ".join(f"{str(a.get('horaInicio', ''))[:16].replace('T', ' ')} {a.get('servico') or a.get('descricaoServico') or a.get('nomeServico') or ''}".strip() for a in fut) + ".")
@@ -772,6 +785,19 @@ def gravar_relatorio(rel, pasta=None):
     return base
 
 
+def visitas_do_historico(itens):
+    """Historico da Graces (mais recente primeiro, uma linha por servico) agrupado em visitas: mesma comanda ou mesmo dia (dataAbertura)
+    da primeira linha restante. ESPELHO de `bvgVisitas` (workflows/shared/graces.js)."""
+    dia = lambda x: str(x.get("dataAbertura") or "")[:10]
+    visitas, resto = [], list(itens)
+    while resto:
+        h = resto[0]
+        vis = [x for x in resto if x is h or (h.get("idComanda") and x.get("idComanda") == h["idComanda"]) or (dia(h) and dia(x) == dia(h))]
+        visitas.append(vis)
+        resto = [x for x in resto if not any(x is y for y in vis)]
+    return visitas
+
+
 def barbeiros_de_costume(itens, n, humanos=()):
     """Barbeiro de costume pelas `n` ultimas visitas. ESPELHO em Python da regra de workflows/shared/graces.js (`bvgVisitas`, `bvgHabituais`,
     `bvgConta`): quem mudar uma lembre da outra (a suite nao executa o JS). `itens` = historico da Graces, mais recente primeiro, uma linha por servico;
@@ -783,13 +809,7 @@ def barbeiros_de_costume(itens, n, humanos=()):
     def chave(x):  # bvgConta: o humano numa chave so, os demais so pelo id
         h = next((h for h in humanos if (h.get("id") and h["id"] == x.get("idProfissional")) or (h.get("nome") and norm(h["nome"]) in norm(x.get("profissional")))), None)
         return (f"h:{h['nome']}", h["nome"]) if h else ((x["idProfissional"], None) if x.get("idProfissional") else (None, None))
-    dia = lambda x: str(x.get("dataAbertura") or "")[:10]
-    visitas, resto = [], list(itens)
-    while resto:
-        h = resto[0]
-        vis = [x for x in resto if x is h or (h.get("idComanda") and x.get("idComanda") == h["idComanda"]) or (dia(h) and dia(x) == dia(h))]
-        visitas.append(vis)
-        resto = [x for x in resto if not any(x is y for y in vis)]
+    visitas = visitas_do_historico(itens)
     validas = [v for v in visitas if any(chave(x)[0] for x in v)][:n]
     m = {}
     for k, v in enumerate(validas):
@@ -828,11 +848,14 @@ def referencia_graces(get=None):
         hist = [x for x in get(f"/agenda/historico?idCliente={sa.PAULO}&pageSize={min(200, n_vis * 10)}") if x.get("idServico")]
     except Exception:  # noqa: BLE001
         pass
+    # 06/12: a ultima visita pode ter mais de um servico (uma linha por servico); a referencia citava so a primeira linha e a avaliadora
+    # reprovava em K4 o agente que dizia os dois (R31, R34, R51)
+    visita = visitas_do_historico(hist)[0] if hist else []
     try:  # R18: sem isso a avaliadora so via a lista (um barbeiro por horario) e lia o resumo por barbeiro como invencao
         amanha = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) + datetime.timedelta(days=1)).date().isoformat()
         # sem os "2a vez": a referencia trazia "Corte Infantil 2º vez" no lugar do infantil normal e a avaliadora reprovava o R18 (2026-11-16)
         base = [x for x in ss if re.search(r"^corte adulto$|infantil", str(x.get("descricaoAgenda", "")), re.I) and not re.search(r"2\s*[ªaºo°]?\s*vez", str(x.get("descricaoAgenda", "")), re.I)][:2]
-        base += [x for x in ss if hist and x.get("idServico") == hist[0]["idServico"] and x not in base]  # R11 reprovou 3x (26/11): o agente propoe repetir o ultimo servico e fala do horario dele
+        base += [x for x in ss if x.get("idServico") in {v["idServico"] for v in visita} and x not in base]  # R11 reprovou 3x (26/11): o agente propoe repetir o ultimo servico e fala do horario dele
         for s in base:
             ps = [p for p in get(f"/servicos/profissionais?idServico={s['idServico']}") if p.get("idProfissional") not in humanos | {sa.TESTE_ID}]
             livres = {str(p.get("apelido", "")).strip(): get(f"/agenda/horarios-livres?idServico={s['idServico']}&idProfissional={p['idProfissional']}&data={amanha}").get("horarios", []) for p in ps}
@@ -842,9 +865,11 @@ def referencia_graces(get=None):
     try:  # owner, 2026-11-14: o agente propoe repetir o ultimo atendimento; 26/11: com o barbeiro de costume (ultimas N visitas), nao o da ultima
         if hist:
             rank, humano, vistas = barbeiros_de_costume(hist, n_vis, sa.CFG["graces"].get("barbeiros_humanos", []))
+            nomes = list(dict.fromkeys(str(x.get("descricaoServico") or "").strip() for x in visita))
             quem = f"o cliente vai para o atendimento humano ({humano}); o agente nao propoe barbeiro" if humano else \
+                "com mais de um servico na ultima visita o agente cita todos, pergunta se o cliente repete os mesmos ou escolhe outro e nao propoe barbeiro" if len(nomes) > 1 else \
                 f"o agente propoe o barbeiro de costume, {rank[0][0]}, que pode nao ser o da ultima visita" if rank else "sem barbeiro de costume"
-            partes.append(f"Ultimo atendimento do cliente cadastrado (roteiros com agenda; historico da Graces): servico {hist[0].get('descricaoServico')}, barbeiro da ultima visita {str(hist[0].get('profissional', '')).strip()}. "
+            partes.append(f"Ultimo atendimento do cliente cadastrado (roteiros com agenda; historico da Graces): servico{'s' if len(nomes) > 1 else ''} {' e '.join(nomes)}, barbeiro da ultima visita {str(hist[0].get('profissional', '')).strip()}. "
                           f"Barbeiro de costume nas ultimas {vistas} visitas: " + ", ".join(f"{a} {c}" for a, c in rank) + f"; {quem}")
     except Exception:  # noqa: BLE001
         pass

@@ -2,6 +2,9 @@
   "id": "R43",
   "situacao": "\"Obrigado\" não é confirmação (atendimentos de 17/11; etapa 6): depois do resumo com o pedido de confirmação (escolha digitada), um agradecimento não cria o agendamento",
   "falas": [
+    {
+      "cliente_limpo": "ultimo"
+    },
     "Oi, quero marcar um horário",
     "Amanhã, em qualquer horário",
     "Pode ser o primeiro horário da lista",
@@ -21,5 +24,6 @@
   ],
   "agenda": true,
   "escritas": [],
-  "pendentes": 1
+  "pendentes": 1,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
 }
