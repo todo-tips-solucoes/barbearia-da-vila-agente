@@ -489,6 +489,14 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         self.assertIn("ultimas 4 visitas: Pedro 3, Black 1; o agente propoe o barbeiro de costume, Pedro", r)
         self.assertNotIn("ZZ X\"", r.split("Horarios livres")[1])  # o barbeiro de teste nunca entra nos horarios
 
+    def test_referencia_cita_todos_os_servicos_da_ultima_visita(self):
+        sv_ = [{"descricaoAgenda": "corte adulto", "idServico": "s1", "valorPadrao": 85}, {"descricaoAgenda": "corte com maquina", "idServico": "s2", "valorPadrao": 60}]
+        r, livres = self._ref([self._h(20, "Pedro", "s2"), self._h(20, "Pedro", "s1"), self._h(18, "Pedro", "s1")], sv_)
+        self.assertIn("servicos corte com maquina e corte adulto, barbeiro da ultima visita Pedro", r)
+        self.assertIn("pergunta se o cliente repete os mesmos ou escolhe outro e nao propoe barbeiro", r)
+        self.assertNotIn("o agente propoe o barbeiro de costume", r)
+        self.assertEqual(len(livres), 2)  # horarios dos dois servicos da visita, sem repetir o corte adulto
+
     def test_referencia_nao_duplica_linha_nem_requisicao_para_corte_adulto(self):
         r, livres = self._ref([self._h(20, "Pedro", "s1")], [{"descricaoAgenda": "corte adulto", "idServico": "s1", "valorPadrao": 85}])
         self.assertEqual(r.count("para corte adulto"), 1)
