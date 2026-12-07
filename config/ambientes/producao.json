@@ -260,6 +260,7 @@
   },
   "teste": {
     "contatos_escrita": [],
+    "contato_nome_ids": [],
     "redirecionar_escrita": false
   },
   "verificacao": {

@@ -163,6 +163,17 @@ function bvMAvisoEquipe(d, numeros, texto, cfg) {
   return destinos.map((destino) => ({ destino, req: bvMTexto({ texto: bvMTemplate(texto, { nome, telefone: `+${tel}` }) }, destino, cfg) }));
 }
 
+// Nome do contato no Chat Master (owner, 07/12, D5): POST /api/contact/update so com { id, name }. Medido no TESTE em 07/12
+// (docs/specs/cadastro-homonimo-e-nome/spec.md): o update parcial nao apaga os outros campos e, sem `number`, mantem o numero; assim um id
+// de contato trocado (no TESTE todo contato simulado aponta para o mesmo contato real) nunca sobrescreve o telefone de ninguem.
+// canalId: contatos.chatmaster_contato_id (bigint chega como texto). permitidos: a trava do TESTE (BV_CONTATO_NOME_TESTE; null = sem trava).
+// Sem id valido, fora da trava ou sem nome, nada a enviar.
+function bvMContatoNome(nome, canalId, permitidos) {
+  const id = String(canalId == null ? '' : canalId), name = String(nome == null ? '' : nome).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80);
+  const travado = Array.isArray(permitidos) && !permitidos.map(String).includes(id);
+  return name && /^[1-9]\d{0,18}$/.test(id) && !travado ? { path: '/api/contact/update', body: { id, name } } : null;
+}
+
 // status HTTP do envio; tentativas = recusas ANTERIORES. 2xx enviada; 0/ausente = incerto (nunca reenvia, SC-007);
 // recusa: retentativas_min ([1,5,15]) e depois falhou.
 function bvMResultadoEnvio(status, tentativas, cfg, agora) {
@@ -699,5 +710,5 @@ function bvMRetomaFila(l) {
   return !bvMSoAgradeceu(d, true);
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMOcorrencia, bvMRecusa, bvMAvisoEquipe, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
+if (typeof module !== 'undefined') module.exports = { bvMOcorrencia, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
   bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMSemDdi, bvMCelular };

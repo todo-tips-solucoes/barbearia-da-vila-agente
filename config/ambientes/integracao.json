@@ -75,7 +75,10 @@
       "+5500000000002",
       "+5500000000003"
     ],
-    "contatos_escrita": []
+    "contatos_escrita": [],
+    "contato_nome_ids": [
+      242273
+    ]
   },
   "midia": {
     "hosts_audio": [

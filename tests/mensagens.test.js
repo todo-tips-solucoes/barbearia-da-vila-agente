@@ -793,3 +793,19 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.equal(bvMSemDdi('+5500000000500'), '5500000000500'); // DDD 00 (simulado da suite): o 55 fica; sem ele a Graces responde 400
   console.log('mensagens.test.js celular para a Graces ok');
 }
+
+{ // Nome do contato no Chat Master (07/12, D5): so { id, name } (medido no TESTE: o update parcial mantem os outros campos e o numero)
+  const { bvMContatoNome } = require('../workflows/shared/mensagens.js');
+  assert.deepStrictEqual(bvMContatoNome('Carlos Mendes', '138449'), { path: '/api/contact/update', body: { id: '138449', name: 'Carlos Mendes' } });
+  assert.deepStrictEqual(bvMContatoNome('Carlos Mendes', 236429).body, { id: '236429', name: 'Carlos Mendes' }); // bigint como numero ou texto
+  assert.ok(!('number' in bvMContatoNome('Carlos Mendes', '1').body)); // nunca o telefone: id trocado so troca o nome
+  for (const id of [null, undefined, '', '0', 0, '-5', 'abc', '12a', '1'.repeat(20)]) assert.strictEqual(bvMContatoNome('Carlos Mendes', id), null, String(id));
+  for (const nome of [null, undefined, '', '   ', '\n\t']) assert.strictEqual(bvMContatoNome(nome, '7'), null, JSON.stringify(nome));
+  assert.strictEqual(bvMContatoNome('Ana\nMaria ' + 'x'.repeat(200), '7').body.name, ('Ana Maria ' + 'x'.repeat(200)).slice(0, 80));
+  // trava do TESTE (teste.contato_nome_ids): so o contato simulado; null (producao) = sem trava
+  assert.strictEqual(bvMContatoNome('Carlos Mendes', '138449', [242273]), null);
+  assert.deepStrictEqual(bvMContatoNome('Carlos Mendes', '242273', [242273]).body, { id: '242273', name: 'Carlos Mendes' });
+  assert.strictEqual(bvMContatoNome('Carlos Mendes', '242273', []), null);
+  assert.ok(bvMContatoNome('Carlos Mendes', '138449', null));
+  console.log('mensagens.test.js nome do contato ok');
+}

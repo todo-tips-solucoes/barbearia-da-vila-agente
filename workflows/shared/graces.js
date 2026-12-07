@@ -1215,15 +1215,55 @@ function bvGPasso(st, resps0, cfg) {
   const teto = (cfg.graces || {}).max_estagios || 16;
   if (n > teto) return bvgFim({ ok: false, code: 'estagios_esgotados', orientacao: 'a agenda não concluiu a tempo; não repita sozinho, confira com meus_agendamentos ou chame a equipe da loja' }, { falha: { motivo: 'graces|estagios_esgotados', operacao: st && st.meta && st.meta.op, code: 'estagios_esgotados', status: 0, trace: null } });
   const r = bvgPassoUm({ ...st, estagio: n }, resps0, cfg);
-  return r.reqs ? { ...r, st: { ...r.st, estagio: n } } : bvgSemRetransferir(r, st.ctx && st.ctx.pedido, st.in && st.in.turno_id);
+  return r.reqs ? { ...r, st: { ...r.st, estagio: n } } : bvgContatoNome(bvgSemRetransferir(r, st.ctx && st.ctx.pedido, st.in && st.in.turno_id), st.ctx && st.ctx.pedido);
+}
+
+// Nome do contato no Chat Master (owner, 07/12, D5): a identificacao com um cadastro so ou com homonimos de mesmo nome, e o cadastro
+// feito agora, poem no pedido contato_nome (o nome da Graces). O efeito sai daqui, num ponto so: uma vez por sessao (o pedido zera a
+// cada sessao; a chave presente, mesmo vazia depois de uma falha do Chat Master, segura o resto dela) e so quando o nome difere do da
+// sessao anterior. A lista de nomes diferentes (telefone de familia) e o escolher_cliente nunca poem contato_nome.
+function bvgContatoNome(r, pedido) {
+  const e = r && r.final && r.final.efeitos, nome = e && e.pedido && e.pedido.contato_nome, p = pedido || {};
+  if (!nome) return r;
+  if (Object.prototype.hasOwnProperty.call(p, 'contato_nome')) { const { contato_nome: _n, ...ped } = e.pedido; return bvgFim(r.final.resultado, { ...e, pedido: ped }); }
+  return nome === (p.pedido_anterior || {}).contato_nome ? r : bvgFim(r.final.resultado, { ...e, contato_nome: nome });
+}
+// Cadastros homonimos no mesmo celular (owner, 07/12, D1; PROD 175695: dois cadastros com o mesmo nome viravam lista com titulos iguais e
+// o toque nao virava id): a mesma pessoa duplicada na Graces. O codigo escolhe sem perguntar, num estagio so, com historico e agendamentos de
+// ate 3 cadastros em paralelo (as mesmas 2 leituras do cadastro unico, reaproveitadas pelo bvgPassoUltimo): o que tem agendamento
+// futuro, senao a visita mais recente, senao o primeiro. falhas_agente leva so o codigo, para a equipe unificar.
+const bvgPedCliente = (c) => ({ idCliente: c.idCliente, cliente_sem_cadastro: false, cliente_nome: c.primeiroNome, identificado: true, contato_nome: c.nome });
+const bvgReqsCliente = (id, cfg) => [{ m: 'GET', path: '/agenda/historico', qs: { idCliente: id, pageSize: Math.min(200, bvgVisitasN(cfg) * 10) } }, { m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: id, proximos: true } }];
+const bvgHomonimos = (cs) => cs.length > 1 && !!bvgNomeNorm(cs[0].nome) && cs.every((c) => bvgNomeNorm(c.nome) === bvgNomeNorm(cs[0].nome)); // sem nome nao e a mesma pessoa
+const BVG_FALHA_HOMONIMO = { motivo: 'cliente|homonimo', operacao: 'identificar_cliente', code: 'homonimo', status: 0, trace: null };
+const bvgComHomonimo = (r, meta) => { if (meta.homonimo && r.final && !r.final.efeitos.falha) r.final.efeitos.falha = BVG_FALHA_HOMONIMO; return r; }; // so no resultado final
+// resps: [historico, agendamentos] de cada cadastro, na ordem de bvgReqsCliente. Devolve o indice do escolhido.
+function bvgEscolherHomonimo(n, resps, cfg) {
+  const ok = (r) => r && r.status >= 200 && r.status < 300 && Array.isArray(r.body);
+  const k = [...Array(n).keys()];
+  const fut = k.find((x) => ok(resps[2 * x + 1]) && bvgAgsVisiveis(resps[2 * x + 1].body, cfg).length);
+  if (fut !== undefined) return fut;
+  const ult = (x) => (ok(resps[2 * x]) ? resps[2 * x].body.map((h) => String((h && h.dataAbertura) || '')).reduce((a, b) => (b > a ? b : a), '') : '');
+  return k.reduce((a, x) => (ult(x) > ult(a) ? x : a), 0);
+}
+// Lista de nomes diferentes: titulo que fica igual a outro depois do corte (lista.max_titulo; o toque e casado por bvNomeBarb) ganha um numero.
+function bvgRotulosUnicos(rs, max) {
+  const chave = (x) => bvNomeBarb(String(x).slice(0, max));
+  return rs.map((r, k) => {
+    if (rs.filter((x) => chave(x) === chave(r)).length < 2) return r;
+    const sfx = ` (${rs.slice(0, k + 1).filter((x) => chave(x) === chave(r)).length})`;
+    return String(r).slice(0, max - sfx.length).trimEnd() + sfx;
+  });
 }
 
 const BVG_ORIENT_CADASTRO = 'cliente sem cadastro neste número: responda dúvidas e siga o agendamento (serviço, barbeiro, horários) sem cadastro; só quando ele escolher o horário peça, numa mensagem só, o nome completo, a data de nascimento e como conheceu a barbearia, chame cadastrar_cliente e então agendar com o horário escolhido';
 // Cadastro feito (POST ou, no TESTE, o cliente de teste): o pedido passa a ter o cliente; como_conheceu vai para contatos. futuros vazio:
 // cadastro novo nao tem agendamento (no TESTE o cliente de teste tem; a agenda relida na hora de gravar segura a janela do toque).
-const bvgCadastrado = (cad, idCliente) => bvgFim(
+// nomeGraces: so no POST aceito (a Graces grava nomeCliente e sobrenomeCliente como enviados, graces-api/02-clientes.md); o cliente de
+// teste do TESTE tem outro nome na Graces, entao la nao ha contato_nome.
+const bvgCadastrado = (cad, idCliente, nomeGraces) => bvgFim(
   { ok: true, cadastrado: true, nome: cad.ns.nome, orientacao: 'cadastro feito: agradeça em poucas palavras e, nesta mesma resposta, chame agendar com o horário que ele já tinha escolhido e siga o resultado (feito: já está agendado; resumo: peça a confirmação) (se o cadastro foi para transferir, chame transferir_atendimento; sem horário escolhido, continue de onde o agendamento parou); não pergunte como pode ajudar' },
-  { pedido: { idCliente, cliente_sem_cadastro: false, cliente_nome: cad.ns.nome, identificado: true, futuros: [] }, ...(cad.como ? { contato: { como_conheceu: cad.como } } : {}) });
+  { pedido: { idCliente, cliente_sem_cadastro: false, cliente_nome: cad.ns.nome, identificado: true, futuros: [], ...(nomeGraces ? { contato_nome: nomeGraces } : {}) }, ...(cad.como ? { contato: { como_conheceu: cad.como } } : {}) });
 
 // Barbeiro habitual (owner, 2026-11-26): vale quem mais atendeu nas ultimas `n` visitas (graces.habitual.visitas), nao so o da ultima.
 // Visita = mesma comanda ou mesmo dia (PROD 23/11: uma linha do historico por servico). `itens` vem da mais recente para a mais antiga.
@@ -1314,7 +1354,12 @@ function bvgPassoUm(st, resps0, cfg) {
     if (ruim && (meta.seqs0 || []).length) { const r = bvgPassoEnc({ ...st, meta: { ...meta, barbeiros: [] } }, [], cfg); r.final.efeitos.falha = bvGErro(ruim, op).falha; return r; }
     return ruim ? falha(op, ruim) : bvgPassoEnc(st, resps, cfg);
   }
-  if (op === 'identificar_cliente' && meta.etapa) return bvgPassoUltimo(st, resps, cfg); // historico e catalogo: falha nao desfaz a identificacao
+  if (meta.etapa === 'homonimo') { // falha nas leituras nao desfaz a identificacao: vale a ordem (futuro, visita, primeiro) com o que veio
+    const k = bvgEscolherHomonimo(meta.cand.length, resps, cfg), m = { ...meta, ped: bvgPedCliente(meta.cand[k]), homonimo: true };
+    return bvgComHomonimo(op === 'meus_agendamentos' ? bvgPassoUm({ ...st, meta: { ...m, etapa: null, ident: m.ped } }, [(resps0 || [])[2 * k + 1]], cfg)
+      : bvgPassoUltimo({ ...st, meta: { ...m, etapa: 'hist' } }, resps.slice(2 * k, 2 * k + 2), cfg), m);
+  }
+  if (op === 'identificar_cliente' && meta.etapa) return bvgComHomonimo(bvgPassoUltimo(st, resps, cfg), meta); // historico e catalogo: falha nao desfaz a identificacao
   if (meta.etapa === 'pacote') {
     const r = bvgPropor(meta.prop, resps), n = r.final.efeitos.proposta_nova; // falha na leitura do pacote nao impede a proposta
     if (!meta.prop.direta || r.final.efeitos.falha) return r; // sem a prova do toque, ou sem o pacote lido: o resumo de sempre
@@ -1334,12 +1379,14 @@ function bvgPassoUm(st, resps0, cfg) {
       if (cs.length === 0) return bvgFim({ ok: true, encontrado: false, cadastro_necessario: true, orientacao: BVG_ORIENT_CADASTRO }, { pedido: { idCliente: null, cliente_sem_cadastro: true, identificado: true,
         // o turno em que o cadastro pode ser pedido; identificar de novo na mesma sessao nao recomeca a contagem
         sem_cadastro_desde: (ctx.pedido.cliente_sem_cadastro && ctx.pedido.sem_cadastro_desde) || i.turno_id } });
+      if (bvgHomonimos(cs)) { const cand = cs.slice(0, 3); return { reqs: cand.flatMap((c) => bvgReqsCliente(c.idCliente, cfg)), st: { ...st, meta: { ...meta, etapa: 'homonimo', cand } } }; }
       if (cs.length === 1) {
-        const ped = { idCliente: cs[0].idCliente, cliente_sem_cadastro: false, cliente_nome: cs[0].primeiroNome, identificado: true };
+        const ped = bvgPedCliente(cs[0]);
         if (meta.sem_historico) return bvgFim({ ok: true, encontrado: true, nome: ped.cliente_nome }, { pedido: ped });
-        return { reqs: [{ m: 'GET', path: '/agenda/historico', qs: { idCliente: ped.idCliente, pageSize: Math.min(200, bvgVisitasN(cfg) * 10) } }, { m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: ped.idCliente, proximos: true } }], st: { ...st, meta: { ...meta, etapa: 'hist', ped } } };
+        return { reqs: bvgReqsCliente(ped.idCliente, cfg), st: { ...st, meta: { ...meta, etapa: 'hist', ped } } };
       }
-      const of = bvMontarOferta('cliente', cs.map((c) => ({ rotulo: c.nome, valor: c })), cfg);
+      const rot = bvgRotulosUnicos(cs.map((c) => c.nome), cfg.lista.max_titulo);
+      const of = bvMontarOferta('cliente', cs.map((c, k) => ({ rotulo: rot[k], valor: c })), cfg);
       return bvgFim({ ok: true, varios: true, opcoes: of.itens.map((x) => ({ id: x.id, nome: x.rotulo })), orientacao: 'mais de um cadastro neste telefone; pergunte quem é e use escolher_cliente' },
         { opcoes: of, pedido: { idCliente: null, cliente_sem_cadastro: false, identificado: true } });
     }
@@ -1349,7 +1396,7 @@ function bvgPassoUm(st, resps0, cfg) {
         const homonimo = lista.some((c) => c && bvgNomeNorm(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`) === nome && bvMCelular(c.celular) !== meu);
         return homonimo ? bvgEncaminhar('nome_outro_celular', 'cadastrar_cliente', cfg) : { reqs: [meta.post], st: { ...st, meta: { ...meta, etapa: 'post' } } };
       }
-      return r0.body && r0.body.idCliente ? bvgCadastrado(meta.cad, r0.body.idCliente) : falha(op, { status: 500 });
+      return r0.body && r0.body.idCliente ? bvgCadastrado(meta.cad, r0.body.idCliente, bvMNomeProprio(`${meta.post.body.nomeCliente} ${meta.post.body.sobrenomeCliente}`)) : falha(op, { status: 500 });
     }
     case 'listar_servicos': {
       if (meta.pac && !ok200(r0)) return falha(op, r0); // o 200 dos pacotes nao esconde a falha do catalogo
@@ -1520,6 +1567,7 @@ function bvgPassoUm(st, resps0, cfg) {
     case 'meus_agendamentos': {
       if (meta.etapa === 'ident') { // 0 ou varios cadastros: devolve a propria identificacao (pedir nome | escolher_cliente)
         const id = bvgPassoUm({ ...st, meta: { op: 'identificar_cliente', sem_historico: true, sem9: meta.sem9 } }, resps0, cfg);
+        if (id.reqs && id.st.meta.etapa === 'homonimo') return { reqs: id.reqs, st: { ...st, meta: { ...meta, etapa: 'homonimo', cand: id.st.meta.cand } } }; // homonimos: o estagio deles, depois a lista daqui
         if (id.reqs) return { reqs: id.reqs, st: { ...st, meta: { ...meta, sem9: true } } }; // a 2a busca, sem o 9
         const ped = id.final.efeitos.pedido;
         if (!ped.idCliente) return id;
@@ -1857,4 +1905,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvGErro, bvGParams, bvgConfirmou, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES };
+if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES };
