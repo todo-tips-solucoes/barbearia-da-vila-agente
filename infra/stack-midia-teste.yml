@@ -1,0 +1,26 @@
+# Arquivos fixos de midia de teste da suite (owner, 06/12). O storage do Chat Master apaga os arquivos antigos e os roteiros de
+# audio e imagem (R11, R12) reprovavam por 403. Serve, so para leitura, a pasta /srv/bv-teste-midia em
+# https://n8nv.todo-tips.com/bv-teste-midia/ ; so o TESTE aceita esse host (midia.hosts_* de config/ambientes/integracao.json).
+# Stack a parte: nao toca na stack bv. Deploy:
+#   install -d /srv/bv-teste-midia && cp tests/fixtures/midia-teste/* /srv/bv-teste-midia/
+#   docker stack deploy -c infra/stack-midia-teste.yml bvmidia
+services:
+  arquivos:
+    image: nginx:1.29.4-alpine
+    volumes:
+      - /srv/bv-teste-midia:/usr/share/nginx/html/bv-teste-midia:ro
+    networks: [bv_proxy]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {memory: 32M}}
+      labels:
+        - traefik.enable=true
+        # mais longa que a regra do n8n (so o Host): o Traefik a escolhe primeiro para este caminho
+        - traefik.http.routers.bvmidia.rule=Host(`n8nv.todo-tips.com`) && PathPrefix(`/bv-teste-midia/`)
+        - traefik.http.routers.bvmidia.entrypoints=websecure
+        - traefik.http.routers.bvmidia.tls.certresolver=le
+        - traefik.http.services.bvmidia.loadbalancer.server.port=80
+
+networks:
+  bv_proxy:
+    external: true

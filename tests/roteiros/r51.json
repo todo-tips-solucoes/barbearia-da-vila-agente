@@ -2,7 +2,7 @@
   "id": "R51",
   "situacao": "Toque de quem já tem agendamento no mesmo dia ou nos 3 dias seguintes (owner, 05/12): o toque no horário não agenda direto; sai o resumo com o aviso do agendamento que ele já tem e o pedido de confirmação",
   "falas": [
-    "Oi! Quero marcar mais um corte, para amanhã de manhã, com qualquer barbeiro",
+    "Oi! Quero marcar mais um corte, para amanhã à tarde, com qualquer barbeiro",
     {
       "tocar": 1
     }
