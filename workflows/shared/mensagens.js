@@ -45,6 +45,11 @@ function bvMProgramar(ag, agora, cfg) {
 }
 
 const bvMDig = (s) => String(s || '').replace(/\D/g, '');
+// Celular brasileiro como a Graces guarda (busca, cadastro e comparacao): so digitos, sem o DDI 55 e com o nono digito. O canal entrega
+// ~10% dos numeros no formato antigo (55 + DDD + 8) e GET /agenda/clientes?celular= so acha o cadastro com o 9 (medido em 07/12: 11 e
+// 13 digitos acham; 10 e 12 nao). So o celular antigo (6 a 9 depois do DDD) ganha o 9: o fixo (2 a 5) viraria o numero de outra pessoa.
+const bvMSemDdi = (t) => { const d = bvMDig(t); return /^55\d{10,11}$/.test(d) ? d.slice(2) : d; };
+const bvMCelular = (t) => { const d = bvMSemDdi(t); return /^[1-9]{2}[6-9]\d{7}$/.test(d) ? `${d.slice(0, 2)}9${d.slice(2)}` : d; };
 
 // Lista da conexao Pro, montada num lugar so (agente, confirmacao de presenca e decisao). contato: telefone (digitos ou "<id>@lid");
 // itens: [{ id, rotulo }]; cfg: { wid, fila, botao, topo }. openTicket '0', como o texto: com '1' e o setor do agente, a lista tirava
@@ -694,4 +699,4 @@ function bvMRetomaFila(l) {
 }
 
 if (typeof module !== 'undefined') module.exports = { bvMOcorrencia, bvMRecusa, bvMAvisoEquipe, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
-  bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes };
+  bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMSemDdi, bvMCelular };

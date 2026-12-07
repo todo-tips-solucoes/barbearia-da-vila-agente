@@ -23,7 +23,7 @@ for (const sinais of [undefined, null, '', '{x', '[1,2]', '"texto"', '7', 'null'
 
 // identificar_cliente: 0, 1 e varios; telefone so em digitos; FR-020: idCliente nunca vem do modelo.
 let p = g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), null, cfg);
-assert.deepEqual(p.reqs[0].qs, { celular: '5511999998888' });
+assert.deepEqual(p.reqs[0].qs, { celular: '11999998888' }); // sem o DDI (bvMCelular); a Graces acha igual com ou sem
 let r = g.bvGPasso(p.st, [ok([])], cfg).final;
 assert.equal(r.resultado.encontrado, false);
 assert.equal(r.efeitos.pedido.cliente_sem_cadastro, true);
@@ -237,7 +237,7 @@ assert.equal(g.bvGPasso(p.st, [resp(500, {})], cfg).final.resultado.ok, false);
 assert.equal(g.bvGPlano(entrada({ operacao: 'meus_agendamentos' }), ctxOp({}, { cliente_sem_cadastro: true }), cfg).final.resultado.code, 'cliente_nao_identificado');
 // sem cliente na sessao: identifica e lista no mesmo passo (R8); 0 cadastros devolve a identificacao
 p = g.bvGPlano(entrada({ operacao: 'meus_agendamentos' }), ctxOp({}, {}), cfg);
-assert.deepEqual(p.reqs[0].qs, { celular: '5511999998888' });
+assert.deepEqual(p.reqs[0].qs, { celular: '11999998888' }); // sem o DDI (bvMCelular); a Graces acha igual com ou sem
 assert.equal(g.bvGPasso(p.st, [ok([])], cfg).final.resultado.encontrado, false);
 let pi = g.bvGPasso(p.st, [ok([{ idCliente: 'c9', nomeCliente: 'Ana' }])], cfg);
 assert.deepEqual(pi.reqs[0], { m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: 'c9', proximos: true } });
@@ -692,6 +692,49 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   assert.equal(po.reqs[0].body.celular, '11999998888');
   assert.equal(g.bvGPasso(po.st, [ok({ sucesso: true, idCliente: 'n2' })], prodCad).final.efeitos.pedido.idCliente, 'n2');
   assert.equal(g.bvGPlano(entrada({ operacao: 'cadastrar_cliente', nome: 'Novo' }), ctxOp({}, { cliente_sem_cadastro: true }), prodCad).final.resultado.code, 'nome_incompleto');
+}
+// Nono digito (caso 174158, 07/12): o canal entregou o numero com 12 digitos (55 + DDD + 8) e GET /agenda/clientes?celular= so acha o
+// cadastro com o 9 (11 digitos). Respostas no formato gravado da Graces em 07/12; numeros e nomes ficticios.
+{
+  const doze = { telefone: '+551188887777' };
+  const cad = { idCliente: '9503b3d1-6768-4b49-97a3-5320e86e916a', nomeCliente: 'Zz Teste', sobrenomeCliente: 'Integracao Nao Agendar', ddiCelular: '55', celular: '11988887777', numeroCadastro: 3759, dataNascimento: '2000-01-01' };
+  const busca = (c) => ({ m: 'GET', path: '/agenda/clientes', qs: { celular: c } });
+  // identificar_cliente: a 1a busca ja vai com o 9 e acha; nenhuma chamada a mais
+  let pn = g.bvGPlano(entrada({ ...doze, operacao: 'identificar_cliente' }), null, cfg);
+  assert.deepEqual(pn.reqs, [busca('11988887777')]);
+  let sn = g.bvGPasso(pn.st, [ok([cad])], cfg);
+  assert.equal(sn.reqs[0].path, '/agenda/historico'); // identificado: segue para o historico
+  assert.equal(sn.st.meta.ped.idCliente, cad.idCliente);
+  // vazio com o 9: uma 2a busca com o numero como veio (cadastro antigo gravado sem o 9); vazia de novo, sem cadastro e sem 3a busca
+  sn = g.bvGPasso(pn.st, [ok([])], cfg);
+  assert.deepEqual(sn.reqs, [busca('1188887777')]);
+  let fn = g.bvGPasso(sn.st, [ok([])], cfg).final;
+  assert.equal(fn.resultado.encontrado, false);
+  assert.equal(fn.efeitos.pedido.cliente_sem_cadastro, true);
+  assert.equal(g.bvGPasso(sn.st, [ok([{ ...cad, celular: '1188887777' }])], cfg).reqs[0].path, '/agenda/historico'); // achou o antigo
+  assert.equal(g.bvGPasso(sn.st, [resp(500, { code: 'ERRO_INTERNO' })], cfg).final.resultado.ok, false); // 2a busca falhou: nao conclui "sem cadastro"
+  // numero com o 9 (13 digitos): vazio e vazio, sem 2a busca (a Graces acha igual com ou sem DDI)
+  assert.equal(g.bvGPasso(g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), null, cfg).st, [ok([])], cfg).final.resultado.encontrado, false);
+  // fixo com WhatsApp (2 a 5 depois do DDD): nao ganha o 9 nem 2a busca
+  pn = g.bvGPlano(entrada({ telefone: '+551133334444', operacao: 'identificar_cliente' }), null, cfg);
+  assert.deepEqual(pn.reqs, [busca('1133334444')]);
+  assert.equal(g.bvGPasso(pn.st, [ok([])], cfg).final.resultado.encontrado, false);
+  // meus_agendamentos sem cliente na sessao: a mesma busca e a mesma 2a busca, e depois os agendamentos
+  pn = g.bvGPlano(entrada({ ...doze, operacao: 'meus_agendamentos' }), ctxOp({}, {}), cfg);
+  assert.deepEqual(pn.reqs, [busca('11988887777')]);
+  sn = g.bvGPasso(pn.st, [ok([])], cfg);
+  assert.deepEqual(sn.reqs, [busca('1188887777')]);
+  assert.equal(g.bvGPasso(sn.st, [ok([])], cfg).final.resultado.encontrado, false);
+  const sa = g.bvGPasso(sn.st, [ok([cad])], cfg);
+  assert.deepEqual(sa.reqs, [{ m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: cad.idCliente, proximos: true } }]);
+  fn = g.bvGPasso(sa.st, [ok([])], cfg).final;
+  assert.equal(fn.efeitos.pedido.idCliente, cad.idCliente);
+  assert.equal(g.bvGPasso(pn.st, [ok([cad])], cfg).reqs[0].path, '/agenda/agendamentos'); // achou na 1a: sem 2a busca
+  // cadastrar_cliente: o cadastro novo vai com 11 digitos; o mesmo nome no mesmo celular (com ou sem o 9) nao e homonimo de outro numero
+  const pc = g.bvGPlano(entrada({ ...doze, operacao: 'cadastrar_cliente', nome: 'Zz Teste' }), ctxOp({}, { cliente_sem_cadastro: true }), prodCad);
+  assert.equal(pc.st.meta.post.body.celular, '11988887777');
+  for (const celular of ['11988887777', '1188887777']) assert.equal(g.bvGPasso(pc.st, [ok([{ ...cad, nomeCliente: 'Zz', sobrenomeCliente: 'Teste', celular }])], prodCad).reqs[0].m, 'POST', celular);
+  assert.equal(g.bvGPasso(pc.st, [ok([{ ...cad, nomeCliente: 'Zz', sobrenomeCliente: 'Teste', celular: '11977776666' }])], prodCad).final.resultado.motivo, 'nome_outro_celular');
 }
 console.log('graces.test.js ok');
 

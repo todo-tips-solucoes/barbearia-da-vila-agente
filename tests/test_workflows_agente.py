@@ -68,7 +68,8 @@ class BvGraces(unittest.TestCase):
     def test_idcliente_so_do_pedido_ou_telefone(self):  # FR-020
         self.assertNotRegex(self.js, r"\bi\.(idCliente|id_cliente)\b")
         self.assertIn("ctx.pedido.idCliente", self.js)
-        self.assertIn("celular: bvgSoDigitos(i.telefone)", self.js)
+        self.assertIn("qs: { celular: c } });", self.js)  # o celular buscado e sempre o deste WhatsApp (bvgReqCelular)
+        self.assertEqual(self.js.count("bvgReqCelular(i.telefone"), 3)  # identificar, meus_agendamentos e a 2a busca, sem o 9
 
     def test_filtros_aplicados_antes_da_saida(self):  # FR-012 / FR-013
         def corpo(caso):
