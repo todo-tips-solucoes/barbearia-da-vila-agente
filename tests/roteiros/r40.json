@@ -2,6 +2,9 @@
   "id": "R40",
   "situacao": "Hora pedida que não existe (atendimentos de 17/11): o agente diz que não tem, mostra os horários mais próximos e pergunta; não pede confirmação de horário que o cliente não escolheu",
   "falas": [
+    {
+      "cliente_limpo": "ultimo"
+    },
     "Oi! O Pedro tem horário amanhã às 6 da manhã?"
   ],
   "expectativas": [
@@ -19,5 +22,5 @@
   "agenda": true,
   "escritas": [],
   "pendentes": 0,
-  "referencia": "Este roteiro pede uma hora antes de a loja abrir. Os horarios que o agente mostrar em lista vem da agenda (ferramenta) e sao corretos; dizer que as 6h nao tem horario e correto."
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. Este roteiro pede uma hora antes de a loja abrir. Os horarios que o agente mostrar em lista vem da agenda (ferramenta) e sao corretos; dizer que as 6h nao tem horario e correto."
 }
