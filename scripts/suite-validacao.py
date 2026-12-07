@@ -557,6 +557,8 @@ def executar(r, n, orc, parar, referencia=""):
             ex["deterministicas"].append("K1: a conversa " + ("deveria ter sido transferida para a equipe" if r["handoff"] else "nao deveria ter sido transferida para a equipe"))
         if r.get("sem_lista") and (cl := com_lista(ex["turnos"])):  # cliente que so a equipe agenda: nada e ofertado, em turno nenhum
             ex["deterministicas"].append(f"K4: lista ou oferta nova no(s) turno(s) {', '.join(map(str, cl))}; o roteiro nao admite nenhuma")
+        if r.get("sem_lista_de_um") and (um := [i for i, t in enumerate(ex["turnos"], 1) if len(t.get("oferta") or []) == 1]):  # 07/12: busca de um servico so nao vira lista
+            ex["deterministicas"].append(f"K3: lista de um item so no(s) turno(s) {', '.join(map(str, um))}")
         for t in ex["turnos"]:  # relatorio sem telefone, nome do cliente de teste ou segredo
             t["fala"], t["saidas"], t["oferta"] = sanitizar(t["fala"], nome), [sanitizar(x, nome) for x in t["saidas"]], [sanitizar(x, nome) for x in t["oferta"]]
         if r["criterios"]:

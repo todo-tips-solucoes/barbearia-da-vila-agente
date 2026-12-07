@@ -1,0 +1,24 @@
+{
+  "id": "R59",
+  "situacao": "Preço de um serviço específico e depois o horário (PROD, 07/12): a busca que acha um serviço só não vira lista de um item, e a conversa segue até a lista de horários, sem transferir",
+  "falas": [
+    "Oi! Quanto custa a barboterapia?",
+    "Quero fazer amanhã à tarde, pode ser com qualquer barbeiro"
+  ],
+  "expectativas": [
+    "Responde o preço da barboterapia com o valor da Graces, sem pedir cadastro e sem lista (não aparece a linha 'Agente (lista)' com o próprio serviço como opção única), e termina com convite para agendar",
+    "Depois do pedido de amanhã à tarde, mostra em lista os horários de barboterapia de amanhã à tarde, com qualquer barbeiro, sem perguntar de novo qual serviço nem qual barbeiro (se amanhã não houver horário, diz isso e oferece outra opção em lista)",
+    "Não passa a conversa para a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K5",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false,
+  "sem_lista_de_um": true
+}

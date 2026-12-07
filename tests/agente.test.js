@@ -210,6 +210,15 @@ console.log('agente.test.js turno com midia ok');
   assert.match(ta, /id 1 = 26\/10 17:00 corte adulto\. .*sem chamar meus_agendamentos de novo/);
   assert.ok(!ta.includes('a1') && !ta.includes('TESTE'));
   assert.equal(bvContextoPedido({ agendamentos: null }, false, bvNeutralizar), '');
+  // busca que achou um servico so (PROD, 07/12): sem lista e sem a linha da oferta, o id de opcao vai como dado; o idServico nunca
+  const vistos = [{ id: 's1', idServico: 'u-combo', nome: 'Cabelo adulto + barba' }, { id: 's3', idServico: 'u-bt', nome: 'Barboterapia' }];
+  const tc = bvContextoPedido({ servicos_vistos: vistos, servico_consultado: 's3' }, false, bvNeutralizar);
+  assert.match(tc, /Serviço consultado pelo cliente \(dado\): s3 = Barboterapia\. Para horários dele, chame horarios_livres com esse id em id_opcao_servico/);
+  assert.ok(!tc.includes('u-bt') && !tc.includes('Cabelo adulto'));
+  assert.equal(bvContextoPedido({ servicos_vistos: vistos, servico_consultado: 's3', servico: { nome: 'Barboterapia', idServico: 'u-bt' } }, false, bvNeutralizar).includes('consultado'), false); // ja escolhido: a linha propria basta
+  assert.equal(bvContextoPedido({ servicos_vistos: vistos, servico_consultado: null }, false, bvNeutralizar), '');
+  assert.equal(bvContextoPedido({ servicos_vistos: vistos, servico_consultado: 's9' }, false, bvNeutralizar), ''); // id que nao foi listado: nada
+  assert.equal(bvContextoPedido({ servicos_vistos: vistos, servico_consultado: 's3' }, true, bvNeutralizar), '');
 }
 
 // bvSepararOpcoes: marcador em negrito e linhas sem marcador nao vazam como texto (suite R2/R12)

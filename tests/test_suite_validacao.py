@@ -17,7 +17,7 @@ def roteiros():
 
 class Roteiros(unittest.TestCase):
     def test_ids_unicos_e_em_sequencia(self):
-        self.assertEqual([r["id"] for r in roteiros()], [f"R{i}" for i in range(1, 54)])
+        self.assertEqual([r["id"] for r in roteiros()], [f"R{i}" for i in range(1, 54)] + ["R59"])  # 07/12: R54 a R62 por frente do plano
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -37,7 +37,8 @@ class Roteiros(unittest.TestCase):
         self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
         self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47"})  # transferencia conferida no estado
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R13", "R25", "R26", "R28", "R32", "R35"})
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R13", "R25", "R26", "R28", "R32", "R35", "R59"})
+        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista_de_um")}, {"R59"})  # 07/12: busca de um servico so nao vira lista
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
         self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "lembrete", "cliente_equipe", "cliente_limpo"})
@@ -409,6 +410,10 @@ class ClienteEquipe(unittest.TestCase):  # owner, 03/12: cliente do barbeiro que
         self.assertEqual((e["status"], e["deterministicas"]), ("reprovado", ["K4: lista ou oferta nova no(s) turno(s) 1; o roteiro nao admite nenhuma"]))
         e, _ = self.executar(falas=["Agendar horário"])  # sem a marca, a mesma lista nao e falha
         self.assertEqual((e["deterministicas"], e.get("erro_infra_turno")), ([], None))
+
+    def test_executar_reprova_a_lista_de_um_item(self):
+        e, _ = self.executar(falas=["Quanto custa a barboterapia?", "Amanhã à tarde"], sem_lista_de_um=True)  # o mock manda um item por turno
+        self.assertEqual((e["status"], e["deterministicas"]), ("reprovado", ["K3: lista de um item so no(s) turno(s) 1, 2"]))
 
     def test_executar_despacha_o_passo_cliente_equipe(self):
         e, passo = self.executar(falas=[{"cliente_equipe": "convite"}, {"cliente_equipe": True}])

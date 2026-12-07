@@ -29,7 +29,7 @@ para o agente (ex.: "dia fechado, sugira outro dia"). Nunca devolve telefone de 
 | `identificar_cliente` | — (usa `telefone` fixo) | `GET /agenda/clientes?celular=` (G `02`:17-26) | `{clientes:[{id, nome}]}` 0, 1 ou vários (G `05`:36) |
 | `cadastrar_cliente` | `nome` | `POST /agenda/clientes` `{nomeCliente, ddiCelular:"55", celular}` (G `02`:54-66, `06`:94) | `{idCliente}` |
 | `escolher_cliente` | `id_opcao` | — | grava `pedido.idCliente` a partir de `conversas.opcoes` |
-| `listar_servicos` | `texto?` | `GET /agenda/servicos[?texto=]` (G `01`:16-22) | opções: serviço + `valorPadrao` (sem "2º vez", inativos ou sem barbeiro real) |
+| `listar_servicos` | `texto?` | `GET /agenda/servicos[?texto=]` (G `01`:16-22) | opções: serviço + `valorPadrao` (sem "2º vez", inativos ou sem barbeiro real); a lista só sai com dois ou mais: um serviço só vai ao modelo com o id, sem oferta (o id vale pelo `pedido.servicos_vistos` e vai ao contexto dos turnos seguintes por `pedido.servico_consultado`; 2026-12-07) |
 | `listar_barbeiros` | `id_opcao_servico` | `GET /servicos/profissionais?idServico=` (G `01`:43-61) | opções: `apelido` com `trim()`, sem o de teste; `tambem_chamado` com o primeiro nome de registro (`nomeCompleto`) quando difere do apelido |
 | `horarios_livres` | `id_opcao_servico`, `id_opcao_barbeiro` ou `qualquer`, `data` (AAAA-MM-DD) | `GET /agenda/horarios-livres?idServico=&idProfissional=&data=` (G `03`:21-34), um por barbeiro real se `qualquer` | opções `HH:mm` (+ barbeiro), `minutos`; `[]` = lotado; `mesmo_horario` quando a hora pedida é a de um agendamento de outro serviço que o cliente já tem no dia e ela não está na lista (trocar o serviço mantendo o horário só a equipe faz; nesse caso não vem `ja_tem_no_dia`) |
 | `meus_agendamentos` | — | `GET /agenda/agendamentos?idCliente=&proximos=true` (G `04`:33-49) | opções: `idAgenda`, serviço, barbeiro, início |
@@ -80,3 +80,6 @@ do novo e depois `DELETE` do antigo (US3-5).
    (confirmar o resumo, ou cancelar); vencida, `proposta_expirada`. A `info` da proposta, na consulta
    do `Contexto`, traz a ação e se ela ainda vale; a validade (`proposta.validade_min`, ou a retomada)
    está escrita uma vez e vale para a reivindicação, para a `info` e para a `pendente` da regra 7.
+10. Toda transferência para a equipe (`bvgEncaminhar`) zera a oferta (`conversas.opcoes = {}`): o texto de encaminhamento sai
+    sem lista (2026-12-07). No turno de retorno do atendimento humano a transferência é recusada (`bvgSemRetransferir`) e a
+    oferta em pauta fica.

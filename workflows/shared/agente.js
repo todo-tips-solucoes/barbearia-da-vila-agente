@@ -208,6 +208,13 @@ function bvContextoPedido(pedido, sessaoNova, neutralizar) {
     t += '\nBarbeiro já escolhido pelo cliente (dado): ' + neutralizar(String(pedido.barbeiro.apelido))
       + '. Não pergunte de novo com quem: horarios_livres sem id_opcao_barbeiro e sem qualquer já busca com ele, mesmo se o serviço mudar. Só troque se o cliente pedir outro barbeiro ou disser que tanto faz.';
   }
+  // Busca que achou um servico so nao vira lista (PROD, 07/12): sem a linha da oferta, o id dele vai aqui, para o turno seguinte nao
+  // listar de novo. O ja escolhido tem a linha propria.
+  const sc = pedido.servico_consultado && (Array.isArray(pedido.servicos_vistos) ? pedido.servicos_vistos : []).find((v) => v && v.id === pedido.servico_consultado);
+  if (sc && !(pedido.servico && pedido.servico.idServico === sc.idServico)) {
+    t += '\nServiço consultado pelo cliente (dado): ' + neutralizar(String(sc.id)) + ' = ' + neutralizar(String(sc.nome))
+      + '. Para horários dele, chame horarios_livres com esse id em id_opcao_servico, sem listar_servicos de novo.';
+  }
   // C7 (2026-10-25): o modelo relistava a cada turno e a chamada trocava a lista de horarios que o cliente via
   if (Array.isArray(pedido.agendamentos) && pedido.agendamentos.length) {
     t += '\nAgendamentos do cliente já listados nesta conversa (dado): ' + pedido.agendamentos.map((a) => {

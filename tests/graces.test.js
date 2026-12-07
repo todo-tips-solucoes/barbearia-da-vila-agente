@@ -123,8 +123,9 @@ assert.equal(g.bvGPlano(entrada({ operacao: 'horarios_livres', data: '2026-10-20
 p = g.bvGPlano(entrada({ operacao: 'listar_servicos' }), null, cfg);
 r = g.bvGPasso(p.st, [ok([{ idServico: 's1', descricaoAgenda: 'corte adulto', tempoPadrao: 40, valorPadrao: 85, ativo: true }, { idServico: 's2', descricaoAgenda: 'corte 2ª vez', valorPadrao: 50 }, { idServico: 's3', descricaoAgenda: 'barba', ativo: false }])], cfg).final;
 assert.deepEqual(r.resultado.servicos.map((s) => s.nome), ['corte adulto']);
-const opcoesServ = r.efeitos.opcoes;
-p = g.bvGPlano(entrada({ operacao: 'listar_barbeiros', id_opcao_servico: 's1' }), ctxOp(opcoesServ), cfg);
+// um servico so nao vira oferta (PROD, 07/12); o id dele vale pelo servicos_vistos
+assert.equal(r.efeitos.opcoes, undefined);
+p = g.bvGPlano(entrada({ operacao: 'listar_barbeiros', id_opcao_servico: 's1' }), ctxOp({}, { servicos_vistos: r.efeitos.pedido.servicos_vistos }), cfg);
 assert.deepEqual(p.reqs[0].qs, { idServico: 's1' });
 r = g.bvGPasso(p.st, [ok([{ idProfissional: 'b1', apelido: 'Rodrigo ' }, { idProfissional: TESTE, apelido: 'Zé' }, { idProfissional: 'b3', apelido: 'X', nomeCompleto: 'ZZ TESTE INTEGRACAO - NAO AGENDAR' }, { idProfissional: 'b2', apelido: 'Kiel' }])], cfg).final;
 assert.deepEqual(r.resultado.barbeiros.map((b) => b.nome), ['Rodrigo', 'Kiel', 'Qualquer barbeiro']); // com 2 ou mais, a lista traz a opcao de qualquer um
@@ -2057,8 +2058,11 @@ console.log('graces.test.js segunda analise ok');
     assert.deepEqual([fz.resultado.ok, fz.resultado.total, fz.resultado.servicos], [true, 0, []]);
     assert.match(fz.resultado.orientacao, /nenhum serviço da loja com esse termo: diga ao cliente qual serviço você não achou.*sem trocar por outro/);
     assert.equal(fz.efeitos.opcoes, undefined);
-    const fa = g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }])], cfg).final; // com resultado segue igual
-    assert.deepEqual([fa.resultado.orientacao, fa.efeitos.opcoes.itens.length], [undefined, 1]);
+    // com um resultado so a oferta tambem fica (PROD, 07/12); com dois ou mais, vira a lista
+    const fa = g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }])], cfg).final;
+    assert.deepEqual([fa.resultado.orientacao, fa.resultado.servicos.length, fa.efeitos.opcoes], [undefined, 1, undefined]);
+    const f2 = g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }, { idServico: 'b2', descricaoAgenda: 'barba simples', valorPadrao: 50 }])], cfg).final;
+    assert.equal(f2.efeitos.opcoes.itens.length, 2);
   }
   console.log('graces.test.js cabelo e barba ok');
 }
@@ -2741,7 +2745,7 @@ console.log('graces.test.js segunda analise ok');
   const pedJ = ped({ futuros: [fut('serie', '2026-11-28T11:20:00', JAY)], confirmacao_recusada: { ...rec, barbeiro: 'Jayme', idProfissional: JAY }, barbeiros: [{ opcao_id: '2', idProfissional: 'b2', apelido: 'Kiel' }] });
   for (const extra of [{}, { qualquer: true }, { id_opcao_barbeiro: '2' }, { id_opcao_agendamento: 'rec', qualquer: true }, { hora: '20:00' }, { periodo: 'tarde' }]) {
     const bj = busca(pedJ, extra).final;
-    assert.deepEqual([bj.resultado.code, bj.efeitos.handoff.queueId > 0, bj.efeitos.proposta_nova, bj.efeitos.opcoes], ['encaminhar_equipe', true, undefined, undefined], JSON.stringify(extra));
+    assert.deepEqual([bj.resultado.code, bj.efeitos.handoff.queueId > 0, bj.efeitos.proposta_nova, bj.efeitos.opcoes], ['encaminhar_equipe', true, undefined, {}], JSON.stringify(extra)); // nenhum horario ofertado: a transferencia zera a oferta
     assert.ok(!JSON.stringify(bj.resultado).includes('Jayme'));
   }
   // o mesmo para o agendamento dele informado pelo id da lista (sem recusa): qualquer=true nao oferta outros barbeiros
@@ -3716,4 +3720,79 @@ console.log('graces.test.js segunda analise ok');
   const re = g.bvGPlano(ent({ operacao: 'reagendar', id_opcao_agendamento: '1' }), { opcoes: of, pedido: ped({ agendamentos: [ag2], futuros: [] }), dia: {} }, c).final;
   assert.deepEqual([re.resultado.aguardando_confirmacao, re.efeitos.proposta_nova.acao, re.efeitos.proposta_nova.estado], [true, 'reagendar', undefined]); // remarcar com o toque: resumo, como antes
   console.log('graces.test.js toque que agenda ok');
+}
+
+// ---- Listas de servico e transferencia (C5, PROD 07/12): lista de um servico so e lista anexada ao texto da transferencia ----
+{
+  const a = require('../workflows/shared/agente.js');
+  const JAY = 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e';
+  const c = { ...cfg, humanos: [{ id: JAY, nome: 'Jayme' }], textos: { encaminhar_equipe: 'Vou passar para a equipe, que continua por aqui.' } };
+  const cfgC = { saida: { max_mensagens: 4, max_chars_mensagem: 500 }, lista: { max_itens: 10, max_titulo: 24 } };
+  // o no Persistir so troca a oferta quando a ferramenta manda uma (ausente = fica a de antes); o Compor compara com a de antes do turno
+  const persistir = (antes, ef) => (ef.opcoes === undefined ? antes : ef.opcoes);
+  const listas = (antes, depois, texto) => a.bvCompor(texto, depois, cfgC, JSON.stringify(depois) !== JSON.stringify(antes)).filter((m) => m.tipo === 'lista');
+  const passo = (o, ctx, corpos) => { const p0 = g.bvGPlano(entrada(o), ctx, c); return p0.reqs ? g.bvGPasso(p0.st, corpos(p0.reqs), c).final : p0.final; };
+
+  // 175724 (pai e filho): o combo do pai ja estava listado; a busca do corte do filho achou um servico so e virou oferta de um item,
+  // e "Qual horário fica melhor para vocês hoje?" saiu com essa lista. Agora a oferta fica como estava e o id vale pelo servicos_vistos.
+  const combos = { tipo: 'servico', itens: [{ id: 's1', rotulo: 'Cabelo adulto + barba', valor: { idServico: '87786a8a-706d-4695-acca-ecfc4c27fd14', nome: 'Cabelo adulto + barba', preco: 140, minutos: 80 } },
+    { id: 's2', rotulo: 'Cabelo máquina + barba', valor: { idServico: 'febb3111-6490-40af-ba73-c690f2f345ef', nome: 'Cabelo máquina + barba', preco: 120, minutos: 80 } }] };
+  const vistos0 = combos.itens.map((x) => ({ id: x.id, ...x.valor }));
+  const INF = { idServico: 'e11a4ebe-3564-4846-9ede-f1de686db806', descricaoAgenda: 'Corte Infantil ate 11 anos', tempoPadrao: 40, valorPadrao: 65, ativo: true };
+  const INF2 = { idServico: '0dd5817f-45ae-4069-9eb0-fdb375d331e8', descricaoAgenda: 'Corte Infantil 2º vez', tempoPadrao: 40, valorPadrao: 32.5, ativo: true };
+  const ctx1 = { opcoes: combos, pedido: { idCliente: 'c1', servicos_vistos: vistos0 } };
+  const f = passo({ operacao: 'listar_servicos', texto: 'infantil' }, ctx1, (reqs) => reqs.map(() => ok([INF, INF2])));
+  assert.deepEqual(f.resultado.servicos, [{ id: 's3', nome: 'Corte Infantil ate 11 anos', preco: 65 }]); // o "2a vez" sai: sobra um
+  assert.equal(f.efeitos.opcoes, undefined);
+  assert.deepEqual(f.efeitos.pedido.servicos_vistos.map((x) => x.id), ['s1', 's2', 's3']);
+  assert.equal(f.efeitos.pedido.servico_consultado, 's3'); // vai ao contexto do turno seguinte (bvContextoPedido)
+  assert.match(a.bvContextoPedido({ ...ctx1.pedido, ...f.efeitos.pedido }, false, a.bvNeutralizar), /s3 = Corte Infantil ate 11 anos/);
+  // lista de dois ou mais: vira oferta e a marca sai; sem resultado, nada muda
+  const f2 = passo({ operacao: 'listar_servicos', texto: 'infantil' }, ctx1, (reqs) => reqs.map(() => ok([INF, { ...INF, idServico: 'outro', descricaoAgenda: 'Corte Infantil com desenho' }])));
+  assert.deepEqual([f2.efeitos.opcoes.itens.length, f2.efeitos.pedido.servico_consultado], [2, null]);
+  const f0 = passo({ operacao: 'listar_servicos', texto: 'infantil' }, ctx1, (reqs) => reqs.map(() => ok([])));
+  assert.deepEqual([f0.efeitos.opcoes, 'servico_consultado' in f0.efeitos.pedido], [undefined, false]);
+  const PERG = 'Qual horário fica melhor para vocês hoje?';
+  assert.deepEqual(listas(combos, persistir(combos, f.efeitos), PERG), []);
+  // como era: a oferta de um item, nova no turno, ia junto da pergunta do horario
+  const umItem = { tipo: 'servico', itens: [{ id: 's3', rotulo: 'Corte Infantil ate 11', valor: { idServico: INF.idServico } }] };
+  assert.equal(listas(combos, umItem, PERG).length, 1);
+  // sem oferta nenhuma antes, tambem nada sai
+  assert.deepEqual(listas({}, persistir({}, f.efeitos), 'Corte infantil sai por R$ 65,00. Quer que eu veja um horário?'), []);
+  // a conversa segue: horarios_livres resolve o servico pelo id e pelo nome, sem a oferta dele
+  const ctx2 = { opcoes: persistir(combos, f.efeitos), pedido: { ...ctx1.pedido, ...f.efeitos.pedido } };
+  for (const id_opcao_servico of ['s3', 'Corte Infantil ate 11 anos']) {
+    const h = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico, qualquer: true, data: '2026-12-20' }), ctx2, c);
+    assert.deepEqual(h.reqs.map((q) => [q.path, q.qs.idServico]), [['/servicos/profissionais', INF.idServico]], id_opcao_servico);
+  }
+  // o combo do pai segue resolvendo pela oferta que ficou
+  assert.deepEqual(g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico: 's1', qualquer: true, data: '2026-12-20' }), ctx2, c).reqs[0].qs.idServico, combos.itens[0].valor.idServico);
+  // id que nunca foi listado continua recusado
+  assert.equal(g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico: 's9', qualquer: true, data: '2026-12-20' }), ctx2, c).final.resultado.code, 'opcao_desconhecida');
+
+  // 173886: meus_agendamentos e transferir_atendimento no mesmo turno (agendamento com o barbeiro que so a equipe agenda); o texto da
+  // transferencia saiu com a lista dos agendamentos. Agora a transferencia zera a oferta e nada vai junto.
+  const AGS = [{ idAgenda: 'a1', idServico: 'sv-corte', descricaoServico: 'corte adulto', horaInicio: '2026-12-22T14:00:00', idProfissional: 'pedro', profissional: 'Pedro Henrique' },
+    { idAgenda: 'a2', idServico: 'sv-dep', descricaoServico: 'depilação', horaInicio: '2026-12-22T14:00:00', idProfissional: JAY, profissional: 'Jayme' }];
+  const antesT = {};
+  const m = passo({ operacao: 'meus_agendamentos' }, { opcoes: antesT, pedido: { idCliente: 'c1' } }, () => [ok(AGS)]);
+  assert.equal(m.efeitos.opcoes.itens.length, 2);
+  const ofM = persistir(antesT, m.efeitos);
+  const t = passo({ operacao: 'transferir_atendimento', motivo: 'barbeiro_equipe' }, { opcoes: ofM, pedido: { idCliente: 'c1', ...m.efeitos.pedido } }, null);
+  assert.deepEqual([t.resultado.code, t.efeitos.pedido.handoff, t.efeitos.opcoes], ['encaminhar_equipe', true, {}]);
+  const ofT = persistir(ofM, t.efeitos);
+  assert.deepEqual(listas(antesT, ofT, t.resultado.texto), []);
+  assert.deepEqual(listas(antesT, ofT, `${t.resultado.texto}\nOPCOES:\n1 | 22/12 14:00 corte adulto`), []); // nem com o bloco do modelo
+  assert.equal(listas(antesT, ofM, t.resultado.texto).length, 1); // como era: a lista lida no turno ia junto
+  // a barreira de escrita que transfere (horarios_livres do agendamento com o Jayme) tambem zera
+  const hj = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_agendamento: '2', qualquer: true, data: '2026-12-29' }), { opcoes: ofM, pedido: { idCliente: 'c1', ...m.efeitos.pedido } }, c).final;
+  assert.deepEqual([hj.resultado.code, hj.efeitos.opcoes], ['encaminhar_equipe', {}]);
+
+  // turno de retorno do atendimento humano: nao transfere, entao a oferta em pauta fica (bvgSemRetransferir)
+  const r1 = g.bvGPlano(entrada({ operacao: 'transferir_atendimento', motivo: 'pediu_pessoa' }), { opcoes: ofM, pedido: { idCliente: 'c1', retorno: T2 } }, c).final;
+  assert.deepEqual([r1.resultado.code, r1.efeitos.handoff, r1.efeitos.opcoes], ['equipe_neste_turno', undefined, undefined]);
+  const r2 = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_agendamento: '2', qualquer: true, data: '2026-12-29' }), { opcoes: ofM, pedido: { idCliente: 'c1', retorno: T2, ...m.efeitos.pedido } }, c).final;
+  assert.deepEqual([r2.resultado.code, r2.efeitos.opcoes], ['equipe_neste_turno', undefined]);
+  assert.deepEqual(persistir(ofM, r2.efeitos), ofM);
+  console.log('graces.test.js listas de servico e transferencia ok');
 }
