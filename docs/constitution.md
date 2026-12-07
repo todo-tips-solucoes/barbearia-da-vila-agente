@@ -1,6 +1,11 @@
 <!--
 Sync Impact Report
-- Version: 4.0.0 → 5.0.0 (MAJOR)
+- Version: 5.0.0 → 5.1.0 (MINOR)
+- Regra adicionada em XI (owner, 2026-12-07): cliente sem cadastro que toca no horário da lista faz o
+  cadastro e, logo depois dele, o agendamento é gravado sem resumo, desde que a opção e a oferta sejam
+  as mesmas do toque (seção "Toque de cliente sem cadastro e sessão antiga" de
+  docs/melhorias-atendimento.md).
+- Versão anterior: 4.0.0 → 5.0.0 (MAJOR)
 - Princípios modificados: XI (Escrita segura na agenda) redefinido. O toque do cliente em um horário
   da lista é a última etapa do agendamento: comprovado em código, o agendamento é gravado na mesma
   resposta, sem resumo e sem pedido de confirmação (decisão do owner em 2026-12-04, seção "Toque no
@@ -200,6 +205,9 @@ repositório são código como qualquer outro.
   MUST passar por todas as barreiras de escrita e MUST reler a agenda do cliente na hora de gravar:
   com agendamento dele no mesmo dia do novo ou nos 3 dias seguintes, ou sem a leitura, nada é
   gravado sem a confirmação. Fora dessa janela o toque grava, sem aviso dos outros agendamentos.
+- Cliente sem cadastro: o toque comprovado fica guardado e o agendamento MUST ser gravado logo
+  depois do cadastro, sem resumo, com as mesmas regras do toque, desde que a opção e a oferta sejam
+  as mesmas do toque; outra escolha passa pela confirmação.
 - Erros da Graces MUST ser tratados pelo campo `code`; uma escrita MUST NOT ser repetida às cegas
   após timeout, e sim verificada antes.
 - Antes de propor ou gravar um agendamento, o agente MUST consultar na Graces o pacote do cliente
@@ -264,4 +272,4 @@ de um humano registrada no corpo da PR; a versão segue SemVer (MAJOR: princípi
 redefinido; MINOR: princípio ou regra adicionada; PATCH: redação). A primeira versão é a 1.0.0,
 ratificada no merge da PR que adota esta constituição.
 
-**Version**: 5.0.0 | **Ratified**: no merge da PR que adota esta constituição | **Last Amended**: 2026-12-05
+**Version**: 5.1.0 | **Ratified**: no merge da PR que adota esta constituição | **Last Amended**: 2026-12-07

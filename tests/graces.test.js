@@ -86,7 +86,7 @@ assert.deepEqual(p.reqs[0].qs, { busca: 'João Pedro da Silva' }); // homonimo c
 let stc = g.bvGPasso(p.st, [ok([])], prodCad);
 assert.deepEqual(stc.reqs[0].body, { nomeCliente: 'João', sobrenomeCliente: 'Pedro da Silva', ddiCelular: '55', celular: '11999998888', genero: 'M', dataNascimento: '1990-05-13' });
 r = g.bvGPasso(stc.st, [ok({ sucesso: true, idCliente: 'n1' })], prodCad).final;
-assert.deepEqual(r.efeitos.pedido, { idCliente: 'n1', cliente_sem_cadastro: false, cliente_nome: 'João', identificado: true });
+assert.deepEqual(r.efeitos.pedido, { idCliente: 'n1', cliente_sem_cadastro: false, cliente_nome: 'João', identificado: true, futuros: [] }); // cadastro novo: sem agendamentos
 assert.equal(g.bvGParams(base, r.efeitos)[17], 'Instagram'); // como_conheceu -> contatos ($18)
 assert.equal(g.bvGParams(base, r.efeitos).length, 18);
 assert.equal(g.bvGPasso(stc.st, [ok({ sucesso: false, mensagem: 'x' })], prodCad).final.resultado.ok, false);
@@ -3510,6 +3510,14 @@ console.log('graces.test.js segunda analise ok');
   assert.equal(ent().toque, `1@${EM}`);
   assert.deepEqual(resumo(plano({ toque: undefined })), HOJE);
   assert.deepEqual(resumo(plano({ toque: '' })), HOJE);
+
+  // cliente sem cadastro (owner, 07/12): o toque guardado pelo fluxo (pedido.toque_cadastro) grava direto no agendar depois do cadastro,
+  // so na mesma oferta e opcao e fora da janela
+  const sc = passo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: `1@${EM}` }) }), [ok([])]);
+  assert.deepEqual(sc.reqs.map((q) => q.path), ['/agenda/horarios-livres', '/agenda/agendamentos', '/agenda/horarios']); // gravacao direta
+  assert.deepEqual(resumo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: '1@2026-12-04T14:00:00.000Z' }) })), HOJE); // outra oferta
+  assert.deepEqual(resumo(plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ toque_cadastro: `1@${EM}` }) })), HOJE); // outra opcao
+  assert.deepEqual(resumo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: `1@${EM}`, futuros: [{ idAgenda: 'x', horaInicio: `${D}T09:00:00` }] }) })), HOJE); // janela
 
   // 1) agendar: leitura do pacote -> revalidacao -> POST -> feito, tudo numa chamada; a proposta nasce ja executada
   let p = plano();

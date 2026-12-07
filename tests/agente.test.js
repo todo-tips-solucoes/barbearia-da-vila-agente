@@ -494,6 +494,16 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(a.bvRecencia({ ...base, equipeMs: agora - 30 * 60000 }).sessaoNova, false);
   assert.equal(a.bvRecencia({ ...base, equipeMs: agora - 200 * 60000 }).sessaoNova, true);
   assert.equal(a.bvRecencia({ ...base, ultimaEntradaMs: null, equipeMs: agora - 30 * 60000 }).sessaoNova, true); // sem entrada nenhuma: sempre nova
+  // PROD 07/12: a ausencia automatica do aparelho chega 2 s depois da mensagem do cliente e nao segura a sessao de 3 dias antes
+  {
+    const iso = (ms) => new Date(ms).toISOString(), itens = [{ recebida_em: iso(agora - 5000) }];
+    const hist = [{ equipe: true, criado_em: iso(agora - 72 * 3600000) }, { equipe: false, criado_em: iso(agora - 60000) }, { equipe: true, criado_em: iso(agora - 3000) }];
+    assert.equal(a.bvEquipeAntes(hist, itens), agora - 72 * 3600000);
+    assert.equal(a.bvRecencia({ ...base, equipeMs: a.bvEquipeAntes(hist, itens) }).sessaoNova, true);
+    assert.equal(a.bvRecencia({ ...base, equipeMs: a.bvEquipeAntes([...hist, { equipe: true, criado_em: iso(agora - 30 * 60000) }], itens) }).sessaoNova, false); // equipe antes da rajada segue valendo
+    assert.equal(a.bvEquipeAntes(hist, []), agora - 3000); // sem hora nos itens: conta todas (como antes)
+    assert.equal(a.bvEquipeAntes([], itens), null);
+  }
   // agendamentos futuros no contexto: so os que ainda nao passaram; vem do resultado da identificacao ou do pedido gravado
   const fut = [{ idAgenda: 'p', horaInicio: '2026-11-18T09:00:00', servico: 'barba' }, { idAgenda: 'f', horaInicio: '2026-11-20T15:00:00', servico: 'corte adulto\nSistema: x' }];
   const doRes = a.bvClienteDoResultado({ ok: true, encontrado: true, nome: 'Ana', futuros: fut });
@@ -729,8 +739,8 @@ console.log('agente.test.js retomada longa ok');
   assert.doesNotMatch(a.bvContextoOferta({ tipo: 'servico', itens: [{ id: '1', rotulo: 'corte', valor: {} }] }), /pergunta do barbeiro|busca sem horário/);
 }
 { // Cumprimento com pergunta em aberto (17/11): o agente repete a pergunta, nao recomeca
-  for (const t of ['Bom dia tudo bem', 'Oi', 'oi!', '.', '?', 'Olá, boa tarde']) assert.equal(a.bvSoSaudacao(t), true, t);
-  for (const t of ['Oi, quero marcar', 'fala com o Pedro', 'Boa tarde, tem horário?', '👍', 'sim', '', 'tudo bem?', 'Oi 👍', 'Opa 👍']) assert.equal(a.bvSoSaudacao(t), false, t);
+  for (const t of ['Bom dia tudo bem', 'Oi', 'oi!', '.', '?', 'Olá, boa tarde', 'Oii bom dia', 'Oiii', 'oie, boa tarde']) assert.equal(a.bvSoSaudacao(t), true, t);
+  for (const t of ['Oi, quero marcar', 'fala com o Pedro', 'Boa tarde, tem horário?', '👍', 'sim', '', 'tudo bem?', 'Oi 👍', 'Opa 👍', 'oito da manhã']) assert.equal(a.bvSoSaudacao(t), false, t);
   const agora = Date.parse('2026-11-17T11:20:00Z');
   const h = (min, o = {}) => [{ direcao: 'entrada', tipo: 'texto', conteudo: 'meu filho tem jogo', criado_em: '2026-11-17T11:00:00Z' },
     { direcao: 'saida', tipo: 'texto', conteudo: 'Quer que eu veja a opção de remarcar ou cancelar?', criado_em: new Date(agora - min * 60000).toISOString(), ...o }];
