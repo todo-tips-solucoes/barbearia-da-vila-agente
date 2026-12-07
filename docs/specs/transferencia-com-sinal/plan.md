@@ -3,9 +3,12 @@
 ## Como
 
 1. `shared/graces.js`, `case 'transferir_atendimento'`, nesta ordem:
-   - (C6) proposta pendente (`ctx.pendente`, de turno anterior), fala que a confirma, fora da `origem: "fluxo"` e sem corrida,
-     e ainda sem recusa neste turno (`pedido.transferir_depois`): recusa `execute_a_proposta`, com a ferramenta da ação
-     (`agendar`, `reagendar` ou `cancelar`) na orientação, e marca o turno;
+   - (C6) proposta pendente (`ctx.pendente`, de turno anterior), fala que passa no sim da fase 2, fora da `origem: "fluxo"`,
+     sem corrida, sem `oferta_equipe_aceita` (o sim responde à oferta da equipe) e ainda sem recusa neste turno
+     (`pedido.transferir_depois`): recusa `confira_a_proposta` e marca o turno. A orientação é condicional, porque o sim da
+     fase 2 é condição necessária, não suficiente: se a mensagem aceita o resumo, chamar a ferramenta da ação (`agendar`,
+     `reagendar` ou `cancelar`) só com o `proposta_id` e depois a transferência; se não aceita, chamar a transferência de novo,
+     que sai;
    - cadastro antes do barbeiro da equipe: como estava;
    - (C2) `ja_cliente`/`outra_pessoa`: transfere só com marca de objeto, mesmo motivo, turno seguinte,
      `Date.parse(sinais.recebida_min) > Date.parse(marca.em)` e `!sinais.corrida`; senão pede o número e grava

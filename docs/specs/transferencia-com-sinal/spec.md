@@ -18,8 +18,10 @@ pelo owner em 07/12). Causas C1, C2 e C6. Trilha completa. Depende da fase 0 (`d
    em texto, de antes desta versão, vale como pedido sem resposta. A escrita feita na agenda e o turno de retorno da equipe
    apagam a marca.
 4. **O sim ao resumo pendente vem antes da transferência** (C6). Com proposta pendente de turno anterior e a fala do cliente
-   confirmando pela regra da fase 2 (`bvgConfirmou`), a primeira chamada de transferência do turno não transfere e orienta:
-   executar a proposta (só com o `proposta_id`) e chamar a transferência de novo. A resposta diz primeiro o que foi feito e
+   passando no sim da fase 2 (`bvgConfirmou`, condição necessária, não suficiente), a primeira chamada de transferência do turno
+   não transfere e orienta, sem afirmar que houve confirmação: se a mensagem aceita o resumo, executar a proposta (só com o
+   `proposta_id`) e chamar a transferência de novo; se não aceita (dúvida, preço, "antes de confirmar"), chamar a transferência
+   de novo. O sim que responde à oferta da equipe (`oferta_equipe_aceita`) não espera a proposta. A resposta diz primeiro o que foi feito e
    depois o texto da transferência (exceção nova à regra "Depois de transferir, responda só com o texto que a ferramenta
    devolveu"). A segunda chamada do turno transfere sempre, então o pedido da equipe nunca fica preso.
 

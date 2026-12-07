@@ -1312,27 +1312,45 @@ console.log('graces.test.js motivos de transferencia ok');
   const pend = { pendente: { acao: 'agendar', dados: {}, mesmo_turno: false } };
   const fSim = 'sim altera o de 22/12 para 29/12';
   const r1 = tr({ texto_cliente: fSim }, pend);
-  assert.deepEqual(passou(r1), ['execute_a_proposta', false, false]);
-  assert.match(r1.resultado.orientacao, /^ainda não transferiu: .*Primeiro chame agendar só com o proposta_id da linha "Confirmação pendente" do contexto; depois chame esta ferramenta de novo, com o mesmo motivo\. Na resposta, diga primeiro o que foi feito e depois o texto da transferência$/);
+  assert.deepEqual(passou(r1), ['confira_a_proposta', false, false]);
+  // a recusa nao afirma a confirmacao (o sim da fase 2 e condicao necessaria, nao suficiente): o modelo julga, e o nao vira a 2a chamada
+  assert.match(r1.resultado.orientacao, /^ainda não transferiu: há uma confirmação pendente \(linha "Confirmação pendente" do contexto\) e a mensagem do cliente pode ser o sim a ela\. Se a mensagem aceita o resumo, chame primeiro agendar só com o proposta_id dessa linha e depois esta ferramenta de novo, com o mesmo motivo; .*Se ela não aceita o resumo \(.*\), não chame agendar: chame esta ferramenta de novo agora, com o mesmo motivo, que ela transfere/);
+  assert.doesNotMatch(r1.resultado.orientacao, /acabou de confirmar/);
   assert.equal(r1.efeitos.pedido.transferir_depois, T2);
-  assert.equal(r1.efeitos.falha.motivo, 'transferir_depois_da_proposta|barbeiro_equipe');
+  assert.deepEqual(r1.efeitos.falha, { motivo: 'transferir_depois_da_proposta|barbeiro_equipe', operacao: 'transferir_atendimento', code: 'confira_a_proposta', status: 0, trace: null }); // so codigos
   // segunda chamada do turno (a proposta foi executada e saiu da pendencia, ou a execucao nao andou): transfere
   assert.deepEqual(passou(tr({ texto_cliente: fSim }, { ...pend, pedido: { idCliente: 'c1', transferir_depois: T2 } })), ['encaminhar_equipe', true, true]);
   assert.deepEqual(passou(tr({ texto_cliente: fSim }, { pedido: { idCliente: 'c1' }, pendente: null })), ['encaminhar_equipe', true, true]);
   // r56: "sim" junto com o pedido da equipe sobre pagamento
-  assert.equal(tr({ motivo: 'pediu_pessoa', texto_cliente: 'Sim, e queria falar com o atendente sobre pagamento' }, pend).resultado.code, 'execute_a_proposta');
+  assert.equal(tr({ motivo: 'pediu_pessoa', texto_cliente: 'Sim, e queria falar com o atendente sobre pagamento' }, pend).resultado.code, 'confira_a_proposta');
   // sem confirmacao, proposta do proprio turno, do fluxo, sim que cruzou com a resposta, ou a fala que so cita cancelar: transfere como antes
   for (const [o, ctx] of [[{ texto_cliente: 'altera o de 22/12 para 29/12' }, pend], [{ texto_cliente: fSim }, { pendente: { ...pend.pendente, mesmo_turno: true } }],
     [{ texto_cliente: fSim, sinais: '{"origem":"fluxo"}' }, pend], [{ texto_cliente: fSim, sinais: '{"corrida":true}' }, pend], [{ texto_cliente: 'pode cancelar o de quinta' }, pend], [{ texto_cliente: 'sim, mas espera' }, pend]]) {
     assert.deepEqual(passou(tr(o, ctx)), ['encaminhar_equipe', true, true], JSON.stringify(o));
   }
+  // Revisao independente da F1 (07/12): falas que passam no sim da fase 2 sem aceitar o resumo, com os sinais da funcao real. A primeira
+  // chamada nao afirma a confirmacao (o modelo julga) e a segunda do turno transfere; nenhuma cai no ramo Limite? (bvPediuPessoa)
+  const hRes = [{ direcao: 'saida', tipo: 'texto', conteudo: 'Corte adulto, terça, 08/12, às 10:00, R$ 85. Posso confirmar?', criado_em: '2026-12-07T16:19:00.000Z' }];
+  const comSinais = (fala, hist, motivo) => ({ motivo, texto_cliente: fala, sinais: JSON.stringify(ag.bvSinaisTurno({ itens: [it(fala, '2026-12-07T16:21:00.000Z')], hist, opcoes: null, fala, retorno: false })) });
+  for (const fala of ['antes de confirmar, quero falar com um atendente', 'tá caro, pode chamar o gerente?', 'pode me passar pra alguém? tenho dúvida no preço',
+    'quero falar com alguém sobre o valor antes', 'beleza, mas quero falar com a equipe sobre o preço antes de fechar']) {
+    assert.equal(ag.bvPediuPessoa(fala), false, fala);
+    const o = comSinais(fala, hRes, 'pediu_pessoa'), r = tr(o, pend);
+    assert.equal(r.resultado.code, 'confira_a_proposta', fala);
+    assert.doesNotMatch(r.resultado.orientacao, /acabou de confirmar/, fala);
+    assert.deepEqual(passou(tr(o, { ...pend, pedido: { idCliente: 'c1', transferir_depois: T2 } })), ['encaminhar_equipe', true, true], fala);
+  }
+  // resumo, "não, tá errado, você não entende", a oferta da equipe em pergunta e o "sim": o sim responde a oferta e transfere direto
+  const hOfRes = [...hRes, { direcao: 'entrada', tipo: 'texto', conteudo: 'não, tá errado, você não entende', criado_em: '2026-12-07T16:19:30.000Z' },
+    { direcao: 'saida', tipo: 'texto', conteudo: 'Desculpa! Quer que eu passe para a equipe?', criado_em: '2026-12-07T16:20:00.000Z' }];
+  for (const m of ['nao_resolvi', 'pediu_pessoa']) assert.deepEqual(passou(tr(comSinais('sim', hOfRes, m), pend)), ['encaminhar_equipe', true, true], m);
   // proposta de cancelar: a regra da fase 2 (o cancelamento dito; o sim so na proposta da pergunta direta, sim_basta), e a ferramenta
   // indicada e o cancelar. O sim a lista "Remarcar / Cancelar mesmo" nao cancela, entao a transferencia sai e a proposta fica pendente
   const pc2 = { pendente: { acao: 'cancelar', dados: {}, mesmo_turno: false } };
-  assert.match(tr({ texto_cliente: 'cancela sim, e quero falar com a equipe' }, pc2).resultado.orientacao, /Primeiro chame cancelar só com o proposta_id/);
+  assert.match(tr({ texto_cliente: 'cancela sim, e quero falar com a equipe' }, pc2).resultado.orientacao, /chame primeiro cancelar só com o proposta_id/);
   assert.equal(tr({ texto_cliente: 'sim, e quero falar com a equipe' }, pc2).resultado.code, 'encaminhar_equipe');
-  assert.equal(tr({ texto_cliente: 'sim, e quero falar com a equipe' }, { pendente: { ...pc2.pendente, dados: { sim_basta: true } } }).resultado.code, 'execute_a_proposta');
-  assert.match(tr({ texto_cliente: 'sim' }, { pendente: { acao: 'reagendar', dados: {}, mesmo_turno: false } }).resultado.orientacao, /Primeiro chame reagendar só com o proposta_id/);
+  assert.equal(tr({ texto_cliente: 'sim, e quero falar com a equipe' }, { pendente: { ...pc2.pendente, dados: { sim_basta: true } } }).resultado.code, 'confira_a_proposta');
+  assert.match(tr({ texto_cliente: 'sim' }, { pendente: { acao: 'reagendar', dados: {}, mesmo_turno: false } }).resultado.orientacao, /chame primeiro reagendar só com o proposta_id/);
   // o que a fala confirma e derivado (nao entra de fora) e a fala nao segue para o plano
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', confirma: { outra: true } }, cfg).resultado.code, 'campo_desconhecido');
   const n = entrada({ operacao: 'transferir_atendimento', texto_cliente: fSim });

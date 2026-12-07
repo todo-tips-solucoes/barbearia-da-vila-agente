@@ -823,11 +823,14 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // Sim a um resumo pendente junto com o pedido que precisa da equipe (PROD 07/12, 173886: "sim" + "altera o de 22/12"; o modelo
       // transferiu sem executar o sim e a proposta morreu pendente, porque depois da transferencia toda ferramenta recusa). A transferencia
       // espera a proposta, uma vez por turno: se a execucao nao andar, a segunda chamada do turno transfere. O ramo do laco e do limite
-      // (origem fluxo) nao passa pelo modelo e segue direto; o sim que cruzou com a resposta (corrida) nao era ao resumo.
-      if (sn.origem !== 'fluxo' && !sn.corrida && pend && !pend.mesmo_turno && (i.confirma || {})[canc ? ((pend.dados || {}).sim_basta ? 'cancelar' : 'cancelar_dito') : 'outra'] && ctx.pedido.transferir_depois !== i.turno_id) {
+      // (origem fluxo) nao passa pelo modelo e segue direto; o sim que cruzou com a resposta (corrida) nao era ao resumo, nem o que
+      // responde a oferta da equipe (oferta_equipe_aceita). O sim da regra da fase 2 e condicao necessaria, nao suficiente ("antes de
+      // confirmar, quero falar com um atendente" passa nele): a recusa nao afirma a confirmacao, e o modelo julga se a mensagem aceita o
+      // resumo, como no fluxo normal; se nao aceita, a segunda chamada transfere (revisao independente da F1, 07/12)
+      if (sn.origem !== 'fluxo' && !sn.corrida && !sn.oferta_equipe_aceita && pend && !pend.mesmo_turno && (i.confirma || {})[canc ? ((pend.dados || {}).sim_basta ? 'cancelar' : 'cancelar_dito') : 'outra'] && ctx.pedido.transferir_depois !== i.turno_id) {
         const ferr = canc ? 'cancelar' : pend.acao === 'reagendar' ? 'reagendar' : 'agendar';
-        return bvgFim(bvgRecusa('execute_a_proposta', `ainda não transferiu: o cliente acabou de confirmar a proposta pendente. Primeiro chame ${ferr} só com o proposta_id da linha "Confirmação pendente" do contexto; depois chame esta ferramenta de novo, com o mesmo motivo. Na resposta, diga primeiro o que foi feito e depois o texto da transferência`),
-          { pedido: { transferir_depois: i.turno_id }, falha: { motivo: `transferir_depois_da_proposta|${mot}`, operacao: 'transferir_atendimento', code: 'execute_a_proposta', status: 0, trace: null } });
+        return bvgFim(bvgRecusa('confira_a_proposta', `ainda não transferiu: há uma confirmação pendente (linha "Confirmação pendente" do contexto) e a mensagem do cliente pode ser o sim a ela. Se a mensagem aceita o resumo, chame primeiro ${ferr} só com o proposta_id dessa linha e depois esta ferramenta de novo, com o mesmo motivo; na resposta, diga primeiro o que foi feito e depois o texto da transferência. Se ela não aceita o resumo (dúvida, preço, quer falar com alguém antes de confirmar, ou o sim responde a outra pergunta), não chame ${ferr}: chame esta ferramenta de novo agora, com o mesmo motivo, que ela transfere e a confirmação fica pendente`),
+          { pedido: { transferir_depois: i.turno_id }, falha: { motivo: `transferir_depois_da_proposta|${mot}`, operacao: 'transferir_atendimento', code: 'confira_a_proposta', status: 0, trace: null } });
       }
       // O cadastro so segura a transferencia no turno em que o cliente foi visto sem cadastro (PROD, 23/11: cliente antigo do barbeiro,
       // escrevendo de um numero sem cadastro, recebeu o pedido de cadastro duas vezes e ficou sem atendimento). O agente pede os dados

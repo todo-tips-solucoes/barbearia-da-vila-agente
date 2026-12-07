@@ -4,7 +4,8 @@
 - [x] T2 `pediu_numero = { turno, motivo, em }`; segunda chamada com o mesmo motivo, `recebida_min > em` e sem corrida; marca em texto
   vale como pedido sem resposta.
 - [x] T3 Marca apagada na escrita feita (`limpaCom`, conjunto) e no turno de retorno (`bv-vigia`, `Montar retorno`).
-- [x] T4 Sim ao resumo pendente antes da transferência (`confirma` derivado no `bvGNormalizar`; `execute_a_proposta` uma vez por turno).
+- [x] T4 Sim ao resumo pendente antes da transferência (`confirma` derivado no `bvGNormalizar`; `confira_a_proposta` uma vez por turno, orientação condicional e
+  sem espera com `oferta_equipe_aceita`).
 - [x] T5 `texto_cliente` na `Ferramenta transferir_atendimento` (fluxo, fora do `$fromAI`).
 - [x] T6 Prompt: sai a ordem da terceira vez; exceção da resposta depois de transferir.
 - [x] T7 Orientação de `agendamento_nao_encontrado` alinhada à trava.
