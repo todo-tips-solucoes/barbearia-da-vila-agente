@@ -455,28 +455,20 @@ def tocar(ex, n, item, parar, maximo=6):
         dizer(ex, n, sa.evento(n, escolha), escolha, parar)
 
 
-def _midia_local(chave):
-    for raiz in (RAIZ, _smoke._raiz_principal()):
-        try:
-            return json.load(open(os.path.join(raiz, "tests", "fixtures", "midia-real.local.json"), encoding="utf-8"))[chave]
-        except (FileNotFoundError, KeyError, TypeError):
-            continue
-    return None
+# Arquivos fixos e sinteticos de tests/fixtures/midia-teste, servidos pelo nosso servidor (infra/stack-midia-teste.yml; so o TESTE aceita
+# este host). Ate 06/12 eram gravacoes guardadas no storage do Chat Master, que apaga arquivo antigo: R11 e R12 reprovavam por 403.
+MIDIA_TESTE = "https://n8nv.todo-tips.com/bv-teste-midia/"
 
 
 def corpo_midia(n, tipo):
-    """(corpo, rotulo) ou None se o arquivo local nao existe (roteiro pulado com motivo)."""
+    """(corpo, rotulo) do evento de midia do roteiro."""
     if tipo == "audio":
-        d = _midia_local("cortar_amanha_tarde")
-        return (sa.evento_midia(n, d["url"], d["segundos"]), "[audio: quero cortar amanhã de tarde]") if d else None
-    d = _midia_local("imagem_referencia")
-    if not d:
-        return None
+        return sa.evento_midia(n, MIDIA_TESTE + "cortar-amanha-tarde.ogg", 3), "[audio: quero cortar amanhã de tarde]"
     b = _smoke.chamado_do_agente(json.load(open(os.path.join(RAIZ, "tests", "fixtures", "chatmaster", "evento-13.json"), encoding="utf-8"))["body"])
     b.update(sender=sa.tel(n), token_origin=sa.TOKEN)
     m = b["mensagem"][0]
     # evento-13 vem mascarado: mime e legenda reais; ?smoke= evita o dedupe pelo fileUrl (o storage ignora a query)
-    m.update(fileUrl=f"{d['url']}?smoke={uuid.uuid4().hex[:10]}", fileMimeType="image/jpeg", text="")
+    m.update(fileUrl=f"{MIDIA_TESTE}corte-referencia.jpeg?smoke={uuid.uuid4().hex[:10]}", fileMimeType="image/jpeg", text="")
     m["originalData"]["imageMessage"].update(mimetype="image/jpeg", caption="")
     return b, "[imagem de referência]"
 
@@ -518,10 +510,6 @@ def executar(r, n, orc, parar, referencia=""):
         if r.get("delegado"):
             rc, saida = rodar_delegado(r)
             ex.update(status="aprovado" if rc == 0 else "reprovado", motivo=f"{r['delegado']} saiu com codigo {rc}", saida_delegado=saida)
-            return ex
-        midias = [f for f in r["falas"] if isinstance(f, dict) and "midia" in f]
-        if midias and corpo_midia(n, midias[0]["midia"]) is None:
-            ex.update(status="pulado", motivo=f"sem {midias[0]['midia']} real em tests/fixtures/midia-real.local.json (worktree e checkout principal); pedir ao owner")
             return ex
         if (p := preparar(r, n)):
             raise InfraTurno(p)
