@@ -15,8 +15,8 @@ pelo owner em 07/12). Causas C1, C2 e C6. Trilha completa. Depende da fase 0 (`d
    como estavam.
 3. **Pedido do número do cadastro com motivo e hora** (C2). `pedido.pediu_numero = { turno, motivo, em }`. A segunda chamada só
    transfere com o mesmo motivo, com o turno todo chegado depois do pedido (`sinais.recebida_min > em`) e sem corrida. A marca
-   em texto, de antes desta versão, vale como pedido sem resposta. A escrita feita na agenda e o turno de retorno da equipe
-   apagam a marca.
+   em texto, de antes desta versão, vale como pedido sem resposta. A escrita feita na agenda, a transferência e o turno de
+   retorno da equipe apagam a marca.
 4. **O sim ao resumo pendente vem antes da transferência** (C6). Com proposta pendente de turno anterior e a fala do cliente
    passando no sim da fase 2 (`bvgConfirmou`, condição necessária, não suficiente), a primeira chamada de transferência do turno
    não transfere e orienta, sem afirmar que houve confirmação: se a mensagem aceita o resumo, executar a proposta (só com o

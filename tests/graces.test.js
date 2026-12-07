@@ -1306,6 +1306,14 @@ console.log('graces.test.js motivos de transferencia ok');
   const velha = tr({ motivo: 'ja_cliente', sinais: sinais() }, { pedido: { idCliente: 'c1', pediu_numero: T1 } });
   assert.deepEqual([velha.resultado.code, velha.efeitos.pedido.pediu_numero.turno], ['peca_o_numero_do_cadastro', T2]);
   assert.equal(tr({ motivo: 'ja_cliente', sinais: sinais() }, { pedido: { idCliente: 'c1', pediu_numero: null } }).resultado.code, 'peca_o_numero_do_cadastro'); // apagada pela escrita
+  // revisao da F1: a transferencia apaga a marca. A equipe atende e devolve (o Sessao tira so o handoff) e, na mesma sessao, as 19:30, o
+  // cliente pede horario para outro familiar com cadastro em outro numero: pede o numero de novo em vez de transferir na primeira chamada
+  const foi = tr({ motivo: 'outra_pessoa', sinais: sinais() }, marca);
+  assert.deepEqual([...passou(foi), foi.efeitos.pedido.pediu_numero], ['encaminhar_equipe', true, true, null]);
+  const { handoff: _h, ...devolvido } = { ...marca.pedido, ...foi.efeitos.pedido }; // conversas.pedido || efeitos, menos o handoff
+  const T3 = '33333333-3333-4333-8333-333333333333';
+  const noite = tr({ motivo: 'outra_pessoa', turno_id: T3, sinais: sinais({ recebida_min: '2026-12-07T19:30:00.000Z' }) }, { pedido: devolvido });
+  assert.deepEqual([noite.resultado.code, noite.efeitos.pedido.pediu_numero.turno], ['peca_o_numero_do_cadastro', T3]);
 
   // C6, 173886: "sim" ao resumo pendente + "altera o de 22/12 para 29/12" (agendamento com o barbeiro da equipe); o modelo chamou a
   // transferencia sem motivo e sem executar o sim. Agora ela espera a proposta, uma vez por turno.

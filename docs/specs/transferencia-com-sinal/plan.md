@@ -20,7 +20,8 @@
    com `bvgConfirmou` e `bvgCancelarSemSimAntes` (a mesma regra da fase 2, sem cópia: a proposta de cancelar sem `sim_basta`
    só aceita o cancelamento dito); o texto é apagado como nas outras ferramentas, e `confirma` não entra de fora
    (`campo_desconhecido`).
-3. A escrita feita apaga a marca: `pediu_numero: null` no `limpaCom` (escrita simples) e no conjunto executado.
+3. A escrita feita apaga a marca: `pediu_numero: null` no `limpaCom` (escrita simples) e no conjunto executado. A transferência
+   também (`bvgEncaminhar`), o que cobre toda volta da equipe, não só o turno de retorno do vigia.
 4. `bv-vigia`, `Montar retorno`: `(coalesce(pedido, '{}') - 'pediu_numero') || {retorno}`.
 5. `entregar-rajada`, `Ferramenta transferir_atendimento`: `texto_cliente` do `Preparar` (expressão do fluxo, fora do `$fromAI`).
 6. `shared/agente.js`, prompt: sai a ordem da terceira vez; entram "Transferir por repetição só quando o contexto trouxer a linha
