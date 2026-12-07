@@ -3025,7 +3025,8 @@
             "turno_id": "={{ $('Gatilho').first().json.turno_id }}",
             "ambiente": "{{BV:ambiente}}",
             "motivo": "={{ $fromAI('motivo', 'barbeiro_equipe, ja_cliente, pediu_pessoa, atraso, outra_pessoa, pacote ou nao_resolvi', 'string') }}",
-            "sinais": "={{ $('Preparar').first().json.sinais }}"
+            "sinais": "={{ $('Preparar').first().json.sinais }}",
+            "texto_cliente": "={{ $('Preparar').first().json.texto_cliente }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -3086,6 +3087,15 @@
             {
               "id": "sinais",
               "displayName": "sinais",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "texto_cliente",
+              "displayName": "texto_cliente",
               "required": false,
               "defaultMatch": false,
               "display": true,

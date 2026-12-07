@@ -344,6 +344,7 @@ assert.equal(r.efeitos.proposta_upd.estado, 'executada');
   assert.equal(r.resultado.feito, `Agendado: ${dadosAg.resumo}`);
   assert.deepEqual(r.efeitos.pedido.futuros, [{ idAgenda: 'n1', idServico: dadosAg.idServico, horaInicio: `${dadosAg.data}T14:00:00`, servico: dadosAg.servico, fim: '14:40', idProfissional: dadosAg.idProfissional }]); // fim = inicio + minutos da proposta
   assert.equal(r.efeitos.pedido.agendamentos, null); // a lista com ids segue apagada: reagendar pede meus_agendamentos de novo
+  assert.equal(r.efeitos.pedido.pediu_numero, null); // C2 (07/12): a escrita feita apaga a marca do pedido do numero do cadastro
   // proposta antiga, sem resumo nos dados: escreve igual, so nao devolve o texto
   const semResumo = { ...dadosAg }; delete semResumo.resumo;
   const pv = f2({ operacao: 'agendar' }, prop('agendar', semResumo));
@@ -624,6 +625,7 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   r = g.bvGPasso(w2.st, [ok({ sucesso: true, idAgenda: 'a2' })], cfg).final;
   assert.equal(r.efeitos.proposta_upd.estado, 'executada');
   assert.equal(r.efeitos.proposta_upd.resultado.itens.length, 2);
+  assert.equal(r.efeitos.pedido.pediu_numero, null); // C2 (07/12): tambem na escrita do conjunto
   // reval: item tomado -> falhou antes de qualquer POST
   assert.equal(g.bvGPasso(pl2.st, [ok({ horarios: ['10:00'] }), ok({ horarios: [] })], cfg).final.resultado.code, 'horario_indisponivel');
   { // Item 12: conjunto com um servico no pacote e o outro avulso
@@ -1189,7 +1191,7 @@ console.log('graces.test.js remarcacao com qualquer barbeiro ok');
 {
   const aberto = { ...cfg, cadastroLiberado: true, textos: { encaminhar_equipe: 'Vou passar para a equipe.' } };
   const novo = { pedido: { cliente_sem_cadastro: true } };
-  const t = (motivo, ctx) => g.bvGPlano(entrada({ operacao: 'transferir_atendimento', ...(motivo ? { motivo } : {}) }), ctx || novo, aberto).final;
+  const t = (motivo, ctx, extra = {}) => g.bvGPlano(entrada({ operacao: 'transferir_atendimento', ...(motivo ? { motivo } : {}), ...extra }), ctx || novo, aberto).final;
   assert.equal(t().resultado.code, 'cadastre_primeiro'); // barbeiro da equipe: cadastro antes
   assert.equal(t('barbeiro_equipe').resultado.code, 'cadastre_primeiro');
   { // 23/11: o cadastro so segura a transferencia no turno em que o cliente foi visto sem cadastro; num turno seguinte, ainda sem
@@ -1219,16 +1221,18 @@ console.log('graces.test.js remarcacao com qualquer barbeiro ok');
     const pi3 = g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), { pedido: { sem_cadastro_desde: T1 } }, aberto);
     assert.equal(g.bvGPasso(pi3.st, [ok([])], aberto).final.efeitos.pedido.sem_cadastro_desde, T2);
   }
-  const jaPediu = { pedido: { cliente_sem_cadastro: true, pediu_numero: '99999999-9999-4999-8999-999999999999' } }; // pediu o numero num turno anterior
-  for (const m of ['ja_cliente', 'pediu_pessoa', 'atraso', 'nao_resolvi']) { // esses vao direto, mesmo sem cadastro
-    const r = t(m, m === 'ja_cliente' ? jaPediu : undefined);
+  // pediu o numero num turno anterior, e a resposta do cliente chegou depois do pedido (07/12: a marca guarda o motivo e a hora)
+  const jaPediu = { pedido: { cliente_sem_cadastro: true, pediu_numero: { turno: '99999999-9999-4999-8999-999999999999', motivo: 'ja_cliente', em: '2026-12-07T16:20:00.000Z' } } };
+  const depois = { sinais: JSON.stringify({ recebida_min: '2026-12-07T16:21:00.000Z', corrida: false, pediu_equipe: true }) };
+  for (const m of ['ja_cliente', 'pediu_pessoa', 'atraso', 'nao_resolvi']) { // esses vao direto, mesmo sem cadastro (nao_resolvi: com o pedido da equipe)
+    const r = t(m, m === 'ja_cliente' ? jaPediu : undefined, depois);
     assert.equal(r.resultado.code, 'encaminhar_equipe');
     assert.equal(r.efeitos.pedido.handoff, true);
     assert.equal(r.efeitos.falha.motivo, 'encaminhar_equipe|' + m);
   }
   const base = t('pediu_pessoa').resultado.texto; // texto de encaminhamento do config, sem frase de abertura
   assert.equal(base, 'Vou passar para a equipe.');
-  assert.equal(t('ja_cliente', jaPediu).resultado.texto, 'Como você já é cliente, seu cadastro deve estar com outro número. ' + base);
+  assert.equal(t('ja_cliente', jaPediu, depois).resultado.texto, 'Como você já é cliente, seu cadastro deve estar com outro número. ' + base);
   // primeira chamada: pede o contato pelo numero do cadastro; no mesmo turno continua recusando; no turno seguinte transfere
   const p1 = t('ja_cliente');
   assert.equal(p1.resultado.code, 'peca_o_numero_do_cadastro');
@@ -1236,13 +1240,106 @@ console.log('graces.test.js remarcacao com qualquer barbeiro ok');
   assert.match(p1.resultado.texto, /^Como você já é cliente, seu cadastro deve estar com outro número\. Você consegue me chamar pelo número que está no cadastro\?/);
   assert.equal(p1.efeitos.pedido.handoff, undefined); // ainda nao transferiu
   assert.equal(t('outra_pessoa', { pedido: { idCliente: 'c1', pediu_numero: p1.efeitos.pedido.pediu_numero } }).resultado.code, 'peca_o_numero_do_cadastro');
-  assert.equal(t('outra_pessoa', { pedido: { idCliente: 'c1', pediu_numero: jaPediu.pedido.pediu_numero } }).resultado.code, 'encaminhar_equipe');
+  assert.equal(t('outra_pessoa', { pedido: { idCliente: 'c1', pediu_numero: { ...jaPediu.pedido.pediu_numero, motivo: 'outra_pessoa' } } }, depois).resultado.code, 'encaminhar_equipe');
   assert.equal(t('atraso').resultado.texto, 'Entendi! Quem confirma isso é a equipe. ' + base);
-  assert.equal(t('nao_resolvi').resultado.texto, base);
-  assert.equal(t('qualquer coisa').efeitos.falha.motivo, 'encaminhar_equipe|nao_resolvi'); // valor desconhecido
+  assert.equal(t('nao_resolvi', undefined, depois).resultado.texto, base);
+  assert.equal(t('qualquer coisa', undefined, depois).efeitos.falha.motivo, 'encaminhar_equipe|nao_resolvi'); // valor desconhecido
+  assert.equal(t('qualquer coisa').efeitos.falha.motivo, 'transferir_sem_sinal|nao_resolvi'); // e sem sinal nao transfere
   assert.equal(t(null, { pedido: {} }).efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_humano'); // sem motivo: clausula do Jayme, como antes
 }
 console.log('graces.test.js motivos de transferencia ok');
+
+// Transferencia com sinal (plano de 07/12, frente F1; casos reais de PROD, sem nome nem telefone). Os sinais saem da funcao real do
+// Preparar (bvSinaisTurno) e chegam como o fluxo os manda (JSON no campo sinais).
+{
+  const ag = require('../workflows/shared/agente.js');
+  const pc = { ...cfg, textos: { encaminhar_equipe: 'A equipe continua por aqui.' } };
+  const tr = (o, ctx) => g.bvGPlano(entrada({ operacao: 'transferir_atendimento', ...o }), { pedido: { idCliente: 'c1' }, agora_ms: Date.parse('2026-12-07T16:20:00.000Z'), ...ctx }, pc).final;
+  const passou = (f) => [f.resultado.code, !!f.efeitos.handoff, !!(f.efeitos.pedido || {}).handoff];
+  const it = (conteudo, em) => ({ tipo: 'texto', conteudo, recebida_em: em });
+  // C1, 175724 (pai e filho): a pergunta do horario saiu com a lista de um servico e o cliente tocou no item duas vezes; o laco em codigo
+  // estava desligado pelo toque e quem transferiu foi o modelo (nao_resolvi), pela regra "Sem laço" do prompt
+  const of = { tipo: 'servico', em: '2026-12-07T18:10:00.000Z', itens: [{ id: '1', rotulo: 'Corte adulto', valor: {} }] };
+  const hist = [
+    { direcao: 'saida', tipo: 'lista', conteudo: 'Qual horário fica melhor para vocês hoje?', criado_em: '2026-12-07T18:10:05.000Z' },
+    { direcao: 'entrada', tipo: 'texto', conteudo: 'Corte adulto', criado_em: '2026-12-07T18:11:00.000Z' },
+    { direcao: 'saida', tipo: 'texto', conteudo: 'Qual horário fica melhor para vocês hoje?', criado_em: '2026-12-07T18:11:20.000Z' },
+  ];
+  const sToque = ag.bvSinaisTurno({ itens: [it('Corte adulto', '2026-12-07T18:12:00.000Z')], hist, opcoes: of, fala: 'Corte adulto', retorno: false });
+  assert.deepEqual([sToque.toque_com_id, sToque.laco_ativo, sToque.oferta_equipe_aceita, sToque.pediu_equipe], [true, false, false, false]);
+  const semSinal = tr({ motivo: 'nao_resolvi', sinais: JSON.stringify(sToque) });
+  assert.deepEqual(passou(semSinal), ['ofereca_a_equipe', false, false]);
+  assert.match(semSinal.resultado.orientacao, /^não transferiu: .*pergunte se ele quer que você passe para a equipe e só transfira se ele aceitar\. Se o motivo é outro da ferramenta \(barbeiro que só a equipe agenda: barbeiro_equipe\), chame de novo com ele$/);
+  assert.deepEqual(semSinal.efeitos.falha, { motivo: 'transferir_sem_sinal|nao_resolvi', operacao: 'transferir_atendimento', code: 'ofereca_a_equipe', status: 0, trace: null }); // so codigos
+  assert.deepEqual(passou(tr({ motivo: 'nao_resolvi' })), ['ofereca_a_equipe', false, false]); // sem sinais (campo ausente) tambem nao
+  // cada sinal libera, e o ramo do laco e do limite (origem fluxo) sempre
+  for (const k of ['laco_ativo', 'oferta_equipe_aceita', 'pediu_equipe']) assert.deepEqual(passou(tr({ motivo: 'nao_resolvi', sinais: JSON.stringify({ ...sToque, [k]: true }) })), ['encaminhar_equipe', true, true], k);
+  assert.deepEqual(passou(tr({ motivo: 'nao_resolvi', sinais: JSON.stringify({ ...sToque, origem: 'fluxo' }) })), ['encaminhar_equipe', true, true]);
+  // 175690: "Poderia me contatar com a equipe?" nao passa no bvPediuPessoa (vai ao modelo), mas o sinal acende e a transferencia sai
+  const fEq = 'Poderia me contatar com a equipe?';
+  assert.equal(ag.bvPediuPessoa(fEq), false);
+  const sEq = ag.bvSinaisTurno({ itens: [it(fEq, '2026-12-07T13:31:00.000Z')], hist: [], opcoes: null, fala: fEq, retorno: false });
+  for (const m of ['nao_resolvi', 'pediu_pessoa']) assert.deepEqual(passou(tr({ motivo: m, sinais: JSON.stringify(sEq) })), ['encaminhar_equipe', true, true], m);
+  // irritacao (R30): a equipe oferecida em pergunta e aceita com outras palavras
+  const hOf = [{ direcao: 'saida', tipo: 'texto', conteudo: 'Desculpa pela confusão! Quer que eu passe para a equipe?', criado_em: '2026-12-07T13:30:00.000Z' }];
+  assert.deepEqual(passou(tr({ motivo: 'nao_resolvi', sinais: JSON.stringify(ag.bvSinaisTurno({ itens: [it('pode passar', '2026-12-07T13:31:00.000Z')], hist: hOf, opcoes: null, fala: 'pode passar', retorno: false })) })), ['encaminhar_equipe', true, true]);
+  // os outros motivos seguem como estavam, sem sinal: o barbeiro da equipe (tambem com o motivo vazio), pedido de pessoa, atraso e pacote
+  for (const m of ['barbeiro_equipe', 'pediu_pessoa', 'atraso', 'pacote', undefined]) assert.deepEqual(passou(tr(m ? { motivo: m } : {})), ['encaminhar_equipe', true, true], String(m));
+
+  // C2, pedido do numero do cadastro: a marca guarda turno, motivo e hora
+  const p1 = tr({ motivo: 'outra_pessoa', turno_id: T1 });
+  assert.equal(p1.resultado.code, 'peca_o_numero_do_cadastro');
+  assert.deepEqual(p1.efeitos.pedido.pediu_numero, { turno: T1, motivo: 'outra_pessoa', em: '2026-12-07T16:20:00.000Z' });
+  const marca = { pedido: { idCliente: 'c1', pediu_numero: p1.efeitos.pedido.pediu_numero } };
+  const sinais = (o) => JSON.stringify({ recebida_min: '2026-12-07T16:21:00.000Z', corrida: false, ...o });
+  assert.equal(tr({ motivo: 'outra_pessoa', turno_id: T1, sinais: sinais() }, marca).resultado.code, 'peca_o_numero_do_cadastro'); // mesmo turno: ainda pede
+  assert.deepEqual(passou(tr({ motivo: 'outra_pessoa', sinais: sinais() }, marca)), ['encaminhar_equipe', true, true]); // respondeu depois do pedido
+  // 175681: a segunda mensagem chegou antes de a resposta com o pedido ser gravada (corrida) e contou como resposta
+  assert.equal(tr({ motivo: 'outra_pessoa', sinais: sinais({ corrida: true }) }, marca).resultado.code, 'peca_o_numero_do_cadastro');
+  assert.equal(tr({ motivo: 'outra_pessoa', sinais: sinais({ recebida_min: '2026-12-07T16:19:50.000Z' }) }, marca).resultado.code, 'peca_o_numero_do_cadastro'); // chegou antes do pedido
+  assert.equal(tr({ motivo: 'outra_pessoa' }, marca).resultado.code, 'peca_o_numero_do_cadastro'); // sem sinais: nada prova a resposta
+  // 174158, 13:27: a marca da manha (outra_pessoa) fez o ja_cliente da tarde transferir na primeira chamada; agora pede o numero
+  const tarde = tr({ motivo: 'ja_cliente', sinais: sinais({ recebida_min: '2026-12-07T16:27:00.000Z' }) }, marca);
+  assert.equal(tarde.resultado.code, 'peca_o_numero_do_cadastro');
+  assert.equal(tarde.efeitos.pedido.pediu_numero.motivo, 'ja_cliente');
+  // marca em texto (anterior a esta versao): pedido sem resposta, entao pede de novo e grava a marca nova
+  const velha = tr({ motivo: 'ja_cliente', sinais: sinais() }, { pedido: { idCliente: 'c1', pediu_numero: T1 } });
+  assert.deepEqual([velha.resultado.code, velha.efeitos.pedido.pediu_numero.turno], ['peca_o_numero_do_cadastro', T2]);
+  assert.equal(tr({ motivo: 'ja_cliente', sinais: sinais() }, { pedido: { idCliente: 'c1', pediu_numero: null } }).resultado.code, 'peca_o_numero_do_cadastro'); // apagada pela escrita
+
+  // C6, 173886: "sim" ao resumo pendente + "altera o de 22/12 para 29/12" (agendamento com o barbeiro da equipe); o modelo chamou a
+  // transferencia sem motivo e sem executar o sim. Agora ela espera a proposta, uma vez por turno.
+  const pend = { pendente: { acao: 'agendar', dados: {}, mesmo_turno: false } };
+  const fSim = 'sim altera o de 22/12 para 29/12';
+  const r1 = tr({ texto_cliente: fSim }, pend);
+  assert.deepEqual(passou(r1), ['execute_a_proposta', false, false]);
+  assert.match(r1.resultado.orientacao, /^ainda não transferiu: .*Primeiro chame agendar só com o proposta_id da linha "Confirmação pendente" do contexto; depois chame esta ferramenta de novo, com o mesmo motivo\. Na resposta, diga primeiro o que foi feito e depois o texto da transferência$/);
+  assert.equal(r1.efeitos.pedido.transferir_depois, T2);
+  assert.equal(r1.efeitos.falha.motivo, 'transferir_depois_da_proposta|barbeiro_equipe');
+  // segunda chamada do turno (a proposta foi executada e saiu da pendencia, ou a execucao nao andou): transfere
+  assert.deepEqual(passou(tr({ texto_cliente: fSim }, { ...pend, pedido: { idCliente: 'c1', transferir_depois: T2 } })), ['encaminhar_equipe', true, true]);
+  assert.deepEqual(passou(tr({ texto_cliente: fSim }, { pedido: { idCliente: 'c1' }, pendente: null })), ['encaminhar_equipe', true, true]);
+  // r56: "sim" junto com o pedido da equipe sobre pagamento
+  assert.equal(tr({ motivo: 'pediu_pessoa', texto_cliente: 'Sim, e queria falar com o atendente sobre pagamento' }, pend).resultado.code, 'execute_a_proposta');
+  // sem confirmacao, proposta do proprio turno, do fluxo, sim que cruzou com a resposta, ou a fala que so cita cancelar: transfere como antes
+  for (const [o, ctx] of [[{ texto_cliente: 'altera o de 22/12 para 29/12' }, pend], [{ texto_cliente: fSim }, { pendente: { ...pend.pendente, mesmo_turno: true } }],
+    [{ texto_cliente: fSim, sinais: '{"origem":"fluxo"}' }, pend], [{ texto_cliente: fSim, sinais: '{"corrida":true}' }, pend], [{ texto_cliente: 'pode cancelar o de quinta' }, pend], [{ texto_cliente: 'sim, mas espera' }, pend]]) {
+    assert.deepEqual(passou(tr(o, ctx)), ['encaminhar_equipe', true, true], JSON.stringify(o));
+  }
+  // proposta de cancelar: a regra da fase 2 (o cancelamento dito; o sim so na proposta da pergunta direta, sim_basta), e a ferramenta
+  // indicada e o cancelar. O sim a lista "Remarcar / Cancelar mesmo" nao cancela, entao a transferencia sai e a proposta fica pendente
+  const pc2 = { pendente: { acao: 'cancelar', dados: {}, mesmo_turno: false } };
+  assert.match(tr({ texto_cliente: 'cancela sim, e quero falar com a equipe' }, pc2).resultado.orientacao, /Primeiro chame cancelar só com o proposta_id/);
+  assert.equal(tr({ texto_cliente: 'sim, e quero falar com a equipe' }, pc2).resultado.code, 'encaminhar_equipe');
+  assert.equal(tr({ texto_cliente: 'sim, e quero falar com a equipe' }, { pendente: { ...pc2.pendente, dados: { sim_basta: true } } }).resultado.code, 'execute_a_proposta');
+  assert.match(tr({ texto_cliente: 'sim' }, { pendente: { acao: 'reagendar', dados: {}, mesmo_turno: false } }).resultado.orientacao, /Primeiro chame reagendar só com o proposta_id/);
+  // o que a fala confirma e derivado (nao entra de fora) e a fala nao segue para o plano
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', confirma: { outra: true } }, cfg).resultado.code, 'campo_desconhecido');
+  const n = entrada({ operacao: 'transferir_atendimento', texto_cliente: fSim });
+  assert.deepEqual([n.texto_cliente, n.confirma], [undefined, { cancelar_dito: false, cancelar: true, outra: true }]);
+  assert.equal(entrada({ operacao: 'agendar', id_opcao_horario: '1', texto_cliente: fSim }).confirma, undefined);
+  console.log('graces.test.js transferencia com sinal ok');
+}
 
 // Mais pedidos primeiro (item 10, owner 2026-11-16): a lista de 10 nao pode esconder o corte adulto
 {
@@ -1380,7 +1477,7 @@ console.log('graces.test.js mais pedidos ok');
   // motivos novos de transferencia
   const tr = (m) => g.bvGPlano(entrada({ operacao: 'transferir_atendimento', motivo: m }), { pedido: ped }, { ...cfg, textos: { encaminhar_equipe: 'Vou passar.' } }).final;
   assert.equal(tr('pacote').resultado.texto, 'A equipe confere o seu pacote por aqui. Vou passar.');
-  assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento', motivo: 'outra_pessoa' }), { pedido: { ...ped, pediu_numero: '99999999-9999-4999-8999-999999999999' } }, cfg).final.efeitos.falha.motivo, 'encaminhar_equipe|outra_pessoa');
+  assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento', motivo: 'outra_pessoa', sinais: '{"recebida_min":"2026-12-07T16:21:00.000Z"}' }), { pedido: { ...ped, pediu_numero: { turno: '99999999-9999-4999-8999-999999999999', motivo: 'outra_pessoa', em: '2026-12-07T16:20:00.000Z' } } }, cfg).final.efeitos.falha.motivo, 'encaminhar_equipe|outra_pessoa');
 }
 console.log('graces.test.js segunda analise ok');
 

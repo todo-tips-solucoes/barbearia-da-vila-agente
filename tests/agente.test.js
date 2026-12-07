@@ -456,7 +456,7 @@ console.log('agente.test.js itens 7 a 9 ok');
   assert.match(inf, /não presuma; pergunte para quem é o atendimento/);
   assert.doesNotMatch(a.bvContextoCliente({ nome: 'Rui', ultimo: { servico: 'corte adulto', barbeiro: 'Kiel' } }, String), /não presuma/);
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} });
-  for (const re of [/Quem escolhe é o cliente/, /nunca peça confirmação de algo que ele não escolheu/, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas.*não escolha no lugar dele, mesmo que ele peça.*não diga que uma opção é a mais procurada.*Na terceira, não pergunte de novo nem ofereça a equipe: chame transferir_atendimento com motivo nao_resolvi/, /Sinal de irritação/,
+  for (const re of [/Quem escolhe é o cliente/, /nunca peça confirmação de algo que ele não escolheu/, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas.*não escolha no lugar dele, mesmo que ele peça.*não diga que uma opção é a mais procurada.*Transferir por repetição só quando o contexto trouxer a linha "Laço"/, /Sinal de irritação/,
     /Pacote, plano ou combo já pago.*motivo pacote/, /Outra pessoa \(owner, 2026-11-16\).*motivo outra_pessoa/, /Ação já concluída/,
     /chame meus_agendamentos antes de qualquer outra coisa/, /nunca diga que vai passar, está passando ou passou para a equipe sem ter chamado transferir_atendimento neste turno/, /mostre a lista em vez de perguntar a preferência/, /o texto precisa pedir exatamente essa escolha/]) assert.match(p, re);
   // frase que ficava pela metade quando as opcoes viravam lista
@@ -1337,4 +1337,15 @@ console.log('agente.test.js retomada longa ok');
   assert.deepEqual(sd('Pronto! Seu Cabelo adulto + barba ficou agendado para segunda-feira, 08/12, às 15:00 com o Kiel. Agora, qual serviço pro seu filho?'), { feito: `Agendado! ${dados.resumo}.` });
   assert.deepEqual(sd('Pronto! Seu Cabelo adulto + barba ficou agendado para segunda-feira, 08/12, às 15:00 com o Kiel. Agora é a vez do seu filho.'), {});
   console.log('agente.test.js leitura do pedido ok');
+}
+
+{ // Transferencia com sinal (plano de 07/12, F1): o prompt nao manda mais transferir na terceira vez (175724: o modelo transferiu sozinho
+  // com o cliente tocando na lista); quem decide e a linha do laco (bvLaco) e o ramo Laco? em codigo. E a confirmacao do que foi feito
+  // sai antes do texto da transferencia (173886: o sim ao resumo morreu pendente)
+  const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: { humanos: [{ id: 'j', nome: 'Jayme' }] } });
+  assert.doesNotMatch(p, /Na terceira, não pergunte de novo nem ofereça a equipe/);
+  assert.match(p, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas\. Na segunda, mande as opções em lista \(se a primeira foi em texto\) ou diga com outras palavras o que falta/);
+  assert.match(p, /Transferir por repetição só quando o contexto trouxer a linha "Laço": sem ela, o cliente está respondendo \(inclusive tocando de novo numa opção da lista\)/);
+  assert.match(p, /Depois de transferir, responda só com o texto que a ferramenta devolveu, sem frase sua antes; a exceção é quando uma ferramenta deste turno devolveu feito \(agendado, remarcado ou cancelado\): diga primeiro, em uma frase, o que foi feito e depois o texto da transferência\./);
+  console.log('agente.test.js transferencia com sinal ok');
 }

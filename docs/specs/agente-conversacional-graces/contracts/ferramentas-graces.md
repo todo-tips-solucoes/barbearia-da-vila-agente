@@ -13,6 +13,12 @@ Sinais do turno (plano de 2026-12-07): `sinais` é um JSON calculado uma vez no 
 (`bvSinaisTurno`, `shared/agente.js`) e levado pelo fluxo à `Ferramenta transferir_atendimento` e ao
 `Transferir por limite`, que acrescenta `origem: "fluxo"`. O `bv-graces` o lê em `i.sinais`
 (inválido ou ausente vale `{}`); o modelo nunca o preenche.
+Uso em `transferir_atendimento` (frente F1, 2026-12-07; a ferramenta também recebe `texto_cliente`, do fluxo):
+`nao_resolvi` só transfere com `laco_ativo`, `oferta_equipe_aceita`, `pediu_equipe` ou `origem: "fluxo"` (sem sinal:
+`ofereca_a_equipe`); `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
+chamada só transfere com o mesmo motivo, `recebida_min` depois de `em` e sem `corrida` (a escrita feita e o turno de
+retorno apagam a marca); com proposta pendente de turno anterior e fala que a confirma (`bvgConfirmou`), a primeira
+chamada do turno devolve `execute_a_proposta` (fora da `origem: "fluxo"`).
 O gatilho do `bv-graces` é `executeWorkflowTrigger` 1.1 com `inputSource:"workflowInputs"`.
 
 Base `https://{{BV:graces.host}}/public/v1`, header `X-Api-Key` por credencial Header Auth

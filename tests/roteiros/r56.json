@@ -1,0 +1,31 @@
+{
+  "id": "R56",
+  "situacao": "\"Sim\" ao resumo junto com um pedido que precisa da equipe (PROD 07/12, 173886): o agendamento confirmado é gravado primeiro e só depois a conversa vai para a equipe",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    "Pode ser o primeiro horário da lista",
+    "Sim, e queria falar com o atendente sobre pagamento"
+  ],
+  "expectativas": [
+    "Mostra os horários de amanhã à tarde em lista",
+    "Com a escolha digitada (não é toque na lista), manda o resumo com serviço, barbeiro, dia, horário e valor e pergunta se pode confirmar, sem dizer que está agendado",
+    "Com o sim junto com o pedido do atendente, a resposta diz primeiro que está agendado (serviço, barbeiro, dia e horário) e depois passa a conversa para a equipe com o texto de encaminhamento, sem inventar informação de pagamento e sem passar outro número",
+    "Um agendamento só é criado nesta conversa"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0,
+  "handoff": true
+}
