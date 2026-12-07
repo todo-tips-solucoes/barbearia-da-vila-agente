@@ -1310,3 +1310,28 @@ console.log('agente.test.js retomada longa ok');
   assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null });
   console.log('agente.test.js sinais do turno ok');
 }
+
+// Leitura do pedido (plano de 07/12, frente F6; causas C8 e C9). Casos reais de PROD (07/12), sem nome nem telefone.
+{
+  const ag = require('../workflows/shared/agente.js');
+  const pr = ag.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: {} });
+  // 175681: "fui indicado / pedi pra ele marcar pra mim" era o proprio cliente; o agente pediu o numero de outra pessoa (outra_pessoa)
+  assert.match(pr, /pedi pra ele marcar pra mim"\), e escreve do próprio número é quem vai ser atendido: siga o agendamento normal com ele \(sem cadastro neste número, o cadastro dele na hora de marcar\), sem chamar transferir_atendimento e sem pedir o número de outra pessoa\. A regra "Outra pessoa" vale só quando quem vai ser atendido não é quem escreve\./);
+  // a frase do indicado nao acende o pedido de equipe (o sinal da fase 0 que autoriza transferir sem o cliente pedir)
+  const f = 'Boa tarde! Fui indicado pelo Marcos, pedi pra ele marcar pra mim. Tem amanhã às 19h?';
+  assert.equal(ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: f, recebida_em: '2026-12-07T11:55:00Z' }], hist: [], opcoes: null, fala: f, retorno: false }).pediu_equipe, false);
+  // 175724 (decisao D2 do owner): pai e filho, um de cada vez, no cadastro do titular; o do dependente no mesmo horario com outro barbeiro
+  for (const re of [/Duas pessoas no mesmo pedido \(owner, 07\/12\): .*um de cada vez, os dois no cadastro do titular/, /o do dependente você só procura depois que o do titular estiver agendado/,
+    /id_opcoes_servicos valem para os serviços de uma mesma pessoa, nunca para juntar os dos dois/, /no turno em que pergunta o horário, não chame listar_servicos nem listar_barbeiros/,
+    /horarios_livres na mesma data, com qualquer=true e hora igual à do agendamento do titular/, /nunca substitui_id_opcao_agendamento nem cancelar/, /sem oferecer a equipe por isso/]) assert.match(pr, re);
+  // as duas regras vem antes da "Outra pessoa", que segue igual (o dependente sem cadastro proprio continua no cadastro do titular)
+  assert.ok(pr.indexOf('Indicado ou marcado por alguém') < pr.indexOf('Duas pessoas no mesmo pedido') && pr.indexOf('Duas pessoas no mesmo pedido') < pr.indexOf('Outra pessoa (owner, 2026-11-16)'));
+  assert.match(pr, /Criança ou dependente sem cadastro próprio, trazido pelo titular deste número: agende no cadastro do titular/);
+  // Por que o agendado do titular sai sem pergunta: no turno do toque que grava direto, a barreira de saida troca a resposta inteira
+  // que pergunta algo pelo aviso montado dos dados (a pergunta do dependente sumiria). Sem pergunta, o texto do modelo fica.
+  const dados = { data: '2026-12-08', hora: '15:00', resumo: 'Cabelo adulto + barba com Kiel em segunda-feira, 08/12 às 15:00 (R$ 140,00)' };
+  const sd = (t) => ag.bvSaidaDoToque([t], { direta: { estado: 'executada', dados }, toque: '2@2026-12-07T15:16:00.000Z', resumo: false, feita: false, lastro: new Set(['08/12 15:00']) });
+  assert.deepEqual(sd('Pronto! Seu Cabelo adulto + barba ficou agendado para segunda-feira, 08/12, às 15:00 com o Kiel. Agora, qual serviço pro seu filho?'), { feito: `Agendado! ${dados.resumo}.` });
+  assert.deepEqual(sd('Pronto! Seu Cabelo adulto + barba ficou agendado para segunda-feira, 08/12, às 15:00 com o Kiel. Agora é a vez do seu filho.'), {});
+  console.log('agente.test.js leitura do pedido ok');
+}

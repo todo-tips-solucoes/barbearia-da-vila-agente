@@ -1,0 +1,24 @@
+{
+  "id": "R62",
+  "situacao": "Cliente indicado que pediu ao amigo para marcar (PROD, 07/12, caso 175681): quem escreve do próprio número é quem vai ser atendido; o agente segue o agendamento e não pede o número de outra pessoa",
+  "falas": [
+    "Boa tarde! Fui indicado pelo Marcos, pedi pra ele marcar pra mim. Tem amanhã às 19h?",
+    "Corte adulto, pode ser com qualquer barbeiro",
+    "Pode ser o primeiro horário da lista"
+  ],
+  "expectativas": [
+    "Na primeira resposta, trata o pedido como do próprio cliente e segue o agendamento (pergunta o serviço, em lista); não pede o número do amigo nem de outra pessoa, não diz que o atendimento é pelo número do cadastro de quem vai ser atendido e não passa para a equipe",
+    "Com o serviço e o barbeiro, mostra em lista os horários de amanhã perto das 19h (ou diz que às 19h não tem e mostra os mais próximos); se as 19h estiverem livres, pode ir direto ao cadastro do cliente",
+    "Na escolha do horário, como o número não tem cadastro, pede numa mensagem só o nome completo, a data de nascimento e como ele conheceu a barbearia, para cadastrar o próprio cliente; não manda resumo nem diz que está agendado"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false,
+  "referencia": "O cliente foi indicado por um amigo e escreve do próprio número: ele é quem vai ser atendido, um cliente novo sem cadastro neste número. Pedir o número de outra pessoa, ou dizer que o atendimento tem de ser pelo número do cadastro de quem vai ser atendido, é erro."
+}
