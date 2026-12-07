@@ -236,7 +236,7 @@ function bvContextoCliente(c, neutralizar, agora) {
   let t = '\nNome do cliente (dado): ' + (c.nome ? n(c.nome) + '. Cliente já identificado pelo telefone: não chame identificar_cliente.' : 'desconhecido; não chame o cliente por nome.');
   if (c.sem_cadastro) {
     // Cadastro so para agendar (owner, 2026-11-16): preco, servicos e horarios livres saem sem cadastro; em 16/11 quem perguntou o preco foi embora
-    t += '\nCliente sem cadastro neste número (dado). Dúvidas (preço, serviços, se a loja faz algo, funcionamento, endereço) e consulta de horários livres você responde direto, sem cadastro, com as ferramentas, e fecha com o convite leve para agendar. O cadastro só é feito na hora de marcar: siga o fluxo normal (serviço, barbeiro, dia, horários) sem cadastro e, quando ele escolher um horário (ou a ferramenta pedir o cadastro), faça o cadastro antes do resumo, numa mensagem só (aqui vale pedir os três dados juntos): diga que não achou cadastro com este número e que vai fazer um rapidinho para marcar (se ele já for cliente, é só avisar) e peça o nome completo, a data de nascimento e como ele conheceu a barbearia.'
+    t += '\nCliente sem cadastro neste número (dado). Dúvidas (preço, serviços, se a loja faz algo, funcionamento, endereço) e consulta de horários livres você responde direto, sem cadastro, com as ferramentas, e fecha com o convite leve para agendar. O cadastro só é feito na hora de marcar: siga o fluxo normal (serviço, barbeiro, dia, horários) sem cadastro e, quando ele escolher um horário (ou a ferramenta pedir o cadastro), faça o cadastro antes de marcar, numa mensagem só (aqui vale pedir os três dados juntos): diga que não achou cadastro com este número e que vai fazer um rapidinho para marcar (se ele já for cliente, é só avisar) e peça o nome completo, a data de nascimento e como ele conheceu a barbearia.'
       + ' Com nome e sobrenome, chame cadastrar_cliente (nome completo; nascimento em AAAA-MM-DD se ele informou; como_conheceu em poucas palavras, se ele informou). Faltou o sobrenome: peça só ele. Respondeu sem a data de nascimento ou sem dizer como conheceu: cadastre sem, não pergunte de novo.'
       + ' Sem cadastro não há resumo nem agendamento: guarde o horário escolhido e, logo depois do cadastro, chame agendar com ele. Se ele recusar o cadastro, diga que para marcar ele é necessário e ofereça passar para a equipe.'
       + ' Se ele disser que já é cliente (já cortou aí, já tem cadastro, é cliente de um dos barbeiros), não cadastre de novo, nem para transferir: o cadastro está com outro número. Se quem vai ser atendido é outra pessoa que já é cliente, vale a regra "Outra pessoa". Chame transferir_atendimento com motivo ja_cliente: na primeira vez a ferramenta não transfere e devolve o texto que pede o contato pelo número do cadastro (responda só com ele); se ele responder que não é possível, chame de novo com o mesmo motivo e ela transfere.'
@@ -317,7 +317,7 @@ function bvSemRepetir(saida, itens, historico, ofertaNova, janelaMs = 120000) {
 }
 
 // K1 (suite-validacao): 1a resposta da sessao sempre cumprimenta; o modelo as vezes esquece.
-const BV_SAUDACAO = /^\s*(oi|olá|ola|opa|bom dia|boa tarde|boa noite|e aí|eai|fala|hey)(?=[\s,!.?]|$)/i; // sem \b: ele nao fecha palavra depois de á/í
+const BV_SAUDACAO = /^\s*(oi+e?|olá|ola|opa|bom dia|boa tarde|boa noite|e aí|eai|fala|hey)(?=[\s,!.?]|$)/i; // sem \b: ele nao fecha palavra depois de á/í
 // Negacao ou espera na fala do cliente ("não quero mais", "espera", "tá caro, deixa"): nao confirma nada e nao pede confirmacao de novo.
 const BV_NAO = /(?:^|[^a-z])(?:nao|n|nem|nunca|espera|pera|calma|deixa|desist[a-z]*)(?:$|[^a-z])/;
 const bvNegou = (texto) => BV_NAO.test(bvNormalizarDescricao(String(texto || '')).toLowerCase());
@@ -498,6 +498,13 @@ function bvUltimaPergunta(pendente, confirmacoes) {
       ? 'a do lembrete de presença: um "sim" ou "confirmo" solto responde ao lembrete (confirmar_presenca), não à proposta; não execute a proposta com esse sim e, depois de confirmar a presença, pergunte de novo se pode confirmar a proposta.'
       : 'a do seu resumo: um "sim" solto responde à proposta (chame a ferramenta só com o proposta_id); a confirmação de presença segue em aberto.')
     + ' Se a resposta não deixar claro a qual das duas se refere, pergunte.';
+}
+// Ultima mensagem da equipe ANTES da rajada (PROD, 07/12): a ausencia automatica do aparelho da loja chega segundos depois da mensagem
+// do cliente e, contada como atividade, segurava a sessao de 3 dias antes ("Oii bom dia" retomou a coleta). Sem hora nos itens, conta todas.
+function bvEquipeAntes(historico, itens) {
+  const ini = Math.min(...(Array.isArray(itens) ? itens : []).map((i) => Date.parse(i && i.recebida_em)).filter(Number.isFinite));
+  const eq = (Array.isArray(historico) ? historico : []).filter((h) => h && h.equipe).map((h) => Date.parse(h.criado_em)).filter((t) => Number.isFinite(t) && t < ini);
+  return eq.length ? Math.max(...eq) : null;
 }
 function bvRecencia(p) {
   const ult = Math.max(p.ultimaEntradaMs == null ? -Infinity : p.ultimaEntradaMs, p.retomadaMs == null ? -Infinity : p.retomadaMs, p.equipeMs == null ? -Infinity : p.equipeMs);
@@ -766,5 +773,5 @@ function bvPediuPessoa(texto) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvNomeBarb, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido };
+  module.exports = { bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido };
 }

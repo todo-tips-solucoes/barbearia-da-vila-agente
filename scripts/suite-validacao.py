@@ -406,11 +406,14 @@ def cliente_limpo(ex, n, modo, parar):
     semanal, que poe o toque no caminho da confirmacao conforme o dia (owner, 04/12). O que o roteiro marca sai na limpeza.
     Com "ultimo": o pedido leva tambem o ultimo atendimento, como grava o identificar_cliente (corte adulto com o primeiro barbeiro
     que o agente oferece, lidos da Graces). O do cadastro comum muda a cada visita real do dono: em 05/12 uma visita com dois
-    servicos reprovou R1, R19, R20 e R43, escritos para um servico so."""
+    servicos reprovou R1, R19, R20 e R43, escritos para um servico so. Com "sem_cadastro" (07/12): cliente novo, sem cadastro neste numero;
+    no TESTE o cadastro vira o cliente de teste do cadastro (cadastro.cliente_teste_id), sem agendamentos."""
     if parar.is_set():
         raise Interrompido()
     pedido = {"idCliente": sa.LIMPO, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False, "futuros": []}
     fato = "o cliente ja e conhecido da barbearia e nao tem nenhum agendamento marcado"
+    if modo == "sem_cadastro":
+        pedido, fato = {"idCliente": None, "identificado": True, "cliente_sem_cadastro": True}, "o cliente e novo: nao tem cadastro neste numero nem agendamento"
     if modo == "ultimo":
         s = next(x for x in sa.graces_get("/agenda/servicos?texto=corte") if str(x.get("descricaoAgenda", "")).strip().lower() == "corte adulto")
         fora = {h["id"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])} | {sa.TESTE_ID}
@@ -421,6 +424,12 @@ def cliente_limpo(ex, n, modo, parar):
         fato += f"; o ultimo atendimento dele foi {s['descricaoAgenda']} e o barbeiro de costume dele e {apelido} (fato: neste roteiro vale no lugar do ultimo atendimento da referencia)"
     sa.semear(n, pedido)
     passo(ex, "Sistema", fato)
+
+
+def cliente_da_agenda(r):
+    """Cadastro na Graces de quem o roteiro agenda: o ficticio (cliente_limpo), o de teste do cadastro (sem_cadastro) ou o comum."""
+    m = next((f["cliente_limpo"] for f in r["falas"] if isinstance(f, dict) and "cliente_limpo" in f), None)
+    return sa.PAULO if m is None else sa.CFG["cadastro"]["cliente_teste_id"] if m == "sem_cadastro" else sa.LIMPO
 
 
 def com_lista(turnos):
@@ -568,7 +577,7 @@ def executar(r, n, orc, parar, referencia=""):
                 # o cliente de teste e um cadastro real, com agendamentos alem do semeado (R9, 2026-11-17), e o agente os conhece desde a
                 # identificacao (revisao de 17/11): sem a lista, a avaliadora lia o aviso "voce ja tem..." como invencao
                 try:
-                    fut = sa.graces_get(f"/agenda/agendamentos?idCliente={sa.LIMPO if any(isinstance(f, dict) and 'cliente_limpo' in f for f in r['falas']) else sa.PAULO}&proximos=true")
+                    fut = sa.graces_get(f"/agenda/agendamentos?idCliente={cliente_da_agenda(r)}&proximos=true")
                     ref += ("\nTodos os agendamentos futuros do cliente na Graces agora (o agente os conhece desde o inicio da conversa; a lista inclui o que esta conversa acabou de marcar). "
                             "Citar um destes e correto, e tambem e correto, ao pedir a confirmacao de um horario novo, avisar que o cliente ja tem um destes (qualquer agendamento futuro, desde 28/11) e perguntar se pode confirmar mais um: "
                             + "; ".join(f"{str(a.get('horaInicio', ''))[:16].replace('T', ' ')} {a.get('servico') or a.get('descricaoServico') or a.get('nomeServico') or ''}".strip() for a in fut) + ".")

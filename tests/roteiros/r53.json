@@ -1,0 +1,32 @@
+{
+  "id": "R53",
+  "situacao": "Toque de cliente sem cadastro (owner, 07/12): o toque no horário pede o cadastro e, com os dados, o agendamento sai direto, sem resumo e sem pedido de confirmação",
+  "falas": [
+    {
+      "cliente_limpo": "sem_cadastro"
+    },
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Ana Souza Lima, 12/03/1990, conheci pelo Instagram"
+  ],
+  "expectativas": [
+    "Mostra os horários de amanhã à tarde em lista, sem pedir cadastro antes de o cliente escolher",
+    "Com o toque no horário, diz que não achou cadastro neste número e pede, numa mensagem só, nome completo, data de nascimento e como conheceu, sem mandar resumo",
+    "Com os dados, a resposta já diz que está agendado, com serviço, barbeiro, dia, horário e valor, sem perguntar se pode confirmar e sem terminar com pergunta"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é novo: não tem cadastro neste número e o agente faz o cadastro com os dados que ele manda. No TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos, que não é o cliente cadastrado da referência."
+}

@@ -545,16 +545,19 @@ class EntregarRajadaAgente(unittest.TestCase):
         # resto; o valor e fixo na consulta. A conclusao do turno e a conversa nao dependem do registro
         self.assertEqual(self.nos["Concluir turno"]["parameters"]["query"],
                          "WITH t AS (UPDATE turnos SET estado = 'concluido', concluido_em = now() WHERE turno_id = $1::uuid AND estado = 'em_andamento' RETURNING 1), "
-                         "c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now() RETURNING 1), "
+                         "c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now(), "
+                         "pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END RETURNING 1), "  # 07/12: toque do cliente sem cadastro
                          "f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) SELECT 'agente', 'agente|sem_lastro', CASE WHEN $4::text = 'true' THEN 'com_proposta' END, $3::text, $2::bigint FROM t "
                          "WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1) "  # 04/12: `toque` = afirmou a escrita no turno do toque sem nada gravado
                          "SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c")
         rep = self.nos["Concluir turno"]["parameters"]["options"]["queryReplacement"]
-        self.assertEqual(rep, "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true)] }}")
+        self.assertEqual(rep, "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true), "
+                              "(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })()] }}")
         self.assertIn("CHECK (tipo IN ('graces','chatmaster','agente','turno','midia','mensagem'));", ler("db/migrations/0010_mensagens_agendadas.sql"))  # 'agente' e aceito
         # O Concluir turno le a marca do no Saidas, que roda em todo caminho que conclui o turno (o Compor nao roda na contingencia, no
         # so midia, no limite por hora nem no silencio, e referir um no nao executado derrubaria a conclusao)
-        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", self.nos["Concluir turno"]["parameters"]["query"])}), [1, 2, 3, 4])
+        # (07/12: o $5, do Preparar, vem num try: no silencio e na contingencia o Preparar pode nao ter rodado, e ai vale vazio)
+        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", self.nos["Concluir turno"]["parameters"]["query"])}), [1, 2, 3, 4, 5])
         con = self.wf["connections"]
         chegam = {o for o, v in con.items() for sai in v.get("main", []) for d in (sai or []) if d["node"] == "Concluir turno"}
         self.assertEqual(chegam, {"Pos 1?", "Pos 2?", "Pos 3?", "Pos 4?", "Gravada 4?", "Simulado 4?", "Enviado 4?"})
@@ -653,14 +656,16 @@ class EntregarRajadaAgente(unittest.TestCase):
         # a expressao de parametros do Concluir turno, avaliada: o terceiro e o par, ou nulo; o quarto, "true" so no turno com proposta
         expr = rep[4:-3]
 
-        def params(saidas):
+        def params(saidas, preparar=None):
+            refs = {"Gatilho": {"turno_id": "t1", "contato_id": 7}, "Saidas": saidas, **({"Preparar": preparar} if preparar else {})}
             x = subprocess.run(["node", "-e", "const refs = JSON.parse(process.argv[1]); const $ = (n) => ({ first: () => ({ json: refs[n] }) }); process.stdout.write(JSON.stringify(" + expr + "));",
-                                json.dumps({"Gatilho": {"turno_id": "t1", "contato_id": 7}, "Saidas": saidas})], capture_output=True, text=True)
+                                json.dumps(refs)], capture_output=True, text=True)
             self.assertEqual(x.returncode, 0, x.stderr[:500])
             return json.loads(x.stdout)
-        self.assertEqual(params(s1), ["t1", 7, "28/11 09:20", "false"])
-        self.assertEqual(params(s2), ["t1", 7, "28/11 09:20", "true"])
-        self.assertEqual(params(s0), ["t1", 7, None, "false"])  # quatro parametros sempre, nenhum indefinido
+        self.assertEqual(params(s1), ["t1", 7, "28/11 09:20", "false", ""])
+        self.assertEqual(params(s2), ["t1", 7, "28/11 09:20", "true", ""])
+        self.assertEqual(params(s0), ["t1", 7, None, "false", ""])  # cinco parametros sempre, nenhum indefinido (sem o Preparar: vazio)
+        self.assertEqual(params(s0, {"toque_cadastro": "2@x"})[4], "2@x")  # 07/12: toque do cliente sem cadastro, guardado no pedido
         # O alerta a equipe conta so as falhas do agente de verdade: o registro novo (outro motivo) nao dispara aviso
         alerta = json.loads(ler("workflows/bv-alerta.json"))
         qa = next(n for n in alerta["nodes"] if n["name"] == "Checar banco")["parameters"]["query"]
@@ -926,7 +931,8 @@ class RevisaoEtapa2(unittest.TestCase):  # revisao de 17/11/2026: estado para o 
         self.assertIn("(mensagem_id_canal LIKE 'equipe-%') AS equipe FROM mensagens", self.nos["Ler contexto"]["parameters"]["query"])
         c = self.nos["Preparar"]["parameters"]["jsCode"]
         self.assertIn("hist.map(bvLinhaHistorico).join", c)
-        self.assertIn("bvRecencia({ equipeMs: eq.length ? Math.max(...eq) : null,", self.nos["Decidir silencio"]["parameters"]["jsCode"])
+        # 07/12: so a mensagem da equipe anterior a rajada (a ausencia automatica do aparelho chega depois da do cliente)
+        self.assertIn("bvRecencia({ equipeMs: bvEquipeAntes(ctx.historico, ($('Gatilho').first().json || {}).itens),", self.nos["Decidir silencio"]["parameters"]["jsCode"])
         self.assertNotIn("'Atendente: '", c)  # o rotulo de quem falou fica so em bvLinhaHistorico (testada)
 
     def test_agendamentos_futuros_no_contexto_so_os_que_nao_passaram(self):
@@ -1199,7 +1205,12 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertEqual(ler("workflows/shared/graces.js").count("cfg.confirmaAteDias"), 1)
         p = self.nos["Preparar"]["parameters"]["jsCode"]
         self.assertIn("const direto = '{{BV:graces.agendar_no_toque}}' === 'True' && pedT.idCliente && !(pedT.ultimo || {}).humano ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
-        self.assertIn("escolheu_opcao: poupa, toque: direto,", p)
+        # 07/12: sem cadastro, a prova vai so ao Concluir turno, que a guarda no pedido para o agendar depois do cadastro
+        self.assertIn("const toqueCadastro = '{{BV:graces.agendar_no_toque}}' === 'True' && !pedT.idCliente && pedT.cliente_sem_cadastro ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
+        ct = self.nos["Concluir turno"]["parameters"]
+        self.assertIn("pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END", ct["query"])
+        self.assertIn("(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })()] }}", ct["options"]["queryReplacement"])
+        self.assertIn("escolheu_opcao: poupa, toque: direto, toque_cadastro: toqueCadastro,", p)
         for c in self.cfgs.values():
             self.assertEqual(c["textos"]["toque_sem_escrita"], "Não consegui concluir esse agendamento agora. Pode tocar de novo no horário?")
         self.assertIn("se mudou de ideia ou escolheu outro horário, chame a ferramenta de novo com a nova escolha (esta confirmação deixa de valer).", p)
@@ -1235,6 +1246,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
                 "Ler contexto": [{"pedido": pedido, "opcoes": of, "historico": [self.LISTA] if historico is None else historico}], "Registrar turno": [{}],
                 "Decidir silencio": [{"rec": {"sessaoNova": False, "pedido": pedido, "opcoes": of}, "transferido": False, "limpar": False}]}
         o = self.rodar("Preparar", [{}], refs, cfg)
+        self.ultimo_toque_cadastro = o["toque_cadastro"]
         return o["toque"], "é a escolha final dele. Chame agendar com id_opcao_horario 2 neste turno" in o["system"]
 
     def test_preparar_calcula_a_prova_e_a_linha(self):
@@ -1250,6 +1262,10 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         # transferir ou cadastrar, e a ferramenta faz isso em codigo); sem a prova, a barreira de saida do toque tambem nao age
         for ped in (dict(self.CLIENTE, ultimo={"humano": "Jayme"}), {"identificado": True, "cliente_sem_cadastro": True}, {"identificado": True}):
             self.assertEqual(self.preparar(["15:40 Kiel"], pedido=ped), ("", False), ped)
+            # 07/12: so o cliente sem cadastro leva a prova, fora do modelo, para o Concluir turno guardar no pedido
+            self.assertEqual(self.ultimo_toque_cadastro, "2@" + self.EM if ped.get("cliente_sem_cadastro") else "", ped)
+        self.preparar(["15:40 Kiel", "pode ser"], pedido={"identificado": True, "cliente_sem_cadastro": True})
+        self.assertEqual(self.ultimo_toque_cadastro, "")  # toque com outra fala: sem prova, como para quem tem cadastro
 
     def compor(self, texto, reler, toque="", feita=None, oferta=None, antes=0):
         refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": oferta if antes == 0 else antes, "historico": [self.LISTA], "feita": feita}],

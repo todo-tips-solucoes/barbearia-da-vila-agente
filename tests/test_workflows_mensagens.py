@@ -584,7 +584,7 @@ class RevisaoOnda7(CodeNodes):
         agora = int(time.time() * 1000)
         ctx = {"ultima_ms": agora - 5 * 86400000, "pedido": {"confirmacao_recusada": {"idAgenda": "A", "em": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}},
                "opcoes": None, "historico": [], "pendente": None, "confirmacoes": [{"id": 9, "servico": "Corte", "barbeiro": "Ze", "inicio": "2026-10-22T14:00:00"}]}
-        ds = rodar("workflows/sub/entregar-rajada.json", "Decidir silencio", [], {"Ler contexto": [ctx]})[0]
+        ds = rodar("workflows/sub/entregar-rajada.json", "Decidir silencio", [], {"Gatilho": [{"itens": [{"tipo": "texto", "conteudo": "oi"}]}], "Ler contexto": [ctx]})[0]
         r = rodar("workflows/sub/entregar-rajada.json", "Preparar", [], {"Gatilho": [{"itens": [{"tipo": "texto", "conteudo": "oi"}]}], "Ler contexto": [ctx], "Registrar turno": [{"turnos_hora": 0}], "Decidir silencio": [ds]})[0]
         self.assertTrue(r["sessao_nova"])
         self.assertIn("id=9 (Corte com Ze", r["system"])
@@ -613,7 +613,7 @@ class RevisaoOnda7(CodeNodes):
 
         def preparar(pedido, ultima):
             ctx = {"ultima_ms": ultima, "pedido": pedido, "opcoes": {"tipo": "decisao_cancelamento", "itens": [{"id": "1", "rotulo": "Remarcar"}, {"id": "2", "rotulo": "Cancelar mesmo"}]}, "historico": [], "pendente": None, "confirmacoes": []}
-            ds = rodar("workflows/sub/entregar-rajada.json", "Decidir silencio", [], {"Ler contexto": [ctx]})[0]
+            ds = rodar("workflows/sub/entregar-rajada.json", "Decidir silencio", [], {"Gatilho": [{"itens": [{"tipo": "texto", "conteudo": "Remarcar"}]}], "Ler contexto": [ctx]})[0]
             return rodar("workflows/sub/entregar-rajada.json", "Preparar", [], {"Gatilho": [{"itens": [{"tipo": "texto", "conteudo": "Remarcar"}]}], "Ler contexto": [ctx], "Registrar turno": [{"turnos_hora": 0}], "Decidir silencio": [ds]})[0]
         rec = lambda ms: {"confirmacao_recusada": {"idAgenda": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "inicio": "2026-11-28T11:20:00", "servico": "corte adulto", "barbeiro": "Pedro", "em": iso(ms)}}
         r = preparar(rec(agora - 60000), agora - 3 * 86400000)

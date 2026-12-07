@@ -49,7 +49,10 @@ do novo e depois `DELETE` do antigo (US3-5).
    agendamento do cliente no mesmo dia do novo ou nos 3 dias seguintes (`graces.confirma_ate_dias`;
    nos futuros da conversa e na agenda dele relida na hora de gravar; sem essa leitura não grava), com o pacote lido e uma vez por turno, a fase 1 encadeia a
    fase 2 na mesma chamada, com todas as barreiras das duas fases. `reagendar`,
-   `cancelar` e a troca de serviço nunca entram nela.
+   `cancelar` e a troca de serviço nunca entram nela. Cliente sem cadastro (owner, 2026-12-07): o
+   fluxo guarda a prova do toque em `pedido.toque_cadastro` (`Concluir turno` do `entregar-rajada`), e o `agendar`
+   depois do cadastro grava direto se a opção e a oferta são as mesmas (o cadastro novo deixa
+   `pedido.futuros` vazio; a agenda relida na hora de gravar segue valendo).
 4. `agendar`/`reagendar` fase 2: se o horário não está mais em `horarios-livres`, a proposta vira
    `falhou` e a saída traz novas opções do mesmo dia (US1-4).
 5. `idCliente` usado é sempre `conversas.pedido.idCliente` ou o encontrado pelo `telefone` fixo, nunca

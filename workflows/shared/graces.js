@@ -862,7 +862,10 @@ function bvgTocaHumano(i, ctx, cfg, hp) { // hp: o horario da proposta pendente 
 // So com os futuros lidos na conversa, sem agendamento dele na janela da confirmacao (bvgNaJanela) e uma tentativa por turno
 // (pedido.direta, bvgFimDireta). Os futuros do pedido podem estar velhos, cortados (so os 10 primeiros) ou vazios por falha de leitura:
 // quem garante a janela e a agenda do cliente relida na hora de gravar (semOutro). data: o dia do agendamento novo.
-const bvgTocou = (i, ctx, cfg, data) => !!i.toque && !!ctx.opcoes.em && i.toque === `${i.id_opcao_horario}@${ctx.opcoes.em}` && ['horario', 'sequencia'].includes(ctx.opcoes.tipo)
+// Cliente sem cadastro (owner, 07/12): o fluxo guarda a prova do toque em pedido.toque_cadastro (Concluir turno do entregar-rajada); ela
+// vale para o agendar depois do cadastro, na mesma opcao e oferta.
+const bvgProvaToque = (t, i, ctx) => !!t && !!ctx.opcoes.em && t === `${i.id_opcao_horario}@${ctx.opcoes.em}` && ['horario', 'sequencia'].includes(ctx.opcoes.tipo);
+const bvgTocou = (i, ctx, cfg, data) => (bvgProvaToque(i.toque, i, ctx) || bvgProvaToque(ctx.pedido.toque_cadastro, i, ctx))
   && Array.isArray(ctx.pedido.futuros) && !bvgNaJanela(ctx.pedido.futuros, data, cfg) && ctx.pedido.direta !== i.turno_id;
 // Janela da confirmacao (owner, 05/12; reve a de 28/11 so para o toque): o toque nao grava direto quando o cliente ja tem agendamento
 // no dia do novo ou nos N dias seguintes (graces.confirma_ate_dias, 3); fora dela grava, sem aviso (quem tem serie semanal nunca
@@ -1218,10 +1221,11 @@ function bvGPasso(st, resps0, cfg) {
 }
 
 const BVG_ORIENT_CADASTRO = 'cliente sem cadastro neste número: responda dúvidas e siga o agendamento (serviço, barbeiro, horários) sem cadastro; só quando ele escolher o horário peça, numa mensagem só, o nome completo, a data de nascimento e como conheceu a barbearia, chame cadastrar_cliente e então agendar com o horário escolhido';
-// Cadastro feito (POST ou, no TESTE, o cliente de teste): o pedido passa a ter o cliente; como_conheceu vai para contatos.
+// Cadastro feito (POST ou, no TESTE, o cliente de teste): o pedido passa a ter o cliente; como_conheceu vai para contatos. futuros vazio:
+// cadastro novo nao tem agendamento (no TESTE o cliente de teste tem; a agenda relida na hora de gravar segura a janela do toque).
 const bvgCadastrado = (cad, idCliente) => bvgFim(
-  { ok: true, cadastrado: true, nome: cad.ns.nome, orientacao: 'cadastro feito: agradeça em poucas palavras e, nesta mesma resposta, chame agendar com o horário que ele já tinha escolhido e mande o resumo (se o cadastro foi para transferir, chame transferir_atendimento; sem horário escolhido, continue de onde o agendamento parou); não pergunte como pode ajudar' },
-  { pedido: { idCliente, cliente_sem_cadastro: false, cliente_nome: cad.ns.nome, identificado: true }, ...(cad.como ? { contato: { como_conheceu: cad.como } } : {}) });
+  { ok: true, cadastrado: true, nome: cad.ns.nome, orientacao: 'cadastro feito: agradeça em poucas palavras e, nesta mesma resposta, chame agendar com o horário que ele já tinha escolhido e siga o resultado (feito: já está agendado; resumo: peça a confirmação) (se o cadastro foi para transferir, chame transferir_atendimento; sem horário escolhido, continue de onde o agendamento parou); não pergunte como pode ajudar' },
+  { pedido: { idCliente, cliente_sem_cadastro: false, cliente_nome: cad.ns.nome, identificado: true, futuros: [] }, ...(cad.como ? { contato: { como_conheceu: cad.como } } : {}) });
 
 // Barbeiro habitual (owner, 2026-11-26): vale quem mais atendeu nas ultimas `n` visitas (graces.habitual.visitas), nao so o da ultima.
 // Visita = mesma comanda ou mesmo dia (PROD 23/11: uma linha do historico por servico). `itens` vem da mais recente para a mais antiga.

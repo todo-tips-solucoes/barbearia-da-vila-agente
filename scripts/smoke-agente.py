@@ -400,7 +400,7 @@ def graces_post(caminho, corpo):
 
 
 def _agendas_paulo():
-    return [a for c in (PAULO, LIMPO) for a in graces_get(f"/agenda/agendamentos?idCliente={c}&proximos=true") if a.get("idProfissional") == TESTE_ID]
+    return [a for c in (PAULO, LIMPO, CFG["cadastro"].get("cliente_teste_id")) if c for a in graces_get(f"/agenda/agendamentos?idCliente={c}&proximos=true") if a.get("idProfissional") == TESTE_ID]
 
 
 def novo_paulo(n):
