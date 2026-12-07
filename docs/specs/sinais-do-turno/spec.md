@@ -14,7 +14,7 @@ os sinais que as próximas correções usam para decidir uma transferência. O r
 | `corrida` | a mensagem nova chegou antes de a última resposta ser gravada (`bvCorrida`) |
 | `toque_com_id` | toque na lista resolvido para um id certo; o toque num título repetido não conta |
 | `poupa` | o toque com id poupa a terceira vez do laço (o `escolheu_opcao` de sempre) |
-| `oferta_equipe_aceita` | a última mensagem do agente ofereceu a equipe em pergunta (`bvOfereceEquipe`) e a fala, que chegou depois dela, diz sim sem negar |
+| `oferta_equipe_aceita` | a última mensagem do agente ofereceu a equipe em pergunta (`bvOfereceEquipe`) e a fala, que chegou depois dela, não é vazia e não nega (plano, seção 3, item 2; largo de propósito: só autoriza) |
 | `pediu_equipe` | a fala cita equipe, atendente, pessoa, humano, gerente ou recepção (vocabulário do `bvPediuPessoa`, sem exigir a mensagem inteira) |
 | `laco_ativo` | a linha do laço (`bvLaco`) sai neste turno |
 | `recebida_min` | a chegada da primeira mensagem do turno (ISO) |

@@ -10,3 +10,5 @@
   `Transferir por limite`, `Preparar` rodado com os dois casos reais).
 - [x] T7 Contrato `ferramentas-graces.md`.
 - [x] T8 `CMD_LINT` verde.
+- [x] T9 Achado 10 da revisão: `oferta_equipe_aceita` volta à definição do plano (fala não vazia e sem negação, sem o
+  `BV_SIM`); testes com as respostas que o `BV_SIM` recusava.

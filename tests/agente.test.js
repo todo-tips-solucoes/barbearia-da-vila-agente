@@ -1241,11 +1241,13 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(sinais({ itens: toque('oi'), hist: hServ, opcoes: umServico, fala: 'oi', retorno: true }).laco_ativo, false);
   assert.equal(sinais({ itens: toque('oi'), hist: hServ.slice(0, 1), opcoes: umServico, fala: 'oi' }).laco_ativo, false); // a lista saiu uma vez
 
-  // Oferta da equipe em pergunta na ultima mensagem do agente: aceita so com sim e sem negacao, na fala que chegou depois dela
+  // Oferta da equipe em pergunta na ultima mensagem do agente: aceita a fala nao vazia e sem negacao que chegou depois dela (plano, secao
+  // 3, item 2). Largo de proposito: o sinal so autoriza, e "passa" ou "pfv" (fora do BV_SIM) nao podem bloquear quem aceitou; "obrigado"
+  // e "qual o endereço?" tambem autorizam, e o modelo continua decidindo se transfere.
   const hOferta = [entrada('tem hoje às 19h?', '2026-12-07T15:10:00.000Z'), saida('Hoje não tenho às 19h. Quer que eu passe para a equipe ver um encaixe?', '2026-12-07T15:10:20.000Z', 'texto')];
   const aceita = (fala, hist = hOferta, quando = '2026-12-07T15:11:00.000Z') => sinais({ itens: toque(fala, quando), hist, opcoes: null, fala }).oferta_equipe_aceita;
-  for (const f of ['sim, por favor', 'pode ser', 'quero', 'ok', '👍', 'por favor']) assert.equal(aceita(f), true, f);
-  for (const f of ['não, obrigado', 'deixa, vejo outro dia', 'não sei, sim pode', 'qual o endereço?', 'obrigado', '']) assert.equal(aceita(f), false, f);
+  for (const f of ['sim, por favor', 'pode ser', 'quero', 'ok', '👍', 'por favor', 'passa', 'passa pra eles', 'pfv', 'por gentileza', 'chama eles', 'eu queria', 'valeu', '[áudio transcrito] passa sim', 'qual o endereço?', 'obrigado']) assert.equal(aceita(f), true, f);
+  for (const f of ['não, obrigado', 'deixa, vejo outro dia', 'não sei, sim pode', 'n', '', '   ', '[áudio transcrito]']) assert.equal(aceita(f), false, f); // o turno so de imagem chega com fala vazia
   assert.equal(aceita('sim', [...hOferta, saida('Qual dia você prefere?', '2026-12-07T15:10:30.000Z', 'texto')]), false); // a oferta nao e a ultima fala do agente
   assert.equal(aceita('sim', [hOferta[0], saida('Posso ver outro dia pra você?', '2026-12-07T15:10:20.000Z', 'texto')]), false); // pergunta sem a equipe
   // mensagem cruzada: o "sim" chegou antes de a oferta ser gravada (respondia a outra coisa); nem aceite nem laco

@@ -4,9 +4,10 @@
 
 1. `shared/agente.js`
    - `bvSinaisTurno({ itens, hist, opcoes, fala, retorno })`, reusando `bvCorrida`, `bvToques`, `bvVezesDaLista`,
-     `bvOfereceEquipe`, `bvLaco` e o vocabulário `BV_PESSOA`.
+     `bvOfereceEquipe`, `bvNegou`, `bvLaco` e o vocabulário `BV_PESSOA`.
    - O sim do cliente (`BV_SIM`, `BV_EMOJI_SIM`, `bvFala`) sai de `shared/graces.js` e passa a morar aqui, com `bvDisseSim`
-     (sim sem negação). O `Preparar` não inclui `graces.js`; mover evita copiar a regex. O `bvgConfirmou` e o
+     (sim sem negação). O `Preparar` lê a `bvFala` nos sinais e não inclui `graces.js`; mover a regra inteira evita copiar a
+     leitura da fala. O aceite da oferta não usa o `BV_SIM` (achado 10 da revisão). O `bvgConfirmou` e o
      `bvgCancelarSemSimAntes` passam a usar a regra movida, sem mudar o que decidem.
 2. `Preparar` (`workflows/sub/entregar-rajada.json`)
    - `const sinais = bvSinaisTurno(...)`, com a fala da barreira (`falaBarreira`, sem o título do convite), que sobe para antes

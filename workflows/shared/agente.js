@@ -323,8 +323,8 @@ const BV_NAO = /(?:^|[^a-z])(?:nao|n|nem|nunca|espera|pera|calma|deixa|desist[a-
 const bvNegou = (texto) => BV_NAO.test(bvNormalizarDescricao(String(texto || '')).toLowerCase());
 // Sim do cliente. "Obrigado" depois do resumo foi entendido como confirmacao e o agendamento foi criado (17/11): a barreira do sim das
 // ferramentas (bvgConfirmou, shared/graces.js) e condicao necessaria, nao suficiente; sim que nao esta na lista custa uma pergunta a
-// mais, um agendamento sem consentimento custa mais. Mora aqui desde 07/12 para o Preparar ler com a mesma regra o aceite da oferta
-// da equipe (bvSinaisTurno).
+// mais, um agendamento sem consentimento custa mais. Mora aqui desde 07/12, junto com a bvFala que o Preparar le nos sinais do turno
+// (bvSinaisTurno).
 const BV_SIM = /(?:^|[^a-z])(?:s|ss+|si+m+|isso|pode|podemos|confirm[a-z]*|fech[a-z]*|ok+|okay|blz|beleza|claro|certo|certinho|perfeito|otimo|show|top|bora|vamos|vamo|manda|marc[a-z]*|agend[a-z]*|remarc[a-z]*|quero|combinado|uhum|aham|ta|exat[a-z]*|corret[a-z]*|positivo|feito|demorou|yes|aceito|joia|por favor|com certeza|esta bom|tudo bem|tudo certo|de acordo|esse mesmo|essa mesma|isso mesmo|mais um)(?:$|[^a-z])/;
 const BV_EMOJI_SIM = /[👍👌✅🤝]/u;
 // A fala do turno como as regras do sim a leem: `cru` sem as marcas "[áudio transcrito]" (teto: a regex e quadratica em "[[[[") e
@@ -789,8 +789,10 @@ function bvPediuPessoa(texto) {
 // atual; fala: o que o cliente disse no turno; retorno: turno de retorno do atendimento humano.
 // - toque_com_id: toque resolvido para um id. O titulo repetido (o = null: dois cadastros com o mesmo nome) escolheu sem id certo e
 //   nao poupa o laco (PROD, 07/12: a lista saiu tres vezes e o laco transferiu no "Oi"). poupa: o toque com id poupa so a terceira vez.
-// - oferta_equipe_aceita: a ultima mensagem do agente ofereceu a equipe em pergunta e a fala, que chegou depois dela (sem corrida), diz
-//   sim sem negar. pediu_equipe: a fala cita equipe, atendente ou pessoa (o vocabulario do bvPediuPessoa, sem exigir a mensagem inteira).
+// - oferta_equipe_aceita: a ultima mensagem do agente ofereceu a equipe em pergunta e a fala, que chegou depois dela (sem corrida), nao
+//   e vazia e nao nega. Largo de proposito, como o pediu_equipe: so autoriza, e o falso negativo bloquearia quem aceitou com "passa" ou
+//   "pfv" (fora do BV_SIM, que e a lista do consentimento de escrita). pediu_equipe: a fala cita equipe, atendente ou pessoa (o
+//   vocabulario do bvPediuPessoa, sem exigir a mensagem inteira).
 // - laco_ativo: a linha do laco sai neste turno. recebida_min: a chegada da primeira mensagem do turno (ISO).
 const BV_CITA_PESSOA = new RegExp(` ${BV_PESSOA} `);
 function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
@@ -799,10 +801,11 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
   const poupa = toque_com_id && bvVezesDaLista(hist, opcoes) < 3;
   const ult = (Array.isArray(hist) ? hist : []).filter((h) => h && h.direcao === 'saida' && !h.equipe).pop();
   const chegadas = (Array.isArray(itens) ? itens : []).map((i) => Date.parse(i && i.recebida_em)).filter(Number.isFinite);
+  const { t } = bvFala(fala);
   return {
     corrida, toque_com_id, poupa,
-    oferta_equipe_aceita: !corrida && !!ult && bvOfereceEquipe(ult.conteudo) && bvDisseSim(fala),
-    pediu_equipe: BV_CITA_PESSOA.test(` ${bvFala(fala).t.replace(/[^a-z0-9]+/g, ' ')} `),
+    oferta_equipe_aceita: !corrida && !!ult && bvOfereceEquipe(ult.conteudo) && !!t.trim() && !bvNegou(t),
+    pediu_equipe: BV_CITA_PESSOA.test(` ${t.replace(/[^a-z0-9]+/g, ' ')} `),
     laco_ativo: !corrida && !poupa && !retorno && !!bvLaco(hist, opcoes),
     recebida_min: chegadas.length ? new Date(Math.min(...chegadas)).toISOString() : null,
   };
