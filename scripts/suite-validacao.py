@@ -455,20 +455,15 @@ def tocar(ex, n, item, parar, maximo=6):
         dizer(ex, n, sa.evento(n, escolha), escolha, parar)
 
 
-# Arquivos fixos e sinteticos de tests/fixtures/midia-teste, servidos pelo nosso servidor (infra/stack-midia-teste.yml; so o TESTE aceita
-# este host). Ate 06/12 eram gravacoes guardadas no storage do Chat Master, que apaga arquivo antigo: R11 e R12 reprovavam por 403.
-MIDIA_TESTE = "https://n8nv.todo-tips.com/bv-teste-midia/"
-
-
 def corpo_midia(n, tipo):
     """(corpo, rotulo) do evento de midia do roteiro."""
     if tipo == "audio":
-        return sa.evento_midia(n, MIDIA_TESTE + "cortar-amanha-tarde.ogg", 3), "[audio: quero cortar amanhã de tarde]"
+        return sa.evento_midia(n, *sa._local("cortar_amanha_tarde")), "[audio: quero cortar amanhã de tarde]"  # arquivos fixos (sa.MIDIA_TESTE)
     b = _smoke.chamado_do_agente(json.load(open(os.path.join(RAIZ, "tests", "fixtures", "chatmaster", "evento-13.json"), encoding="utf-8"))["body"])
     b.update(sender=sa.tel(n), token_origin=sa.TOKEN)
     m = b["mensagem"][0]
     # evento-13 vem mascarado: mime e legenda reais; ?smoke= evita o dedupe pelo fileUrl (o storage ignora a query)
-    m.update(fileUrl=f"{MIDIA_TESTE}corte-referencia.jpeg?smoke={uuid.uuid4().hex[:10]}", fileMimeType="image/jpeg", text="")
+    m.update(fileUrl=f"{sa.MIDIA_TESTE}corte-referencia.jpeg?smoke={uuid.uuid4().hex[:10]}", fileMimeType="image/jpeg", text="")
     m["originalData"]["imageMessage"].update(mimetype="image/jpeg", caption="")
     return b, "[imagem de referência]"
 
