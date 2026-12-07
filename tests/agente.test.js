@@ -1208,3 +1208,64 @@ console.log('agente.test.js retomada longa ok');
   assert.doesNotMatch(pr, /que não grava nada|a escrita só acontece na confirmação, em um turno posterior\. O resumo sai da ferramenta/);
   console.log('agente.test.js toque que agenda ok');
 }
+
+// Sinais do turno (plano de 07/12, fase 0): calculados uma vez no Preparar e levados as ferramentas pelo fluxo. Casos reais de PROD
+// (07/12) com nomes e horarios ficticios.
+{
+  const ag = require('../workflows/shared/agente.js');
+  const EM = '2026-12-07T14:40:00.000Z';
+  const saida = (conteudo, criado_em, tipo = 'lista') => ({ direcao: 'saida', tipo, conteudo, criado_em, equipe: false });
+  const entrada = (conteudo, criado_em) => ({ direcao: 'entrada', tipo: 'texto', conteudo, criado_em, equipe: false });
+  const toque = (conteudo, recebida_em = '2026-12-07T14:42:00.000Z') => [{ tipo: 'texto', conteudo, recebida_em }];
+  const sinais = (o) => ag.bvSinaisTurno({ retorno: false, ...o });
+
+  // 175695: dois cadastros com o mesmo nome no mesmo celular viram dois itens iguais; o toque nao tem id certo (o = null) e nao poupa o
+  // laco. Antes o toque ambiguo poupava, a lista saiu tres vezes e o laco transferiu no "Oi".
+  const homonimos = { tipo: 'cliente', em: EM, itens: [{ id: '1', rotulo: 'Fulano Exemplo' }, { id: '2', rotulo: 'Fulano Exemplo' }] };
+  const duasListas = (q) => [saida(q, '2026-12-07T14:40:05.000Z'), entrada('x', '2026-12-07T14:41:00.000Z'), saida(q, '2026-12-07T14:41:10.000Z')];
+  const hCad = duasListas('Qual desses cadastros é o seu?');
+  assert.deepEqual(ag.bvToques(toque('Fulano Exemplo'), homonimos).map((x) => x.o), [null]); // escolheu, mas sem id
+  let s = sinais({ itens: toque('Fulano Exemplo'), hist: hCad, opcoes: homonimos, fala: 'Fulano Exemplo' });
+  assert.deepEqual([s.toque_com_id, s.poupa, s.laco_ativo, s.corrida], [false, false, true, false]);
+
+  // 175724: lista de um item (o toque resolve para o id): poupa a terceira vez; na quarta a linha do laco volta
+  const umServico = { tipo: 'servico', em: EM, itens: [{ id: 's1', rotulo: 'Cabelo e barba' }] };
+  const hServ = duasListas('Qual horário fica melhor para vocês hoje?');
+  s = sinais({ itens: toque('Cabelo e barba'), hist: hServ, opcoes: umServico, fala: 'Cabelo e barba' });
+  assert.deepEqual([s.toque_com_id, s.poupa, s.laco_ativo], [true, true, false]);
+  const hServ3 = [...hServ, entrada('x', '2026-12-07T14:41:30.000Z'), saida('Qual horário fica melhor para vocês hoje?', '2026-12-07T14:41:40.000Z')];
+  s = sinais({ itens: toque('Cabelo e barba'), hist: hServ3, opcoes: umServico, fala: 'Cabelo e barba' });
+  assert.deepEqual([s.toque_com_id, s.poupa, s.laco_ativo], [true, false, true]);
+  // sem toque, a mesma lista duas vezes liga o laco; no turno de retorno do atendimento humano, nao
+  assert.equal(sinais({ itens: toque('oi'), hist: hServ, opcoes: umServico, fala: 'oi' }).laco_ativo, true);
+  assert.equal(sinais({ itens: toque('oi'), hist: hServ, opcoes: umServico, fala: 'oi', retorno: true }).laco_ativo, false);
+  assert.equal(sinais({ itens: toque('oi'), hist: hServ.slice(0, 1), opcoes: umServico, fala: 'oi' }).laco_ativo, false); // a lista saiu uma vez
+
+  // Oferta da equipe em pergunta na ultima mensagem do agente: aceita a fala nao vazia e sem negacao que chegou depois dela (plano, secao
+  // 3, item 2). Largo de proposito: o sinal so autoriza, e "passa" ou "pfv" (fora do BV_SIM) nao podem bloquear quem aceitou; "obrigado"
+  // e "qual o endereço?" tambem autorizam, e o modelo continua decidindo se transfere.
+  const hOferta = [entrada('tem hoje às 19h?', '2026-12-07T15:10:00.000Z'), saida('Hoje não tenho às 19h. Quer que eu passe para a equipe ver um encaixe?', '2026-12-07T15:10:20.000Z', 'texto')];
+  const aceita = (fala, hist = hOferta, quando = '2026-12-07T15:11:00.000Z') => sinais({ itens: toque(fala, quando), hist, opcoes: null, fala }).oferta_equipe_aceita;
+  for (const f of ['sim, por favor', 'pode ser', 'quero', 'ok', '👍', 'por favor', 'passa', 'passa pra eles', 'pfv', 'por gentileza', 'chama eles', 'eu queria', 'valeu', '[áudio transcrito] passa sim', 'qual o endereço?', 'obrigado']) assert.equal(aceita(f), true, f);
+  for (const f of ['não, obrigado', 'deixa, vejo outro dia', 'não sei, sim pode', 'n', '', '   ', '[áudio transcrito]']) assert.equal(aceita(f), false, f); // o turno so de imagem chega com fala vazia
+  assert.equal(aceita('sim', [...hOferta, saida('Qual dia você prefere?', '2026-12-07T15:10:30.000Z', 'texto')]), false); // a oferta nao e a ultima fala do agente
+  assert.equal(aceita('sim', [hOferta[0], saida('Posso ver outro dia pra você?', '2026-12-07T15:10:20.000Z', 'texto')]), false); // pergunta sem a equipe
+  // mensagem cruzada: o "sim" chegou antes de a oferta ser gravada (respondia a outra coisa); nem aceite nem laco
+  assert.equal(aceita('sim', hOferta, '2026-12-07T15:10:10.000Z'), false);
+  s = sinais({ itens: toque('Cabelo e barba', '2026-12-07T14:41:05.000Z'), hist: hServ, opcoes: umServico, fala: 'Cabelo e barba' });
+  assert.deepEqual([s.corrida, s.laco_ativo, s.oferta_equipe_aceita], [true, false, false]);
+
+  // Pedido de equipe citado em qualquer parte da fala (175690: "Poderia me contatar com a equipe?" nao passa no bvPediuPessoa)
+  const pediu = (fala) => sinais({ itens: toque(fala), hist: [], opcoes: null, fala }).pediu_equipe;
+  assert.equal(ag.bvPediuPessoa('Poderia me contatar com a equipe?'), false);
+  for (const f of ['Poderia me contatar com a equipe?', 'quero falar com um atendente', 'tem alguém aí?', 'me passa pra recepção', '[áudio transcrito] chama o gerente', 'Humano']) assert.equal(pediu(f), true, f);
+  for (const f of ['Ok, até amanhã', 'bom dia, pessoal', 'quero cortar amanhã', '']) assert.equal(pediu(f), false, f);
+
+  // recebida_min: a chegada da primeira mensagem do turno; sem hora valida, null
+  const dois = [{ tipo: 'texto', conteudo: 'a', recebida_em: '2026-12-07T15:11:09Z' }, { tipo: 'texto', conteudo: 'b', recebida_em: '2026-12-07T15:11:02Z' }];
+  assert.equal(sinais({ itens: dois, hist: [], opcoes: null, fala: 'a b' }).recebida_min, '2026-12-07T15:11:02.000Z');
+  assert.equal(sinais({ itens: [{ tipo: 'texto', conteudo: 'a' }], hist: [], opcoes: null, fala: 'a' }).recebida_min, null);
+  // entradas vazias nao quebram
+  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null });
+  console.log('agente.test.js sinais do turno ok');
+}

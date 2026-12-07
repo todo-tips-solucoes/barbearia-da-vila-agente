@@ -17,6 +17,9 @@ assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', qualquer: t
 assert.equal(g.bvGNormalizar({ ...base, operacao: 'escolher_cliente', id_opcao: "1'; DROP" }, cfg).resultado.code, 'entrada_invalida');
 assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar' }, cfg).resultado.code, 'faltam_dados');
 assert.equal(g.bvGNormalizar({ ...base, operacao: 'meus_agendamentos', texto: '', qualquer: '' }, cfg).ok, true);
+// Sinais do turno (07/12): vem do fluxo como JSON; invalido, ausente ou que nao e objeto vale {} (nunca derruba a chamada)
+assert.deepEqual(entrada({ operacao: 'transferir_atendimento', sinais: '{"laco_ativo":true,"origem":"fluxo"}' }).sinais, { laco_ativo: true, origem: 'fluxo' });
+for (const sinais of [undefined, null, '', '{x', '[1,2]', '"texto"', '7', 'null']) assert.deepEqual(entrada({ operacao: 'transferir_atendimento', sinais }).sinais, {}, String(sinais));
 
 // identificar_cliente: 0, 1 e varios; telefone so em digitos; FR-020: idCliente nunca vem do modelo.
 let p = g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), null, cfg);
