@@ -29,19 +29,39 @@
 - O pedido real dizia "hoje". Nos roteiros vai "amanhã", como em todos os roteiros com horário da suíte: com "hoje", o
   resultado dependeria da hora em que a rodada roda, porque à noite não há horário. O comportamento medido é o mesmo.
 - R61 usa o cliente de teste sem agendamentos (`cliente_limpo`). O toque no horário do pai grava direto, e o do filho passa
-  pelo resumo, porque o pai já tem agendamento no dia. Daí as falas "Beleza! E o do meu filho?" e "Pode confirmar".
+  pelo resumo, porque o pai já tem agendamento no dia. Daí as falas "Beleza! E o do meu filho? Pode ser duas horas depois do
+  meu" e "Pode confirmar". A hora pedida para o filho existe por causa do limite do TESTE (abaixo).
 - R62 usa contato simulado sem cadastro (`agenda: false`) e para no pedido de cadastro: não grava nada na Graces.
+
+## Limite do TESTE: o mesmo horário do pai não é medível
+
+No TESTE, toda escrita vai ao barbeiro de teste (`graces.js`, `redir` na fase 2), e a confirmação revalida o horário nesse
+barbeiro (`/agenda/horarios-livres` e `/agenda/horarios` com `idProfissional` = barbeiro de teste). O agendamento do pai já
+ocupa o barbeiro de teste. Por isso o do filho no mesmo horário sai `horario_indisponivel` na confirmação, mesmo com o
+barbeiro real livre na busca. Conferido com o `bvgLivre` real (corte juvenil, 40 min): pai das 15:00 às 16:20, filho às
+15:00 não cabe; às 17:00, cabe.
+
+- O R61 não mede o mesmo horário. O cliente pede o do filho duas horas depois do dele, intervalo maior que os 80 min do
+  cabelo e barba, e as duas escritas não se sobrepõem no barbeiro de teste, seja qual for a hora do pai. Fica o risco de a
+  loja fechar antes (domingo, até as 16:00, com o pai depois das 13:40), o mesmo dos outros roteiros de "amanhã".
+- "Logo depois do meu" foi descartado: o modelo não recebe a hora em que o do pai termina, e uma hora errada dentro do
+  intervalo do pai cai no mesmo `horario_indisponivel`.
+- A regra ganhou "se o cliente disse outro dia, horário ou barbeiro para o dependente, vale o que ele disse". Ao pé da letra,
+  "hora igual à do titular" passava por cima do horário pedido pelo cliente, contra a regra "Quem escolhe é o cliente".
+- O mesmo horário com outro barbeiro, o padrão da D2 sem hora pedida, fica para a observação em PROD.
+- **O recuo automático da D2 não se decide por reprovação do R61 que venha do `horario_indisponivel` do barbeiro de teste.**
+  Essa reprovação é do ambiente. Antes de contar uma reprovação para o recuo, confira na transcrição se a confirmação do
+  filho falhou por `horario_indisponivel` num horário que se sobrepõe ao do pai.
 
 ## Riscos
 
 1. **`mesmo_horario` contra a regra.** A orientação dessa ferramenta ("siga mesmo_horario antes de qualquer outra coisa",
-   oferecer a equipe ou outro horário) contradiz a regra nova quando nenhum outro barbeiro tem a hora do titular. No TESTE,
-   a escrita vai para o barbeiro de teste, e o barbeiro real continua livre, então o R61 quase sempre cai no
-   `horario_pedido_livre`. O caso só aparece em PROD, com a loja cheia. Se a validação ou PROD mostrarem o desvio, a correção
-   em código é não montar o `mesmo_horario` na busca com `qualquer=true`. Fica fora desta frente: a tarefa pede só prompt, e
-   o `mesmo_horario` nasceu do caso de 25/11.
+   oferecer a equipe ou outro horário) contradiz a regra nova quando nenhum outro barbeiro tem a hora do titular. O R61 não
+   busca a hora do titular (ver "Limite do TESTE"), então o caso só aparece em PROD, com a loja cheia. Se PROD mostrar o
+   desvio, a correção em código é não montar o `mesmo_horario` na busca com `qualquer=true`. Fica fora desta frente: a
+   tarefa pede só prompt, e o `mesmo_horario` nasceu do caso de 25/11.
 2. **Esquecer o dependente.** Na mensagem seguinte ao agendado do titular, a linha "Ação concluída há pouco" pode levar a um
    "já está feito". A regra diz que um "ok" ali não é repetir o pedido. O R61 manda "E o do meu filho?", que é o que o cliente
    real faria. O caso de um "ok" seco fica para a medição em PROD.
 3. **Variação do modelo.** Regra de prompt oscila: a orientação do projeto é medir de 6 a 8 vezes. Abaixo de 7/8 vale o recuo
-   automático da D2.
+   automático da D2, sem contar as reprovações do ambiente descritas em "Limite do TESTE".

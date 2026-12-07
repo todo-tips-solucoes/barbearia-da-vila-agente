@@ -10,8 +10,8 @@ segue igual:
 
 1. **Indicado ou marcado por alguém.** Quem diz que foi indicado por alguém, ou que pediu a alguém para marcar para ele, e
    escreve do próprio número é quem vai ser atendido. O agente segue o agendamento normal, com o cadastro dele se faltar, sem
-   chamar `transferir_atendimento` e sem pedir o número de outra pessoa. A regra "Outra pessoa" vale só quando quem vai ser
-   atendido não é quem escreve.
+   chamar `transferir_atendimento` e sem pedir o número de outra pessoa. Ter sido indicado não muda a regra "Outra pessoa":
+   ela segue valendo se o cadastro deste número for de outra pessoa.
 2. **Duas pessoas no mesmo pedido** (titular e dependente sem cadastro próprio, como pai e filho). O agente marca um de cada
    vez, os dois no cadastro do titular:
    - avisa que marca um de cada vez e começa pelo serviço do titular, até o agendamento dele sair;
@@ -19,7 +19,8 @@ segue igual:
    - pergunta o horário preferido uma vez, em texto e sem lista de serviço ou de barbeiro junto;
    - na resposta em que o do titular fica agendado, não pergunta nada e diz que agora é a vez do dependente;
    - na mensagem seguinte, busca o do dependente com `horarios_livres` na mesma data, `qualquer=true` e a hora do titular, para
-     achar o mesmo horário com outro barbeiro ou o mais próximo;
+     achar o mesmo horário com outro barbeiro ou o mais próximo; se o cliente disse outro dia, horário ou barbeiro para o
+     dependente, vale o que ele disse;
    - nunca troca nem cancela o agendamento do titular, e não oferece a equipe por falta de outro barbeiro no mesmo horário.
 
 ## Por quê
@@ -38,6 +39,8 @@ segue igual:
 - `CMD_LINT` verde.
 - Testes de texto do prompt com os dois casos reais, no `tests/agente.test.js`.
 - Roteiros novos na suíte, com 8 repetições na fase de validação e mínimo de 7 aprovações:
-  - **R61:** pai e filho até os dois agendados (duas escritas, nenhuma proposta pendente, sem transferência);
+  - **R61:** pai e filho até os dois agendados (duas escritas, nenhuma proposta pendente, sem transferência), com o do filho
+    na hora que o cliente pede para ele (duas horas depois da do pai). O mesmo horário do pai não é medível no TESTE (ver
+    `plan.md`, "Limite do TESTE");
   - **R62:** cliente indicado; o agente segue o agendamento sem pedir o número de outra pessoa e sem transferir.
 - Nenhum nó, nenhuma rodada do modelo e nenhuma chamada à Graces a mais. Nenhuma migração. Nenhum dado de cliente em registro.

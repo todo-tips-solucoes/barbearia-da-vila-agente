@@ -1316,14 +1316,17 @@ console.log('agente.test.js retomada longa ok');
   const ag = require('../workflows/shared/agente.js');
   const pr = ag.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: {} });
   // 175681: "fui indicado / pedi pra ele marcar pra mim" era o proprio cliente; o agente pediu o numero de outra pessoa (outra_pessoa)
-  assert.match(pr, /pedi pra ele marcar pra mim"\), e escreve do próprio número é quem vai ser atendido: siga o agendamento normal com ele \(sem cadastro neste número, o cadastro dele na hora de marcar\), sem chamar transferir_atendimento e sem pedir o número de outra pessoa\. A regra "Outra pessoa" vale só quando quem vai ser atendido não é quem escreve\./);
+  assert.match(pr, /pedi pra ele marcar pra mim"\), e escreve do próprio número é quem vai ser atendido: siga o agendamento normal com ele \(sem cadastro neste número, o cadastro dele na hora de marcar\), sem chamar transferir_atendimento e sem pedir o número de outra pessoa\. Ter sido indicado não muda a regra "Outra pessoa": ela segue valendo se o cadastro deste número for de outra pessoa\./);
+  // revisao F6: a excecao e so do indicado; a 1a clausula da "Outra pessoa" (cadastro do numero de outra pessoa -> outra_pessoa) segue para todos
+  assert.doesNotMatch(pr, /vale só quando quem vai ser atendido não é quem escreve/);
+  assert.match(pr, /Se o cadastro deste número for de outra pessoa, ou o agendamento for para outra pessoa que tem cadastro em outro número .*chame transferir_atendimento com motivo outra_pessoa/);
   // a frase do indicado nao acende o pedido de equipe (o sinal da fase 0 que autoriza transferir sem o cliente pedir)
   const f = 'Boa tarde! Fui indicado pelo Marcos, pedi pra ele marcar pra mim. Tem amanhã às 19h?';
   assert.equal(ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: f, recebida_em: '2026-12-07T11:55:00Z' }], hist: [], opcoes: null, fala: f, retorno: false }).pediu_equipe, false);
   // 175724 (decisao D2 do owner): pai e filho, um de cada vez, no cadastro do titular; o do dependente no mesmo horario com outro barbeiro
   for (const re of [/Duas pessoas no mesmo pedido \(owner, 07\/12\): .*um de cada vez, os dois no cadastro do titular/, /o do dependente você só procura depois que o do titular estiver agendado/,
     /id_opcoes_servicos valem para os serviços de uma mesma pessoa, nunca para juntar os dos dois/, /no turno em que pergunta o horário, não chame listar_servicos nem listar_barbeiros/,
-    /horarios_livres na mesma data, com qualquer=true e hora igual à do agendamento do titular/, /nunca substitui_id_opcao_agendamento nem cancelar/, /sem oferecer a equipe por isso/]) assert.match(pr, re);
+    /horarios_livres na mesma data, com qualquer=true e hora igual à do agendamento do titular, .*; se o cliente disse outro dia, horário ou barbeiro para o dependente, vale o que ele disse\./, /nunca substitui_id_opcao_agendamento nem cancelar/, /sem oferecer a equipe por isso/]) assert.match(pr, re);
   // as duas regras vem antes da "Outra pessoa", que segue igual (o dependente sem cadastro proprio continua no cadastro do titular)
   assert.ok(pr.indexOf('Indicado ou marcado por alguém') < pr.indexOf('Duas pessoas no mesmo pedido') && pr.indexOf('Duas pessoas no mesmo pedido') < pr.indexOf('Outra pessoa (owner, 2026-11-16)'));
   assert.match(pr, /Criança ou dependente sem cadastro próprio, trazido pelo titular deste número: agende no cadastro do titular/);

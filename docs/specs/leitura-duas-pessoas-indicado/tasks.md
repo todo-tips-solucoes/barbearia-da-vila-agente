@@ -12,4 +12,8 @@
   e as linhas em `docs/roteiros-atendimento.md`.
 - [x] T5 `CMD_LINT` verde.
 - [ ] T6 (fase de validação do plano) R61 e R62 com 8 repetições cada no TESTE, com mínimo de 7. Abaixo disso no R61, vale o
-  recuo da D2: transferir com o pedido montado.
+  recuo da D2: transferir com o pedido montado. Reprovação do R61 por `horario_indisponivel` do barbeiro de teste, num
+  horário que se sobrepõe ao do pai, é do ambiente e não conta para o recuo (`plan.md`, "Limite do TESTE").
+- [x] T7 (revisão) Achados altos tratados: R61 sem sobreposição das duas escritas no barbeiro de teste, a regra das duas
+  pessoas respeita o dia, a hora e o barbeiro pedidos para o dependente, e a exceção do indicado não anula a 1ª cláusula da
+  "Outra pessoa".
