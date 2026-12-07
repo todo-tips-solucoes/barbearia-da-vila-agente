@@ -293,7 +293,8 @@ function bvgSoUmDosDois(i, ctx, sv, data) {
   return bvgFim(bvgRecusa('pediu_dois_servicos', BVG_SO_UM), { pedido: { dois_avisado: i.turno_id } });
 }
 
-// Servico da chamada: pelo id ofertado; pelo nome (so entre o ofertado, o escolhido e o do ultimo atendimento); ou o ja escolhido.
+// Servico da chamada: pelo id ofertado; pelo nome (so entre o ofertado, o escolhido, o do ultimo atendimento e os ja listados na conversa,
+// servicos_vistos: a busca de um servico so nao vira oferta); ou o ja escolhido.
 // Devolve null quando o id ou o nome nao casam com nada (nunca troca de servico em silencio).
 function bvgServicoDe(i, ctx, ult) {
   if (i.id_opcao_servico) { const s = bvgResolver(i.id_opcao_servico, 'servico', ctx); if (s) return { ...s, opcao_id: s.opcao_id || i.id_opcao_servico }; }
@@ -303,7 +304,8 @@ function bvgServicoDe(i, ctx, ult) {
   if (!dado) return ctx.pedido.servico || u || null;
   const of = ctx.opcoes && ctx.opcoes.tipo === 'servico' && Array.isArray(ctx.opcoes.itens) ? ctx.opcoes.itens.map((x) => ({ ...x.valor, opcao_id: x.id, rotulo: x.rotulo })) : [];
   const n = bvgNomeNorm(dado);
-  const todos = [...of, ctx.pedido.servico, u].filter(Boolean);
+  const vistos = (Array.isArray(ctx.pedido.servicos_vistos) ? ctx.pedido.servicos_vistos : []).filter(Boolean).map(({ id, ...sv }) => ({ ...sv, opcao_id: id }));
+  const todos = [...of, ctx.pedido.servico, u, ...vistos].filter(Boolean);
   // o titulo do item da lista e cortado ("CORTE MAQUINA SIMPLES (1") e e esse texto que volta quando o cliente toca: vale como o
   // nome, mas so sem nome exato e com um unico item da lista com esse titulo (dois nomes com o mesmo comeco: a lista volta)
   const cortados = of.filter((x) => x.rotulo && bvgNomeNorm(x.rotulo) === n);
@@ -601,9 +603,10 @@ function bvgLivre(grade, ocupResp) {
 const bvgReqsLivre = (pares) => [...pares.map((q) => ({ m: 'GET', path: '/agenda/horarios-livres', qs: q })), ...pares.map((q) => ({ m: 'GET', path: '/agenda/horarios', qs: q }))];
 // Encaminhar a equipe (research Decision 6): pedido.handoff=true ANTES da transferencia (fail-closed); a chamada
 // updateAPI {ticketId, queueId} fica no Code node (ticketId do estado da conversa, nunca do modelo) apos a sonda S5.
+// A oferta zera (PROD, 07/12: o texto da transferencia saiu com a lista dos agendamentos lida no mesmo turno, "Ver opcoes").
 const bvgEncaminhar = (motivo, operacao, cfg) => bvgFim(
   { ok: false, code: 'encaminhar_equipe', motivo, orientacao: 'a conversa foi transferida para a equipe, que continua por aqui: responda com o texto de encaminhamento (texto), sem dar nomes, detalhes nem outro contato', texto: cfg.textos && cfg.textos.encaminhar_equipe },
-  { pedido: { handoff: true }, handoff: { queueId: (cfg.handoff && cfg.handoff.setor_id) || 78 } /* setor do config (TESTE 78, PROD 106) */, falha: { motivo: `encaminhar_equipe|${motivo}`, operacao, code: 'encaminhar_equipe', status: 0, trace: null } });
+  { opcoes: {}, pedido: { handoff: true }, handoff: { queueId: (cfg.handoff && cfg.handoff.setor_id) || 78 } /* setor do config (TESTE 78, PROD 106) */, falha: { motivo: `encaminhar_equipe|${motivo}`, operacao, code: 'encaminhar_equipe', status: 0, trace: null } });
 // Cliente do barbeiro que so a equipe agenda (pedido.ultimo.humano, gravado por identificar_cliente): agendamento NOVO e com a
 // equipe (owner, 03/12), inclusive trocar o servico. Remarcar e cancelar o que ja existe seguem as barreiras proprias.
 const bvgDaEquipe = (ctx) => !!(ctx.pedido.ultimo && ctx.pedido.ultimo.humano);
@@ -612,7 +615,8 @@ const bvgDaEquipe = (ctx) => !!(ctx.pedido.ultimo && ctx.pedido.ultimo.humano);
 const bvgRodizio = (ctx0, cfg) => (cfg.rodizio && cfg.rodizio.ligado ? (ctx0 && ctx0.rodizio && typeof ctx0.rodizio === 'object' && !Array.isArray(ctx0.rodizio) ? ctx0.rodizio : {}) : null);
 // Turno de retorno do atendimento humano (owner, 2026-11-25): o vigia marca o turno em pedido.retorno. A conversa acabou de voltar
 // da equipe, entao nada a devolve neste turno (senao: transfere -> 30 min parada -> retorno -> transfere, com aviso a equipe a cada
-// volta). Um ponto so, na saida do plano e do passo: sai o efeito da transferencia, ficam os demais (proposta_upd).
+// volta). Um ponto so, na saida do plano e do passo: sai o efeito da transferencia (e a oferta zerada com ela: a conversa segue com o
+// agente, que precisa da lista em pauta), ficam os demais (proposta_upd).
 const BVG_SEM_EQUIPE = 'neste turno não dá para passar a conversa para a equipe: diga em uma frase que por aqui você não consegue resolver isso, sem dizer nome de barbeiro e sem prometer retorno da equipe, e ofereça o que você faz (ver, marcar, remarcar ou cancelar horário)';
 // Cliente que so a equipe agenda (bvgDaEquipe): o que ele pediu e justamente o que o agente nao faz, entao a oferta de "marcar" sai.
 // A frase pedida ao modelo nao pode cair na barreira de saida do turno de retorno (bvPrometeEquipe e nome do barbeiro, no Compor).
@@ -620,7 +624,7 @@ const BVG_SEM_EQUIPE_DELE = 'neste turno não dá para passar a conversa para a 
 function bvgSemRetransferir(r, pedido, turnoId) {
   const e = r && r.final && r.final.efeitos;
   if (!e || !e.handoff || !turnoId || !pedido || pedido.retorno !== turnoId) return r;
-  const { handoff, falha, pedido: ped, ...resto } = e;
+  const { handoff, falha, pedido: ped, opcoes, ...resto } = e;
   const { handoff: marca, ...pedSem } = ped || {};
   return bvgFim(bvgRecusa('equipe_neste_turno', bvgDaEquipe({ pedido }) && r.final.resultado.motivo === 'barbeiro_humano' ? BVG_SEM_EQUIPE_DELE : BVG_SEM_EQUIPE), { ...resto, pedido: pedSem,
     falha: { motivo: `retorno_sem_transferir|${r.final.resultado.motivo || ''}`, operacao: falha && falha.operacao, code: 'equipe_neste_turno', status: 0, trace: null } });
@@ -1378,8 +1382,10 @@ function bvgPassoUm(st, resps0, cfg) {
         : !ss.length ? 'nenhum serviço da loja com esse termo: diga ao cliente qual serviço você não achou, sem trocar por outro nem seguir só com o que achou, e pergunte se ele quer ver a lista de serviços ou falar com a equipe'
         : meta.limpou2v ? 'ofereça o serviço regular, sem falar em desconto' : ss.length > of.itens.length ? 'a lista traz os serviços mais pedidos e há outros: se o cliente não achar o que quer, peça um termo para filtrar' : undefined;
       // listagem dos dois sem pacote (ou com a leitura falha): a marca do pacote de uma listagem anterior nao vale mais
-      // sem resultado a oferta fica como estava: a lista do outro servico que ele pediu nao pode sumir
-      return bvgFim({ ok: true, total: ss.length, servicos: of.itens.map((x) => ({ id: x.id, nome: x.valor.nome, preco: x.valor.preco })), orientacao }, { ...(ss.length ? { opcoes: of } : {}), pedido: { servicos_vistos: ids.lista, ...(meta.dois ? { dois_pacote: null } : {}), ...(comb.length ? { dois_turno: st.in.turno_id } : {}) } });
+      // sem resultado a oferta fica como estava: a lista do outro servico que ele pediu nao pode sumir. Um resultado so tambem nao vira
+      // oferta (PROD, 07/12: "qual horario fica melhor?" saiu com a lista de um servico so); o id dele vale pelo servicos_vistos e vai ao
+      // contexto dos turnos seguintes em pedido.servico_consultado (bvContextoPedido), como ia na linha da oferta.
+      return bvgFim({ ok: true, total: ss.length, servicos: of.itens.map((x) => ({ id: x.id, nome: x.valor.nome, preco: x.valor.preco })), orientacao }, { ...(ss.length > 1 ? { opcoes: of } : {}), pedido: { servicos_vistos: ids.lista, ...(ss.length ? { servico_consultado: ss.length === 1 ? of.itens[0].id : null } : {}), ...(meta.dois ? { dois_pacote: null } : {}), ...(comb.length ? { dois_turno: st.in.turno_id } : {}) } });
     }
     case 'listar_barbeiros': {
       const bs = bvgBarbeiros(lista, cfg, ctx.rodizio, 'id');
