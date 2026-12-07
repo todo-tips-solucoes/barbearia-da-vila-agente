@@ -1,7 +1,7 @@
 """Smoke do agente no TESTE (quickstart cenarios 2, 3, 5, 9-15). So contatos SIMULADOS +5500000000xxx (teste.contatos_simulados);
 a saida e conferida em `mensagens` (nenhum envio real ao Chat Master: teste.contatos_escrita vazio, conferido no config e no workflow implantado).
 Chama a OpenAI e le a Graces de verdade. Nao confirma nenhuma proposta; se alguma ficar `executada`, o finally cancela na Graces (SC-010).
-Uso: python3 -I scripts/smoke-agente.py [--so NOME ...] | --limpar. NOMES: c2 c3 c5 c9 c10 c11 c14 c15 c12 c13 (c12/c13 trocam credencial so no TESTE); midia m1-m8 (audios reais do owner em tests/fixtures/midia-real.local.json, fora do git; m3 troca a credencial do interpretar-midia; m6 ~7 min; m7 20 audios); roteiros r1-r11 (quickstart, chamada direta ao bv-graces, escrita real no barbeiro de teste) so por nome.
+Uso: python3 -I scripts/smoke-agente.py [--so NOME ...] | --limpar. NOMES: c2 c3 c5 c9 c10 c11 c14 c15 c12 c13 (c12/c13 trocam credencial so no TESTE); midia m1-m10 (arquivos fixos de tests/fixtures/midia-teste, servidos por infra/stack-midia-teste.yml; m3 troca a credencial do interpretar-midia; m6 ~7 min; m7 20 audios); roteiros r1-r11 (quickstart, chamada direta ao bv-graces, escrita real no barbeiro de teste) so por nome.
 Segredos vem de .env.smoke/.env.n8n (nunca impressos). Exit 1 se algum cenario falhar."""
 import contextlib
 import importlib.util
@@ -957,30 +957,18 @@ def encerrar():
     print("  restantes:", sql(f"SELECT count(*) FROM contatos WHERE telefone LIKE '{PREFIXO}%';"))
 
 
-# ---------------------------------------------------------------- midia (audio-imagem, FASE 7.2/7.4): audio real, contatos simulados
-LOCAL_MIDIA = os.path.join(RAIZ, "tests", "fixtures", "midia-real.local.json")  # fora do git: voz do owner e caminho do storage
+# ---------------------------------------------------------------- midia (audio-imagem, FASE 7.2/7.4): arquivos fixos, contatos simulados
+# Arquivos sinteticos de tests/fixtures/midia-teste, servidos pelo nosso servidor (infra/stack-midia-teste.yml; so o TESTE aceita este host).
+# Ate 06/12 eram gravacoes do owner guardadas no storage do Chat Master, que apaga arquivo antigo e responde 403.
+MIDIA_TESTE = "https://n8nv.todo-tips.com/bv-teste-midia/"
+AUDIOS_TESTE = {"cortar_amanha_tarde": ("cortar-amanha-tarde.ogg", 3), "preco_corte_barba": ("preco-corte-barba.ogg", 3),
+                "sabado_manha": ("sabado-manha.ogg", 4), "pedido_longo": ("pedido-longo.ogg", 28), "mudo": ("mudo.ogg", 5)}  # mudo: silencio
 
 
 def _local(nome):
-    """Audio real guardado (gravado pelo owner pela 145 e mantido fora do git): (url, segundos)."""
-    try:
-        d = json.load(open(LOCAL_MIDIA, encoding="utf-8"))[nome]
-    except (FileNotFoundError, KeyError):
-        raise SystemExit(f"sem '{nome}' em {LOCAL_MIDIA}: grave o audio pela 145 e registre a URL")
-    return d["url"], d["segundos"]
-
-
-def _midia_real(tipo, longo=False):
-    """URL de uma midia REAL ja recebida pela 145 (ainda dentro da retencao). Sem URL no repo: o storage traz caminho da empresa."""
-    lim = CFG["midia"]["audio_max_s"]
-    cond = f"AND midia_segundos {'>' if longo else '<='} {lim}" if tipo == "audio" else ""
-    r = sql(f"SELECT midia_url||'|'||coalesce(midia_segundos,0) FROM mensagens m JOIN contatos c ON c.id=m.contato_id WHERE m.tipo='{tipo}' "
-            f"AND m.direcao='entrada' AND m.midia_url LIKE 'https://{CFG['midia']['hosts_audio'][0]}/%' AND c.telefone NOT LIKE '+55000%' {cond} "
-            f"ORDER BY m.id DESC LIMIT 1;")
-    if not r:
-        raise SystemExit(f"sem {tipo} real dentro da retencao: mande um pela 145 e rode de novo")
-    u, seg = r.rsplit("|", 1)
-    return u, int(seg)
+    """Audio fixo de teste: (url, segundos)."""
+    arq, seg = AUDIOS_TESTE[nome]
+    return MIDIA_TESTE + arq, seg
 
 
 def evento_midia(n, url, segundos=5, legenda=None):
@@ -1005,7 +993,7 @@ NAO_ENT = lambda: (CFG["textos"]["midia_nao_entendida"], CFG["textos"]["continge
 
 
 def m1():
-    print("M1 (7.2.1) nota de voz real 'quero cortar o cabelo amanha de tarde': transcrita, resposta coerente, payload confere com evento-20")
+    print("M1 (7.2.1) nota de voz 'quero cortar amanha de tarde': transcrita, resposta coerente, payload confere com evento-20")
     url, seg = _local("cortar_amanha_tarde")
     semear(440, {"idCliente": FANTASMA, "cliente_nome": "Teste"})
     t = turno(440, evento_midia(440, url, seg))
@@ -1020,7 +1008,7 @@ def m1():
 
 def m2():
     print("M2 (7.2.2) audio + texto na mesma janela: um turno so, com os dois")
-    url, seg = _midia_real("audio")
+    url, seg = _local("cortar_amanha_tarde")
     semear(441, {"idCliente": FANTASMA, "cliente_nome": "Teste"})
     post(evento_midia(441, url, seg))
     t = turno(441, evento(441, "é pra amanhã"))
@@ -1031,7 +1019,7 @@ def m2():
 
 def m3():
     print("M3 (7.2.2) erro da OpenAI na transcricao: credencial invalida so no interpretar-midia de TESTE, restaurada no finally")
-    url, seg = _midia_real("audio")
+    url, seg = _local("cortar_amanha_tarde")
 
     def esperado(t):
         f = falhas(442)
@@ -1053,7 +1041,7 @@ def m4():
 
 def m5():
     print("M5 (7.4.2) reenvio do mesmo evento de midia: uma linha em mensagens")
-    url, seg = _midia_real("audio")
+    url, seg = _local("cortar_amanha_tarde")
     semear(444, {"idCliente": FANTASMA, "cliente_nome": "Teste"})
     corpo = evento_midia(444, url, seg)
     turno(444, corpo)
@@ -1083,8 +1071,8 @@ def m6(limite_s=420):
 
 
 def m7(n=20):
-    print(f"M7 (7.2.3) SC-005: {n} notas de voz curtas reais (reenvio do payload real), resposta <= 30 s apos a janela em 95%")
-    falados = [_local(k) for k in ("cortar_amanha_tarde", "preco_corte_barba", "sabado_manha", "pedido_25s")]
+    print(f"M7 (7.2.3) SC-005: {n} notas de voz curtas (arquivos fixos), resposta <= 30 s apos a janela em 95%")
+    falados = [_local(k) for k in ("cortar_amanha_tarde", "preco_corte_barba", "sabado_manha", "pedido_longo")]
     lat0 = len(_lat)
     for i in range(n):
         url, seg = falados[i % len(falados)]
@@ -1099,7 +1087,7 @@ def m7(n=20):
 
 
 def m8():
-    print("M8 (7.2.2) audio mudo real: sem transcricao, aviso de midia nao entendida")
+    print("M8 (7.2.2) audio mudo: sem transcricao, aviso de midia nao entendida")
     url, seg = _local("mudo")
     semear(446, {"idCliente": FANTASMA, "cliente_nome": "Teste"})
     t = turno(446, evento_midia(446, url, seg))

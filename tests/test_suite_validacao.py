@@ -420,7 +420,7 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
 
     def test_midia_de_teste_fixa_e_aceita_so_pelo_teste(self):
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        host = sv.MIDIA_TESTE.split("/")[2]
+        host = sv.sa.MIDIA_TESTE.split("/")[2]
         cfg = lambda amb: json.load(open(os.path.join(raiz, "config", "ambientes", f"{amb}.json"), encoding="utf-8"))["midia"]
         for k in ("hosts_audio", "hosts_imagem"):
             self.assertIn(host, cfg("integracao")[k])
@@ -428,8 +428,10 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         with mock.patch.object(sv.sa, "TOKEN", "t", create=True):
             urls = [sv.corpo_midia(511, t)[0]["mensagem"][0]["fileUrl"] for t in ("audio", "imagem")]
         for u in urls:  # o arquivo servido e o versionado em tests/fixtures/midia-teste
-            self.assertTrue(u.startswith(sv.MIDIA_TESTE))
+            self.assertTrue(u.startswith(sv.sa.MIDIA_TESTE))
             self.assertTrue(os.path.getsize(os.path.join(raiz, "tests", "fixtures", "midia-teste", u.split("?")[0].rsplit("/", 1)[1])) > 1000)
+        for arq, _ in sv.sa.AUDIOS_TESTE.values():  # audios do smoke-agente (m1-m10)
+            self.assertTrue(os.path.getsize(os.path.join(raiz, "tests", "fixtures", "midia-teste", arq)) > 1000)
 
     def test_referencia_tem_barbeiros_teste_funcionamento_e_loja(self):
         T = sv.sa.TESTE_ID
