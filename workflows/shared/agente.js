@@ -321,6 +321,18 @@ const BV_SAUDACAO = /^\s*(oi+e?|olá|ola|opa|bom dia|boa tarde|boa noite|e aí|e
 // Negacao ou espera na fala do cliente ("não quero mais", "espera", "tá caro, deixa"): nao confirma nada e nao pede confirmacao de novo.
 const BV_NAO = /(?:^|[^a-z])(?:nao|n|nem|nunca|espera|pera|calma|deixa|desist[a-z]*)(?:$|[^a-z])/;
 const bvNegou = (texto) => BV_NAO.test(bvNormalizarDescricao(String(texto || '')).toLowerCase());
+// Sim do cliente. "Obrigado" depois do resumo foi entendido como confirmacao e o agendamento foi criado (17/11): a barreira do sim das
+// ferramentas (bvgConfirmou, shared/graces.js) e condicao necessaria, nao suficiente; sim que nao esta na lista custa uma pergunta a
+// mais, um agendamento sem consentimento custa mais. Mora aqui desde 07/12 para o Preparar ler com a mesma regra o aceite da oferta
+// da equipe (bvSinaisTurno).
+const BV_SIM = /(?:^|[^a-z])(?:s|ss+|si+m+|isso|pode|podemos|confirm[a-z]*|fech[a-z]*|ok+|okay|blz|beleza|claro|certo|certinho|perfeito|otimo|show|top|bora|vamos|vamo|manda|marc[a-z]*|agend[a-z]*|remarc[a-z]*|quero|combinado|uhum|aham|ta|exat[a-z]*|corret[a-z]*|positivo|feito|demorou|yes|aceito|joia|por favor|com certeza|esta bom|tudo bem|tudo certo|de acordo|esse mesmo|essa mesma|isso mesmo|mais um)(?:$|[^a-z])/;
+const BV_EMOJI_SIM = /[👍👌✅🤝]/u;
+// A fala do turno como as regras do sim a leem: `cru` sem as marcas "[áudio transcrito]" (teto: a regex e quadratica em "[[[[") e
+// `t` sem acento, em minusculas e com a pontuacao.
+const bvFala = (texto) => { const cru = String(texto || '').slice(0, 600).replace(/\[[^\]]*\]/g, ' '); return { cru, t: bvNormalizarDescricao(cru).toLowerCase() }; };
+// Negacao ou espera ao lado do sim ("não quero mais", "espera, não marca ainda", "tá caro, deixa") tambem nao confirma (revisao de
+// seguranca, 19/11): a barreira nao pode devolver ao modelo, sozinho, justamente a recusa.
+const bvDisseSim = (texto) => { const { cru, t } = bvFala(texto); return !bvNegou(t) && (BV_SIM.test(t) || BV_EMOJI_SIM.test(cru)); };
 // Promessa sem entrega (R37, 19/11: 1 em 16): o modelo encerra o turno com "Vou consultar os horários... Só um momento." sem chamar a
 // ferramenta, e o cliente fica esperando. Quando a resposta promete verificar e nao pergunta nada, o bvCompor tira a promessa: fica o
 // que ela tiver de util e a lista que existir; sem nada, sai o pedido para o cliente repetir (textos.sem_entrega). Uma segunda passada
@@ -772,6 +784,30 @@ function bvPediuPessoa(texto) {
   return frases.length > 0 && frases.length <= 3 && frases.every((f) => BV_PEDIDOS_PESSOA.some((re) => re.test(f)));
 }
 
+// Sinais do turno (plano de 07/12, fase 0): calculados uma vez no Preparar e levados as ferramentas pelo fluxo (campo `sinais`, como o
+// `toque`), nunca pelo modelo. itens: mensagens do turno ({tipo, conteudo, recebida_em}); hist: mensagens da sessao; opcoes: a oferta
+// atual; fala: o que o cliente disse no turno; retorno: turno de retorno do atendimento humano.
+// - toque_com_id: toque resolvido para um id. O titulo repetido (o = null: dois cadastros com o mesmo nome) escolheu sem id certo e
+//   nao poupa o laco (PROD, 07/12: a lista saiu tres vezes e o laco transferiu no "Oi"). poupa: o toque com id poupa so a terceira vez.
+// - oferta_equipe_aceita: a ultima mensagem do agente ofereceu a equipe em pergunta e a fala, que chegou depois dela (sem corrida), diz
+//   sim sem negar. pediu_equipe: a fala cita equipe, atendente ou pessoa (o vocabulario do bvPediuPessoa, sem exigir a mensagem inteira).
+// - laco_ativo: a linha do laco sai neste turno. recebida_min: a chegada da primeira mensagem do turno (ISO).
+const BV_CITA_PESSOA = new RegExp(` ${BV_PESSOA} `);
+function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
+  const corrida = bvCorrida(itens, hist);
+  const toque_com_id = bvToques(itens, opcoes).some((x) => x.o != null);
+  const poupa = toque_com_id && bvVezesDaLista(hist, opcoes) < 3;
+  const ult = (Array.isArray(hist) ? hist : []).filter((h) => h && h.direcao === 'saida' && !h.equipe).pop();
+  const chegadas = (Array.isArray(itens) ? itens : []).map((i) => Date.parse(i && i.recebida_em)).filter(Number.isFinite);
+  return {
+    corrida, toque_com_id, poupa,
+    oferta_equipe_aceita: !corrida && !!ult && bvOfereceEquipe(ult.conteudo) && bvDisseSim(fala),
+    pediu_equipe: BV_CITA_PESSOA.test(` ${bvFala(fala).t.replace(/[^a-z0-9]+/g, ' ')} `),
+    laco_ativo: !corrida && !poupa && !retorno && !!bvLaco(hist, opcoes),
+    recebida_min: chegadas.length ? new Date(Math.min(...chegadas)).toISOString() : null,
+  };
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido };
+  module.exports = { bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM };
 }

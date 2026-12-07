@@ -7,7 +7,7 @@ if (typeof module !== 'undefined' && typeof bvMProgramar === 'undefined') Object
 
 const BVG_CAMPOS = ['operacao', 'contato_id', 'telefone', 'turno_id', 'ambiente', 'texto', 'id_opcao', 'id_opcao_servico',
   'id_opcao_barbeiro', 'qualquer', 'data', 'id_opcao_horario', 'id_opcao_agendamento', 'substitui_id_opcao_agendamento',
-  'proposta_id', 'nome', 'id_opcoes_servicos', 'id_opcoes_agendamentos', 'periodo', 'hora', 'a_partir', 'texto_cliente', 'nascimento', 'como_conheceu', 'motivo', 'toque'];
+  'proposta_id', 'nome', 'id_opcoes_servicos', 'id_opcoes_agendamentos', 'periodo', 'hora', 'a_partir', 'texto_cliente', 'nascimento', 'como_conheceu', 'motivo', 'toque', 'sinais'];
 const BVG_OPS = ['identificar_cliente', 'cadastrar_cliente', 'escolher_cliente', 'listar_servicos', 'listar_barbeiros',
   'horarios_livres', 'meus_agendamentos', 'agendar', 'reagendar', 'cancelar', 'funcionamento', 'transferir_atendimento'];
 // Motivos de transferir_atendimento (owner, 2026-11-16): a equipe atende nesta mesma conversa, entao em vez de mandar o cliente
@@ -62,13 +62,8 @@ function bvgDepoisDas(texto, hora) {
   return [...String(texto || '').matchAll(/(?:depois|a\s+partir|ap[oó]s)\s+(?:d[aeo]s?\s+|[aà]s?\s+)?(\d{1,2})(?!\d)/gi)].some((m) => Number(m[1]) % 12 === h % 12);
 }
 
-// "Obrigado" depois do resumo foi entendido como confirmacao e o agendamento foi criado (17/11). A fase 2 (proposta_id) so segue se a
-// fala do cliente no turno tem um sim; e condicao necessaria, nao suficiente: com um sim no texto, quem decide continua sendo o modelo.
-// Sim que nao esta na lista custa uma pergunta a mais ("posso confirmar?"); um agendamento sem consentimento custa mais.
-const BVG_SIM = /(?:^|[^a-z])(?:s|ss+|si+m+|isso|pode|podemos|confirm[a-z]*|fech[a-z]*|ok+|okay|blz|beleza|claro|certo|certinho|perfeito|otimo|show|top|bora|vamos|vamo|manda|marc[a-z]*|agend[a-z]*|remarc[a-z]*|quero|combinado|uhum|aham|ta|exat[a-z]*|corret[a-z]*|positivo|feito|demorou|yes|aceito|joia|por favor|com certeza|esta bom|tudo bem|tudo certo|de acordo|esse mesmo|essa mesma|isso mesmo|mais um)(?:$|[^a-z])/;
-// Negacao ou espera ao lado do sim ("não quero mais", "espera, não marca ainda", "tá caro, deixa") tambem nao confirma (revisao de
-// seguranca, 19/11): a barreira nao pode devolver ao modelo, sozinho, justamente a recusa.
-const BVG_EMOJI_SIM = /[👍👌✅🤝]/u;
+// O sim do cliente (BV_SIM, bvDisseSim, bvFala) mora em shared/agente.js desde 07/12: o Preparar le com a mesma regra o aceite da
+// oferta da equipe (bvSinaisTurno). A fase 2 (proposta_id) so segue se a fala do cliente no turno tem um sim (bvgConfirmou).
 // Cancelamento negado (27/11: revisao independente, com o "dito" como unica chave da proposta da lista). O texto chega sem acento
 // ("ñ" e "n") e com a pontuacao. "não" abreviado ("n", "nn", "naum") antes do verbo, ate duas palavras no meio, sem virgula
 // ("não vou poder ir, cancela" e "não, cancela" seguem cancelando); a mencao que nao e pedido ("antes de cancelar", "em vez de",
@@ -90,12 +85,8 @@ const BVG_CANCELA = /(?:^|[^a-z])(?:cancel(?:a+|a+r+|e+m?|o+)|desmarc(?:a+|a+r+|
 const BVG_PERGUNTA_CANCELAR = new RegExp(`(?:(?:^|[^a-z])(?:como|quando|por que|porque|pra que|para que|o que)(?=$|[^a-z])|${BVG_RAD_CANC}[a-z]*\\s+depois).*\\?[^a-z0-9]*$`);
 // soDito (so no cancelar): o sim generico nao vale, so o cancelamento dito ("cancela", "desmarca", o toque em "Cancelar mesmo"). E o que
 // a fase 2 exige da proposta que nasceu com a lista "Remarcar / Cancelar mesmo" (bvgFase2, cliente_nao_disse_cancelar).
-// A fala do turno como as regras do sim a leem: `cru` sem as marcas "[áudio transcrito]" (teto: a regex e quadratica em "[[[[") e
-// `t` sem acento, em minusculas e com a pontuacao.
-const bvgFala = (texto) => { const cru = String(texto || '').slice(0, 600).replace(/\[[^\]]*\]/g, ' '); return { cru, t: bvNormalizarDescricao(cru).toLowerCase() }; };
 function bvgConfirmou(texto, operacao, soDito) {
-  const { cru, t } = bvgFala(texto);
-  const sim = !bvNegou(t) && (BVG_SIM.test(t) || BVG_EMOJI_SIM.test(cru));
+  const sim = bvDisseSim(texto), { t } = bvFala(texto);
   if (operacao !== 'cancelar') return sim;
   // Cancelar: "cancela"/"desmarca" dito vale mesmo ao lado de "não quero remarcar" (a pergunta e "remarcar ou cancelar?", e ha quem
   // digite em vez de tocar); cancelamento negado ou desistencia nao vale.
@@ -115,10 +106,13 @@ function bvgConfirmou(texto, operacao, soDito) {
 // E a ultima volta desta regra por frase (owner, 28/11): o que ela nao alcanca esta em docs/melhorias-atendimento.md, "Limites".
 const BVG_ORACAO_CANC = new RegExp(`(?:(?:[a-z]+\\s+){0,2}|[a-z]+,\\s*)${BVG_RAD_CANC}[a-z]*`);
 function bvgCancelarSemSimAntes(texto) {
-  const { t } = bvgFala(texto), k = t.search(BVG_ORACAO_CANC);
-  return k >= 0 && !BVG_SIM.test(t.slice(0, k));
+  const { t } = bvFala(texto), k = t.search(BVG_ORACAO_CANC);
+  return k >= 0 && !BV_SIM.test(t.slice(0, k));
 }
 
+// Sinais do turno (bvSinaisTurno, shared/agente.js): vem do fluxo (Ferramenta transferir_atendimento e Transferir por limite, que
+// acrescenta origem: 'fluxo'), nunca do modelo. JSON invalido, ausente ou que nao e objeto vale {}.
+const bvgSinais = (s) => { try { const o = typeof s === 'string' ? JSON.parse(s) : s; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
 function bvGNormalizar(raw, cfg) {
   const r = raw && typeof raw === 'object' ? raw : {};
   if (Object.keys(r).some((k) => !BVG_CAMPOS.includes(k))) return { ok: false, resultado: bvgRecusa('campo_desconhecido', 'pedido inválido') };
@@ -129,6 +123,7 @@ function bvGNormalizar(raw, cfg) {
     v[k] = typeof x === 'string' ? x.trim() : x;
   }
   v.qualquer = v.qualquer === true || v.qualquer === 'true';
+  v.sinais = bvgSinais(v.sinais);
   if (v.motivo !== undefined) v.motivo = Object.prototype.hasOwnProperty.call(BVG_MOTIVOS, String(v.motivo)) ? String(v.motivo) : 'nao_resolvi';
   // Nascimento: o modelo as vezes repete o formato do cliente (DD/MM/AAAA) ou escreve "nao informado"; converte ou trata como ausente
   if (typeof v.nascimento === 'string') {

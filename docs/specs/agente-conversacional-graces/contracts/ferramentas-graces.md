@@ -9,6 +9,10 @@ Cada ferramenta é um nó `@n8n/n8n-nodes-langchain.toolWorkflow` 2.2 no `entreg
 para `{{BV:workflows_sub.bv_graces}}` com `workflowInputs.mappingMode:"defineBelow"` (padrão GOLD
 `sub/entregar-rajada.json:285-305`). Entradas **fixas** (vindas do fluxo, nunca do modelo):
 `operacao`, `contato_id`, `telefone`, `turno_id`, `ambiente`. Entradas do modelo via `$fromAI`.
+Sinais do turno (plano de 2026-12-07): `sinais` é um JSON calculado uma vez no `Preparar`
+(`bvSinaisTurno`, `shared/agente.js`) e levado pelo fluxo à `Ferramenta transferir_atendimento` e ao
+`Transferir por limite`, que acrescenta `origem: "fluxo"`. O `bv-graces` o lê em `i.sinais`
+(inválido ou ausente vale `{}`); o modelo nunca o preenche.
 O gatilho do `bv-graces` é `executeWorkflowTrigger` 1.1 com `inputSource:"workflowInputs"`.
 
 Base `https://{{BV:graces.host}}/public/v1`, header `X-Api-Key` por credencial Header Auth
