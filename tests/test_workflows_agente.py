@@ -377,7 +377,9 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("humanos: {{BV:graces.barbeiros_humanos}}", self.nos["Preparar"]["parameters"]["jsCode"])
         for a in ("integracao", "producao"):
             cfg = json.load(open(os.path.join(RAIZ, "config", "ambientes", f"{a}.json"), encoding="utf-8"))
-            self.assertIn({"id": "b623cd84-6068-4a57-9ce6-2f7d9a37a11e", "nome": "Jayme"}, cfg["graces"]["barbeiros_humanos"])
+            j = next(h for h in cfg["graces"]["barbeiros_humanos"] if h["id"] == "b623cd84-6068-4a57-9ce6-2f7d9a37a11e")
+            self.assertEqual(j["nome"], "Jayme")
+            self.assertLessEqual({"Jaime", "Jaimão"}, set(j["apelidos"]))  # 07/12 (175694): o apelido aciona as mesmas barreiras
         self.assertIn("humanos: {{BV:graces.barbeiros_humanos}}", ler("workflows/shared/config.js"))
         self.assertIn("textos: { encaminhar_equipe: '{{BV:textos.encaminhar_equipe}}' }", ler("workflows/shared/config.js"))  # texto da transferencia chega a ferramenta
 

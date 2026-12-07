@@ -100,7 +100,12 @@
     "barbeiros_humanos": [
       {
         "id": "b623cd84-6068-4a57-9ce6-2f7d9a37a11e",
-        "nome": "Jayme"
+        "nome": "Jayme",
+        "apelidos": [
+          "Jaime",
+          "Jaimão",
+          "Jaimao"
+        ]
       }
     ],
     "escrita_liberada": true,

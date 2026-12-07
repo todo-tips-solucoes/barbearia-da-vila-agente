@@ -11,12 +11,17 @@ const bvSegundaVez = (s) => BV_SEGUNDA_VEZ.test(bvNormalizarDescricao(s));
 
 // Clausula petrea (owner, 2026-11-14): barbeiro que so a equipe agenda (graces.barbeiros_humanos, hoje o Jayme) nunca e
 // listado nem agendado pelo agente, nem para contato de teste. Casa pelo id ou pelo nome como palavra no nome/apelido.
+// Os apelidos do config valem como o nome (PROD 07/12, 175694: "Jaime" nao casava com "Jayme"). Recebe dado de barbeiro ou texto do
+// agente, nunca a fala do cliente: "Jaimão, bom dia, confirma meu horário" era o chamamento de um cliente de outro barbeiro (175066).
+// shortcut: no texto do agente (Compor, turno de retorno) o cliente chamado pelo apelido ("Oi, Jaime!") tambem casa e a resposta vira o
+// texto fixo; tirar o nome do cliente do texto antes, se aparecer em PROD.
 const bvNomeBarb = (t) => bvNormalizarDescricao(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function bvBarbeiroHumano(b, humanos) {
   if (!b || typeof b !== 'object') return null;
   const id = String(b.id || b.idProfissional || '');
   const txt = ` ${bvNomeBarb(`${b.nome || ''} ${b.apelido || ''} ${b.profissional || ''} ${b.barbeiro || ''}`)} `;
-  return (Array.isArray(humanos) ? humanos : []).find((h) => h && ((h.id && h.id === id) || (h.nome && txt.includes(` ${bvNomeBarb(h.nome)} `)))) || null;
+  return (Array.isArray(humanos) ? humanos : []).find((h) => h && ((h.id && h.id === id)
+    || [h.nome, ...(Array.isArray(h.apelidos) ? h.apelidos : [])].some((n) => bvNomeBarb(n) && txt.includes(` ${bvNomeBarb(n)} `)))) || null;
 }
 
 // FR-012: barbeiro de teste (id fixo OU "TESTE" no nome/apelido) nunca chega ao modelo.
@@ -543,10 +548,11 @@ function bvDigitacaoMs(texto, cfg) {
 
 // Barbeiro antes dos horarios (owner, 2026-11-14: cliente novo recebeu os horarios do Kiel sem escolher) e barbeiros so da equipe.
 function bvRegraBarbeiros(cfg) {
-  const hs = ((cfg.graces || {}).humanos || []).map((h) => h && h.nome).filter(Boolean);
+  const hs = ((cfg.graces || {}).humanos || []).filter((h) => h && h.nome)
+    .map((h) => h.nome + (Array.isArray(h.apelidos) && h.apelidos.length ? ` (apelidos: ${h.apelidos.join(', ')})` : ''));
   return 'Barbeiro: antes de buscar horários de um serviço, se o cliente não disse o barbeiro nem que tanto faz e o contexto não trouxer o barbeiro de costume do cliente, pergunte o barbeiro de preferência mandando a lista (listar_barbeiros); use qualquer=true só quando ele disser que tanto faz ou perguntar quem tem horário. '
     + 'O cliente pode chamar o barbeiro pelo nome de registro (tambem_chamado em listar_barbeiros; "também chamado" na última oferta): é o mesmo barbeiro, siga com o id dele sem perguntar de novo e, ao falar, use só o nome da lista, sem explicar a diferença de nomes nem falar em cadastro ou agenda. '
-    + (hs.length ? `Barbeiros que só a equipe agenda (dado): ${hs.join(', ')}. Nunca os mostre e nunca busque nem agende horário com eles; se o cliente quiser cortar com um deles, chame transferir_atendimento, sem perguntar antes (a resposta é só o texto que ela devolve); sem cadastro, faça o cadastro antes; mas quem diz que já é cliente (da loja ou desse barbeiro) não é cadastrado: nesse caso chame transferir_atendimento com motivo ja_cliente, como manda o contexto. Vale também para remarcar um agendamento que já é com um deles: transfira em vez de buscar; cancelar segue o fluxo normal. ` : '');
+    + (hs.length ? `Barbeiros que só a equipe agenda (dado): ${hs.join(', ')}. Nunca os mostre e nunca busque nem agende horário com eles; eles não aparecem em listar_barbeiros, e o pedido pelo nome ou pelo apelido de um deles não é barbeiro desconhecido: nunca diga que não o encontrou nem ofereça outro barbeiro no lugar. Se o cliente quiser cortar com um deles, chame transferir_atendimento, sem perguntar antes (a resposta é só o texto que ela devolve); sem cadastro, faça o cadastro antes; mas quem diz que já é cliente (da loja ou desse barbeiro) não é cadastrado: nesse caso chame transferir_atendimento com motivo ja_cliente, como manda o contexto. O nome dito só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário com ele. Vale também para remarcar um agendamento que já é com um deles: transfira em vez de buscar; cancelar segue o fluxo normal. ` : '');
 }
 
 // FR-014, FR-026. Dado da Graces e fala do cliente entram como DADO, nunca como instrucao.
