@@ -28,7 +28,8 @@ Medição de formato em 07/12, só GET na Graces de PROD, com o cadastro fictíc
 
 - Só o celular antigo (6 a 9 depois do DDD) ganha o 9. Um fixo com WhatsApp (2 a 5) viraria o número de outra pessoa, que
   poderia ter cadastro: o agente mostraria os agendamentos dela.
-- DDD inválido (o `00` dos contatos simulados da suíte) e número fora do padrão brasileiro seguem só em dígitos.
+- DDD inválido (o `00` dos contatos simulados da suíte) e número fora do padrão brasileiro seguem só em dígitos, sem tirar o
+  `55`: busca igual à do develop (sem o DDI ficaria `00000000xxx`, e a Graces responderia 400).
 - A segunda busca que falha (erro da Graces) não conclui "sem cadastro": devolve a falha, como a primeira.
 - Fora do escopo: o convite de volta (`Pedir cliente` do `bv-mensagens`) e a conciliação dos lembretes seguem como estão (ver
   `review.md`).

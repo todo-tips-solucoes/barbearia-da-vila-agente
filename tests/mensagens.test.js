@@ -785,10 +785,11 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
     ['+5511999998888', '11999998888'], ['11999998888', '11999998888'], ['(11) 99999-8888', '11999998888'], // ja com o 9
     ['555588887777', '55988887777'], ['5555988887777', '55988887777'], ['55988887777', '55988887777'], // DDD 55 (RS) com e sem DDI
     ['+551133334444', '1133334444'], ['1155554444', '1155554444'], // fixo (2 a 5 depois do DDD) nao ganha o 9: seria outra pessoa
-    ['+5500000000001', '00000000001'], ['+14155550100', '14155550100'], [null, ''], [undefined, ''], // simulado da suite, estrangeiro, vazio
+    ['+5500000000001', '5500000000001'], ['+14155550100', '14155550100'], [null, ''], [undefined, ''], // simulado da suite, estrangeiro, vazio
   ];
   for (const [t, c] of casos) assert.equal(bvMCelular(t), c, String(t));
   assert.equal(bvMSemDdi('+551188887777'), '1188887777'); // o numero como veio, sem o DDI (2a busca)
   assert.equal(bvMSemDdi('+5511999998888'), bvMCelular('+5511999998888')); // com o 9 os dois coincidem: nao ha 2a busca
+  assert.equal(bvMSemDdi('+5500000000500'), '5500000000500'); // DDD 00 (simulado da suite): o 55 fica; sem ele a Graces responde 400
   console.log('mensagens.test.js celular para a Graces ok');
 }

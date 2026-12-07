@@ -2,7 +2,7 @@
 
 ## Como
 
-- `workflows/shared/mensagens.js`: `bvMSemDdi` (só dígitos, sem o `55` de um número de 12 ou 13 dígitos) e `bvMCelular` (o
+- `workflows/shared/mensagens.js`: `bvMSemDdi` (só dígitos, sem o `55` de um número de 12 ou 13 dígitos com DDD válido) e `bvMCelular` (o
   anterior, com o 9 depois do DDD no celular antigo). Ficam ao lado do `bvMDig`, que os lembretes usam, e são construídos com
   ele. Os nós do `bv-graces` já incluem `mensagens.js` antes de `graces.js`, e `graces.js` já o carrega nos testes.
 - `workflows/shared/graces.js`:
@@ -29,4 +29,5 @@
 - `tests/graces.test.js`: caso 174158 com números fictícios na identificação, no `meus_agendamentos` e no cadastro; segunda
   busca vazia, achando o cadastro antigo e falhando; número já com o 9 e fixo sem segunda busca.
 - `tests/test_workflows_agente.py`: o celular buscado é sempre o do WhatsApp (`bvgReqCelular(i.telefone`), 3 usos.
-- Sem roteiro: a suíte usa números simulados (DDD `00`), que não mudam.
+- Sem roteiro: a suíte usa números simulados (DDD `00`), que seguem com o `55` e são buscados como no develop (testado em
+  `mensagens.test.js` e `graces.test.js`).

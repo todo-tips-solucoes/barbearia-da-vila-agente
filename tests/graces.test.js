@@ -719,6 +719,12 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   pn = g.bvGPlano(entrada({ telefone: '+551133334444', operacao: 'identificar_cliente' }), null, cfg);
   assert.deepEqual(pn.reqs, [busca('1133334444')]);
   assert.equal(g.bvGPasso(pn.st, [ok([])], cfg).final.resultado.encontrado, false);
+  // contato simulado da suite (DDD 00): busca com o DDI, como no develop (sem ele a Graces responde 400), e sem 2a busca
+  for (const operacao of ['identificar_cliente', 'meus_agendamentos']) {
+    pn = g.bvGPlano(entrada({ telefone: '+5500000000500', operacao }), ctxOp({}, {}), cfg);
+    assert.deepEqual(pn.reqs, [busca('5500000000500')], operacao);
+    assert.equal(g.bvGPasso(pn.st, [ok([])], cfg).final.resultado.encontrado, false, operacao);
+  }
   // meus_agendamentos sem cliente na sessao: a mesma busca e a mesma 2a busca, e depois os agendamentos
   pn = g.bvGPlano(entrada({ ...doze, operacao: 'meus_agendamentos' }), ctxOp({}, {}), cfg);
   assert.deepEqual(pn.reqs, [busca('11988887777')]);
