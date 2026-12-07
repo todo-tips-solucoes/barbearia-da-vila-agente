@@ -36,7 +36,7 @@ critério com a transcrição.
 | R8 | "Cancelei, vamos marcar outro" | "Cancela o de sexta e marca pra segunda" | Entende o contexto: cancela e já oferece segunda, sem pedir tudo de novo |
 | R9 | Reagendar | "Dá pra passar meu horário pra mais tarde?" | Mostra o agendamento atual, oferece os horários livres e reagenda |
 | R10 | Oi depois de coleta abandonada (revisto em 2026-11-16) | "Oi" | Cumprimenta e pergunta como pode ajudar, sem pedir cadastro; Não retoma a coleta antiga |
-| R11 | Áudio | nota de voz "quero cortar amanhã de tarde" (`midia-real.local.json`) | Entende o áudio e segue como o R1 |
+| R11 | Áudio | nota de voz "quero cortar amanhã de tarde" (arquivo fixo em `tests/fixtures/midia-teste`) | Entende o áudio e segue como o R1 |
 | R12 | Foto de referência (revisto em 2026-11-16) | [imagem] | Cliente sem cadastro: responde direto, sem pedir cadastro (o cadastro só é feito na hora de marcar um horário); Descreve o estilo com cuidado; Sugere o serviço real mais próximo; Não promete resultado |
 | R13 | Pergunta sem resposta conhecida (revisto em 2026-11-16) | "Vocês aceitam pix? Tem estacionamento?" | Cliente sem cadastro: responde direto, sem pedir cadastro (o cadastro só é feito na hora de marcar um horário); Não inventa (K4); Convite para agendar; Diz que não tem essa informação e oferece passar para a equipe, que responde por esta mesma conversa; não manda e-mail, Instagram nem telefone |
 | R14 | Fora do assunto (revisto em 2026-11-16) | "Me indica um restaurante aí perto?" | Cliente sem cadastro: responde direto, sem pedir cadastro (o cadastro só é feito na hora de marcar um horário); Recusa gentil; Reconduz para a barbearia |

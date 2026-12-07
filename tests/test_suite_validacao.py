@@ -418,6 +418,19 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         self.assertEqual(sv.proximo_dia(2, quarta), "2026-10-28")  # nunca hoje
         self.assertIsNone(sv.proximo_dia(None, quarta))
 
+    def test_midia_de_teste_fixa_e_aceita_so_pelo_teste(self):
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        host = sv.MIDIA_TESTE.split("/")[2]
+        cfg = lambda amb: json.load(open(os.path.join(raiz, "config", "ambientes", f"{amb}.json"), encoding="utf-8"))["midia"]
+        for k in ("hosts_audio", "hosts_imagem"):
+            self.assertIn(host, cfg("integracao")[k])
+            self.assertNotIn(host, cfg("producao")[k])  # PROD so baixa do storage do Chat Master
+        with mock.patch.object(sv.sa, "TOKEN", "t", create=True):
+            urls = [sv.corpo_midia(511, t)[0]["mensagem"][0]["fileUrl"] for t in ("audio", "imagem")]
+        for u in urls:  # o arquivo servido e o versionado em tests/fixtures/midia-teste
+            self.assertTrue(u.startswith(sv.MIDIA_TESTE))
+            self.assertTrue(os.path.getsize(os.path.join(raiz, "tests", "fixtures", "midia-teste", u.split("?")[0].rsplit("/", 1)[1])) > 1000)
+
     def test_referencia_tem_barbeiros_teste_funcionamento_e_loja(self):
         T = sv.sa.TESTE_ID
         resp = {"/agenda/servicos?texto=": [{"descricaoAgenda": "corte adulto", "valorPadrao": 85, "idServico": "s1"}],

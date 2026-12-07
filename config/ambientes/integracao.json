@@ -79,10 +79,12 @@
   },
   "midia": {
     "hosts_audio": [
-      "object.ce1.eveo.com.br"
+      "object.ce1.eveo.com.br",
+      "n8nv.todo-tips.com"
     ],
     "hosts_imagem": [
-      "object.ce1.eveo.com.br"
+      "object.ce1.eveo.com.br",
+      "n8nv.todo-tips.com"
     ],
     "mimes_audio": [
       "audio/ogg"
