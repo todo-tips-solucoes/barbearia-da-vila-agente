@@ -273,6 +273,7 @@
   "alerta": {
     "contato": "5511967296849",
     "falhas_agente_limiar": 3,
+    "envio_falhou_limiar": 1,
     "janela_min": 10,
     "repetir_min": 60,
     "reserva": {

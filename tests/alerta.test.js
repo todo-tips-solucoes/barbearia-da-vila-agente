@@ -16,6 +16,16 @@ assert.match(bvAlertaDecidir(0, cfg, null, 1)[0].texto, /PROD.*1 lembrete\(s\) d
 // conexao da loja fora: as listas falham por causa dela e o alerta e um por queda (owner, 22/11); o tipo lembrete nao sai junto
 assert.deepEqual(bvAlertaDecidir(5, cfg, 'DISCONNECTED', 3).map((a) => [a.tipo, a.reserva]), [['whatsapp', true], ['agente', true]]);
 assert.deepEqual(bvAlertaDecidir(0, cfg, 'AUSENTE', 3).map((a) => a.tipo), ['whatsapp']);
+// resposta nao entregue (P3, 08/12): uma com escrita feita ja avisa; sem escrita nao avisa; agente_falhou segue com limiar 3
+const cfgE = { ...cfg, envio_limiar: 1 };
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 2, escrita: 0 }), []);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, null), []);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0), []);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 2, escrita: 1 }).map((a) => [a.tipo, a.reserva]), [['envio', false]]);
+assert.match(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 2, escrita: 1 })[0].texto, /PROD.*2 resposta\(s\).*10 min, 1 em turno com escrita/);
+assert.deepEqual(bvAlertaDecidir(2, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }), []);
+assert.deepEqual(bvAlertaDecidir(3, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }).map((a) => a.tipo), ['agente']);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'DISCONNECTED', 0, { total: 5, escrita: 5 }).map((a) => a.tipo), ['whatsapp']); // queda da conexao: um alerta so
 // mesmo tipo so de hora em hora; tipos diferentes nao se bloqueiam
 const est = {};
 const t0 = 1_000_000_000_000;
