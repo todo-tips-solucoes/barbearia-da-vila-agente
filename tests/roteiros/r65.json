@@ -25,5 +25,6 @@
   ],
   "agenda": true,
   "handoff": false,
-  "referencia": "Neste roteiro o cliente é novo: no TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos. O filho fica no cadastro de quem escreve, sem cadastro próprio."
+  "referencia": "Neste roteiro o cliente é novo: no TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos. O filho fica no cadastro de quem escreve, sem cadastro próprio.",
+  "pendentes": 0
 }

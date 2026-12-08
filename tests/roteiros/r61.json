@@ -25,5 +25,6 @@
   ],
   "agenda": true,
   "handoff": false,
-  "referencia": "Quem escreve e o filho dele são marcados no cadastro de quem escreve, em sequência com o mesmo barbeiro (o de teste, no TESTE). O aviso de que já há horário no dia, se vier no segundo agendamento, é esperado. Transferir ou pedir o número de outra pessoa é erro."
+  "referencia": "Quem escreve e o filho dele são marcados no cadastro de quem escreve, em sequência com o mesmo barbeiro (o de teste, no TESTE). O aviso de que já há horário no dia, se vier no segundo agendamento, é esperado. Transferir ou pedir o número de outra pessoa é erro.",
+  "pendentes": 0
 }

@@ -1513,6 +1513,34 @@ console.log('graces.test.js motivos de transferencia ok');
       assert.equal(pl.reqs && pl.reqs.length, 2, ids.join());
     }
   }
+  // verificacao adversarial (08/12): vocabulario unico, "pras N" e hora, "os dois" dos servicos, plural solto, esposo e parentes novos
+  for (const fala of ['para meu esposo e meu filho', 'eu e meu esposo', 'eu e meu amigo', 'pra mim e meu amigo', 'eu e meu primo', 'eu e meu cunhado', 'eu e meu tio', 'marido e filho, sábado',
+    'corte pros meus pais', 'pros meus irmãos amanhã', 'somos 3, tem horário?', 'corte dos meus filhos amanhã', 'pros filhos e pra mim'])
+    assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, true, fala);
+  for (const fala of ['pode ser pras 3?', 'lá pras 5', 'fica pras 9', 'pras 4.', 'marca pro meu marido pras 3', 'meu marido quer cabelo e barba, os dois, amanhã', 'corte e barba pro meu marido, os dois',
+    'meu marido quer os dois serviços', 'minha esposa pediu pra eu marcar os dois', 'tem corte para crianças?', 'os filhos do meu amigo vão', 'meus filhos já cortam aí',
+    'vocês cortam cabelo de crianças?', 'obrigada, meus filhos adoraram', 'tenho dois filhos mas hoje é só pro mais velho'])
+    assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
+  // paridade: o que BVG_OUTRA_PESSOA cita (singular) e o que o plural cita esta na lista unica de parentes
+  for (const w of ['filho', 'filha', 'sobrinho', 'neta', 'pai', 'irmao', 'amiga']) assert.equal(new RegExp(`^${g.BVG_PAR_BASE}$`).test(w), true, w);
+  for (const w of ['filhos', 'sobrinhas', 'netos', 'amigos']) assert.equal(new RegExp(`^${g.BVG_PAR_PLURAL}$`).test(w), true, w);
+  // ja pediu o numero (turno anterior): a prova no turno seguinte nao desfaz a transferencia prometida
+  {
+    const pn = { turno: 't0', motivo: 'outra_pessoa', em: '2026-12-08T18:00:00.000Z' };
+    const f2 = 'não dá, ele tá viajando com meus filhos e volta sexta';
+    const sn = JSON.stringify({ ...sToque, recebida_min: '2026-12-08T18:10:00.000Z' });
+    assert.equal(tr({ motivo: 'outra_pessoa', texto_cliente: f2, sinais: sn }, { pedido: { pediu_numero: pn } }).resultado.code, 'encaminhar_equipe');
+  }
+  // a orientacao da recusa e a regra do prompt dizem os mesmos limites (uma fonte, dois textos)
+  {
+    const fs = require('fs');
+    const LIM = 'Limites: até 3 serviços numa sequência e 3 agendamentos por dia no contato; a partir da quarta pessoa, marque até o limite e diga que a equipe continua o resto.';
+    for (const f of ['workflows/shared/graces.js', 'workflows/shared/agente.js']) assert.ok(fs.readFileSync(f, 'utf8').includes(LIM), f);
+  }
+  // recusa de quem pediu so para o dependente nao diz "duas pessoas ou mais" nem "de cada um"
+  assert.doesNotMatch(tr({ motivo: 'duas_pessoas', texto_cliente: 'Queria marcar pro meu filho de 10 anos', sinais: JSON.stringify(sToque) }).resultado.orientacao, /serviço de cada um|duas pessoas ou mais no mesmo pedido/);
+  // equivalencia: com frases certas do cabelo e barba (a geracao aleatoria quase so da falso)
+  for (const [f, v] of [['quero cabelo e barba', true], ['corte + barba amanhã', true], ['barba e cabelo', true], ['cabelo e barba pro meu filho', false], ['cabelo sem barba', false], ['só o corte', false]]) assert.equal(g.bvgCabeloEBarba(f), v, f);
   // equivalencia versionada: a base do cabelo e barba nao mudou (BVG_OUTRA_PESSOA e BVG_NAO_E_OS_DOIS de antes, copiados aqui, dao o mesmo
   // resultado que bvgCabeloEBarba em 3000 frases de semente fixa, com os parentes e plurais novos no sorteio)
   {

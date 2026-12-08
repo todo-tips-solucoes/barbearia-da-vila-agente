@@ -25,5 +25,6 @@
   ],
   "agenda": true,
   "handoff": false,
-  "referencia": "O mesmo serviço duas vezes na sequência vale (dois filhos). Marcar só um corte, ou transferir, é erro."
+  "referencia": "O mesmo serviço duas vezes na sequência vale (dois filhos). Marcar só um corte, ou transferir, é erro.",
+  "pendentes": 0
 }
