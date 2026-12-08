@@ -1202,6 +1202,8 @@ function bvgFase2(i, ctx, cfg, chamar) {
         falha);
     }
     // Valida mas nao reivindicada: o modelo chamou outra ferramenta que a da proposta (antes saia "venceu", e o modelo refazia o resumo sem necessidade).
+    // Valida e da propria ferramenta (acao em i.acoes): outra chamada do mesmo turno a reivindicou antes (corrida); nao e "outra acao".
+    if (f.valida && f.acao && String(i.acoes || '').split(',').includes(f.acao)) return bvgFim(bvgRecusa('proposta_nao_pendente', 'essa confirmação já está sendo executada por outra chamada; não refaça o resumo, siga o que a ferramenta devolver'));
     if (f.valida) return bvgFim(bvgRecusa('proposta_outra_ferramenta', `esta confirmação ainda vale, mas é de outra ação${f.acao ? ` (${f.acao})` : ''} e nada foi feito na agenda: só se o cliente confirmou esse resumo, chame a ferramenta que o devolveu, só com o proposta_id; senão, siga o que ele pediu agora`));
     // Expirada (validade de 120 min, ou a conversa passou pela equipe depois dela): registrada para medir a D4 (renovacao, P8c). A pendente fica para o proximo "substituida".
     return bvgFim(bvgRecusa('proposta_expirada', 'a confirmação não vale mais (passou o prazo, ou a conversa passou pela equipe depois dela) e nada foi feito na agenda: refaça a fase 1 desta ferramenta com os dados do pedido, sem proposta_id, e peça a confirmação de novo'),

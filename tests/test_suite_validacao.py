@@ -590,5 +590,13 @@ class NomeDoContato(unittest.TestCase):  # R58 (07/12, D5): contato simulado do 
             self.assertTrue(sv.nome_cm_da_graces({"name": ""}))  # sem cadastro lido nao aprova
 
 
+class EnvelhecerP8b(unittest.TestCase):
+    def test_envelhecer_recua_transferencia_lembrete_e_retomada(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "suite-validacao.py"), encoding="utf-8").read()
+        corpo = src.split("def _envelhecer", 1)[1].split("\ndef ", 1)[0]
+        for t in ("UPDATE handoffs SET iniciado_em", "UPDATE mensagens_agendadas SET enviada_em", "UPDATE conversas SET retomada_em"):
+            self.assertIn(t, corpo)
+
+
 if __name__ == "__main__":
     unittest.main()

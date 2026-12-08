@@ -938,6 +938,10 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         self.assertEqual((ctx.count(guarda), ler.count(guarda)), (1, 1))
         self.assertEqual(ctx.count("handoffs"), 1)
         self.assertEqual(ler.count("handoffs"), 1)
+        # a retomada (bv-mensagens) le a proposta em pauta duas vezes (o gatilho e o texto); as duas com a mesma guarda
+        men = json.load(open(os.path.join(RAIZ, "workflows/bv-mensagens.json"), encoding="utf-8"))
+        men = next(n for n in men["nodes"] if n["name"] == "Reivindicar retomadas")["parameters"]["query"]
+        self.assertEqual((men.count(guarda), men.count("handoffs")), (2, 2))
         # a guarda vale tambem para a proposta que a retomada manteve (esta dentro do AND, fora do OR da validade)
         self.assertIn(")) AND " + guarda + "), k AS", ctx)
 

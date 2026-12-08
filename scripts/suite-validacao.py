@@ -360,7 +360,10 @@ def _envelhecer(n, iv):
     sa.sql(f"UPDATE mensagens SET criado_em = criado_em - {iv} WHERE contato_id={c}; "
            f"UPDATE conversas SET ultima_entrada_em = ultima_entrada_em - {iv}, sessao_iniciada_em = sessao_iniciada_em - {iv} WHERE contato_id={c}; "
            f"UPDATE propostas SET criada_em = criada_em - {iv}, atualizada_em = atualizada_em - {iv} WHERE contato_id={c}; "
-           f"UPDATE turnos SET iniciado_em = iniciado_em - {iv}, concluido_em = concluido_em - {iv} WHERE contato_id={c};")
+           f"UPDATE turnos SET iniciado_em = iniciado_em - {iv}, concluido_em = concluido_em - {iv} WHERE contato_id={c}; "
+           f"UPDATE handoffs SET iniciado_em = iniciado_em - {iv} WHERE contato_id={c}; "
+           f"UPDATE mensagens_agendadas SET enviada_em = enviada_em - {iv} WHERE contato_id={c}; "
+           f"UPDATE conversas SET retomada_em = retomada_em - {iv} WHERE contato_id={c};")
 
 
 def passar_minutos(ex, n, minutos, parar):
