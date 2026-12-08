@@ -2291,7 +2291,8 @@ console.log('graces.test.js segunda analise ok');
     assert.equal(fz.efeitos.opcoes, undefined);
     // com um resultado so a oferta tambem fica (PROD, 07/12); com dois ou mais, vira a lista
     const fa = g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }])], cfg).final;
-    assert.deepEqual([fa.resultado.orientacao, fa.resultado.servicos.length, fa.efeitos.opcoes], [undefined, 1, undefined]);
+    assert.deepEqual([fa.resultado.servicos.length, fa.efeitos.opcoes], [1, undefined]);
+    assert.match(fa.resultado.orientacao, /^um serviço só com esse termo, e ele não vai em lista/);
     const f2 = g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }, { idServico: 'b2', descricaoAgenda: 'barba simples', valorPadrao: 50 }])], cfg).final;
     assert.equal(f2.efeitos.opcoes.itens.length, 2);
   }
@@ -3975,12 +3976,13 @@ console.log('graces.test.js segunda analise ok');
   const f = passo({ operacao: 'listar_servicos', texto: 'infantil' }, ctx1, (reqs) => reqs.map(() => ok([INF, INF2])));
   assert.deepEqual(f.resultado.servicos, [{ id: 's3', nome: 'Corte Infantil ate 11 anos', preco: 65 }]); // o "2a vez" sai: sobra um
   assert.equal(f.efeitos.opcoes, undefined);
+  assert.match(f.resultado.orientacao, /não vai em lista: diga o nome dele no texto/); // R6, 08/12: sem o aviso saía "o serviço é este:"
   assert.deepEqual(f.efeitos.pedido.servicos_vistos.map((x) => x.id), ['s1', 's2', 's3']);
   assert.equal(f.efeitos.pedido.servico_consultado, 's3'); // vai ao contexto do turno seguinte (bvContextoPedido)
   assert.match(a.bvContextoPedido({ ...ctx1.pedido, ...f.efeitos.pedido }, false, a.bvNeutralizar), /s3 = Corte Infantil ate 11 anos/);
   // lista de dois ou mais: vira oferta e a marca sai; sem resultado, nada muda
   const f2 = passo({ operacao: 'listar_servicos', texto: 'infantil' }, ctx1, (reqs) => reqs.map(() => ok([INF, { ...INF, idServico: 'outro', descricaoAgenda: 'Corte Infantil com desenho' }])));
-  assert.deepEqual([f2.efeitos.opcoes.itens.length, f2.efeitos.pedido.servico_consultado], [2, null]);
+  assert.deepEqual([f2.efeitos.opcoes.itens.length, f2.efeitos.pedido.servico_consultado, f2.resultado.orientacao], [2, null, undefined]);
   const f0 = passo({ operacao: 'listar_servicos', texto: 'infantil' }, ctx1, (reqs) => reqs.map(() => ok([])));
   assert.deepEqual([f0.efeitos.opcoes, 'servico_consultado' in f0.efeitos.pedido], [undefined, false]);
   const PERG = 'Qual horário fica melhor para vocês hoje?';
