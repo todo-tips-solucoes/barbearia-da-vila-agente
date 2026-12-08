@@ -1999,6 +1999,19 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
   - **Limites:** falas fora do vocabulário ("eu e meu pai", sem "pro" ou "do") custam uma pergunta a mais: a ferramenta manda oferecer a equipe, e o sim transfere.
   - **Rodada 2 (08/12, `docs/specs/ajuste-transferencias-r2/`):** o R6 ("Queria marcar pro meu filho de 10 anos") regrediu: a frase "Pedido só para o dependente, sem o titular, segue a regra \"Outra pessoa\"" levava o modelo ao motivo `outra_pessoa` e à resposta que pede o número do cadastro de quem vai ser atendido (5 de 8 na sonda direta; 0 de 8 antes do #321). A frase passa a dizer que o dependente sem cadastro próprio segue no cadastro do titular, sem citar a outra regra. Em código, a prova do `duas_pessoas` passa a exigir quem escreve e a outra pessoa na mesma fala (`cita_duas_pessoas`: "pra mim e pro meu filho", "eu e minha filha", "pros dois", "do pai e corte do filho"); só o dependente não transfere, e a recusa lembra o cadastro do titular.
 
+### F7: lista de barbeiros sob pergunta de dia ou horário (P5, `docs/specs/lista-barbeiros-pergunta-horario/`)
+
+- **Causa (C1 e C2, PROD 07 e 08/12, casos 175832, 175849 e 175871):**
+  - `bvCompor` anexava a lista da oferta de barbeiro a qualquer texto do modelo com `ofertaNova` ou `repetePergunta`, sem olhar o assunto: a pergunta "qual horário?" saía com a lista de barbeiros (6 de 14 listas observadas).
+  - A segunda lista fazia `bvVezesDaLista` chegar a 2 e ligava `laco_ativo`, e o `nao_resolvi` saía sem a oferta da equipe. No Compor, `repete` não olhava toque nem corrida.
+- **Correção:**
+  - `bvAssuntoPergunta` e `bvListaCabe` (`workflows/shared/agente.js`), no ponto único que monta os ids da lista: olha todas as perguntas do texto; a lista de barbeiro fica se alguma fala de barbeiro, profissional, "quem", "com qual" ou "qual deles", e só cai quando alguma liga qual, quais ou que a dia, horário, hora ou data (ou diz "quando"). Os outros tipos de oferta e o texto sem pergunta ficam como estavam.
+  - A lista retirada não se perde: no Compor, oferta de barbeiro nunca enviada (`bvVezesDaLista === 0`) com pergunta de barbeiro conta como nova (`pendente`), e a lista sai no turno em que cabe.
+  - `bvCorrida` vira a constante `corrida` do Compor, usada no `repete` e no `laco`; `repete` ganha `!corrida && !Preparar.escolheu_opcao`.
+  - `CONTATOS_LIVRES` da suíte ganha `470` a `479`: com o R69 os 30 contatos simulados acabaram.
+- **Limite:** regra por palavras sobre o texto do modelo; pergunta de barbeiro escrita sem as palavras previstas perde a lista naquele turno. Acompanhar depois do deploy. O cliente do padrão 175849 passa por um turno a mais (a oferta da equipe).
+- **Prova prevista no TESTE:** R69, 8 repetições (mínimo 7); R38 e o roteiro do laço (R30), 6 repetições cada.
+
 ### Validação no TESTE (07 e 08/12)
 
 - **Base (07/12, `develop` 849bc9c):** suíte completa com 52 de 53.

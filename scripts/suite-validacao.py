@@ -55,7 +55,7 @@ CRITERIOS = {
 SEGREDOS = ("CHATMASTER_TOKEN_TESTE", "OPENAI_API_KEY", "OPENAI_API_KEY_TESTE", "GRACES_API_KEY", "N8N_API_KEY")
 # smoke-mensagens usa os contatos 505-509: sem agendamento aloca-se 510-519 e, passando de 10 roteiros, 490-499
 # (dec: evita colisao e limpeza cruzada entre os dois smokes; >= 520 e o telefone do cliente de teste)
-CONTATOS_LIVRES = [*range(510, 520), *range(490, 500), *range(480, 490)]
+CONTATOS_LIVRES = [*range(510, 520), *range(490, 500), *range(480, 490), *range(470, 480)]
 FILA_HUMANA = sa.CFG["handoff"]["setor_id"]
 FILA_AGENDA = 520
 # R58 (nome do contato, D5): contato simulado da conta do Chat Master do TESTE, criado na medicao da F2 (07/12; a API nao apaga contato).

@@ -693,6 +693,25 @@ class EntregarRajadaAgente(unittest.TestCase):
                 "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": False}], "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "oi", "recebida_em": "2026-11-24T23:56:27.000Z"}]}]}
         laco = rodar("Compor", [{"opcoes": oferta, "proposta_nova": False}], refs)
         self.assertEqual((laco["laco"], set(laco.keys())), (True, {"saida", "laco"}))
+        # P5 (08/12): lista de barbeiros sob pergunta de dia ou horario cai, volta no turno em que a pergunta e de barbeiro, e nao vale como "repete" com toque ou corrida
+        ob = {"tipo": "barbeiro", "em": "2026-12-08T15:00:00.000Z", "itens": [{"id": "1", "rotulo": "Rodrigo", "valor": {}}, {"id": "2", "rotulo": "Qualquer barbeiro", "valor": {"qualquer": True}}]}
+        tipos = lambda r: [m["tipo"] for m in r["saida"]]
+
+        def p5(out, antes, hist, escolheu=False, itens=None):
+            refs = {"Agente": [{"output": out}], "Ler contexto": [{"opcoes": antes, "historico": hist}], "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": escolheu}],
+                    "Gatilho": [{"telefone": "+5500000000500", "itens": itens or [{"tipo": "texto", "conteudo": "oi", "recebida_em": "2026-12-08T16:00:00.000Z"}]}]}
+            return rodar("Compor", [{"opcoes": ob, "proposta_nova": False}], refs)
+        saiu = lambda tipo, quando: {"direcao": "saida", "tipo": tipo, "conteudo": "Qual horário você prefere?", "criado_em": quando}
+        self.assertEqual(tipos(p5("Qual horário fica melhor para você?", None, [])), ["texto"])  # turno 1: oferta nova, lista retirada
+        h1 = [saiu("texto", "2026-12-08T15:01:00.000Z")]
+        self.assertEqual(tipos(p5("Qual barbeiro você prefere?", ob, h1)), ["lista"])  # turno 2: oferta que nunca saiu, pergunta de barbeiro
+        self.assertEqual(tipos(p5("Qual horário você prefere?", ob, h1)), ["texto"])  # pergunta de horario nao a puxa
+        self.assertEqual(tipos(p5("Quer que eu veja um horário?", ob, h1)), ["texto"])  # sem assunto de barbeiro tambem nao
+        h2 = [dict(saiu("lista", "2026-12-08T15:01:00.000Z"), conteudo="Qual barbeiro você prefere?")]
+        self.assertEqual(tipos(p5("Qual barbeiro você prefere?", ob, h2)), ["lista"])  # segunda vez, sem toque nem corrida: como hoje
+        self.assertEqual(tipos(p5("Qual barbeiro você prefere?", ob, h2, escolheu=True)), ["texto"])  # toque com a mesma oferta: sem lista
+        corrida = [{"tipo": "texto", "conteudo": "Rodrigo", "recebida_em": "2026-12-08T15:00:30.000Z"}]
+        self.assertEqual(tipos(p5("Qual barbeiro você prefere?", ob, h2, itens=corrida)), [])  # corrida: sem lista, e o texto repetido some (bvSemRepetir)
         # Saidas leva a marca adiante sem tocar nos envios; sem a marca, a saida e a de sempre
         gat = {"Gatilho": [{"telefone": "+5500000000500"}]}
         s0 = rodar("Saidas", [{"saida": sem["saida"]}], gat)
@@ -829,9 +848,9 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         # so a proposta de agendar ou remarcar tira a lista: "cancela o de quarta e marca pra segunda" cria a de cancelar e busca os
         # horarios de segunda no mesmo turno, e a lista deles tem de sair (suite R8, 18/11)
         self.assertIn("p.estado = 'pendente' AND p.turno_id = $2::uuid AND p.acao NOT LIKE 'cancelar%') AS proposta_nova", self.nos["Reler opcoes"]["parameters"]["query"])
-        self.assertIn("bvCompor(out, oferta, cfg, ofertaNova, !!$input.first().json.proposta_nova, repete)", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("bvCompor(out, oferta, cfg, ofertaNova || pendente, !!$input.first().json.proposta_nova, repete)", self.nos["Compor"]["parameters"]["jsCode"])
         # terceira vez (owner, 24/11): nao sai mais a oferta da equipe; o Compor so marca o laco e o ramo Laco? transfere
-        self.assertIn("const laco = bvTerceiraVez(out, histC, antes, ofertaNova, composta.some((x) => x.tipo === 'lista')) && !bvCorrida(($('Gatilho').first().json || {}).itens, histC) && !($('Preparar').first().json.escolheu_opcao && !bvOfereceEquipe(out));", self.nos["Compor"]["parameters"]["jsCode"])  # quem tocou numa opcao nao e transferido pelo laco (PROD, 24/11)
+        self.assertIn("const laco = bvTerceiraVez(out, histC, antes, ofertaNova, composta.some((x) => x.tipo === 'lista')) && !corrida && !($('Preparar').first().json.escolheu_opcao && !bvOfereceEquipe(out));", self.nos["Compor"]["parameters"]["jsCode"])  # quem tocou numa opcao nao e transferido pelo laco (PROD, 24/11)
         self.assertIn("const lacoFinal = laco && !$('Preparar').first().json.retorno;", self.nos["Compor"]["parameters"]["jsCode"])
         self.assertIn("return [{ json: { saida, laco: lacoFinal, ...(semLastro ? { sem_lastro: semLastro, com_proposta: comProposta } : {}) } }];", self.nos["Compor"]["parameters"]["jsCode"])
         # turno de retorno: resposta que diz que o pedido ficou com a equipe e trocada pelo texto configurado (27/11)
@@ -841,7 +860,7 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         for amb in ("producao", "integracao"):
             self.assertNotIn("laco", json.loads(ler(f"config/ambientes/{amb}.json"))["textos"])
         # etapa 4: a mesma pergunta pela segunda vez leva a lista junto; a terceira nao sai (o contexto manda oferecer a equipe)
-        self.assertIn("const repete = !ofertaNova && bvVezesDaLista(histC, antes) === 1 && bvRepetePergunta(out, histC);", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("const repete = !ofertaNova && !corrida && !$('Preparar').first().json.escolheu_opcao && vezes === 1 && bvRepetePergunta(out, histC);", self.nos["Compor"]["parameters"]["jsCode"])
         self.assertIn("bvLaco(hist, rec.opcoes)", self.nos["Preparar"]["parameters"]["jsCode"])
         # a oferta nasce carimbada com a hora (em): e o que permite contar quantas vezes a lista dela ja foi enviada
         qp = self.graces["Persistir"]["parameters"]["query"]
