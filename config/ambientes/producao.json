@@ -35,6 +35,7 @@
   },
   "chatmaster": {
     "whatsapp_id": "159",
+    "timeout_ms": 30000,
     "queue_id": "107",
     "user_id": "234",
     "etiquetas": {

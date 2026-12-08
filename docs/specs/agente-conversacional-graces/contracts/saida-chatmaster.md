@@ -35,8 +35,12 @@ OPCOES:
      (C `api-mensagem-de-lista-pro.md:22, 40-93`; `openTicket` 1 + `queueId` 0 mantém o status do
      ticket, `0` encerraria o ticket).
    - Campo da conexão (`whatsappId` = `{{BV:chatmaster.whatsapp_id}}`): `[A MEDIR — sonda S1]`.
-6. Resposta não 2xx → `falhas_agente` (`chatmaster|envio_falhou`, `status_http`) e as posições
-   seguintes não são enviadas.
+6. Resposta não 2xx ou sem resposta → `falhas_agente` (`chatmaster|envio_falhou`, `code` = causa reduzida a `[\w.-]` e 60
+   caracteres, `status_http`; `operacao` termina em `|com_escrita` se o turno gravou na agenda) e as posições seguintes não
+   são enviadas. Toda falha encerra a proposta pendente nascida no turno (o "sim" não executa um resumo que o cliente talvez
+   não viu) e `Concluir falhou` atualiza `conversas.ultima_entrada_em`. A saída `out-<turno>-<N>` só é apagada de
+   `mensagens` quando a falha é certa (HTTP fora de 2xx); sem resposta (status vazio) ela fica, porque pode ter chegado.
+   Limite do `Enviar N`: `chatmaster.timeout_ms` (30000); o `Digitando N` segue em `graces.timeout_ms`.
 
 `Desc` = texto humano da pergunta; `ButtonText` e `TopText` = `textos.lista_botao` e
 `textos.lista_topo` (`[PROPOSTA]` de redação); `RowId` = `id` da opção; `title` = rótulo truncado a

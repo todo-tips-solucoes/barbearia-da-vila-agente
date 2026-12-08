@@ -11,8 +11,8 @@ function bvAlertaConexao(resp, whatsappId) {
 }
 
 // falhas: contagem da janela (null = consulta ao Postgres falhou); conexao: bvAlertaConexao (ausente/null = nao avaliada).
-// envios: { total, escrita } das respostas nao entregues na janela (envio_falhou); so as com escrita feita na agenda (turno que
-// gravou e cuja resposta nao chegou ao cliente) alertam, no limiar cfg.envio_limiar (owner, 2026-12-08, D10). Ausente = nao avaliado.
+// envios: { total, escrita } das respostas nao entregues na janela de repetir_min (envio_falhou); alerta ja com cfg.envio_limiar (1)
+// delas (owner, 2026-12-08, D9) e o texto diz quantas eram de turno que gravou na agenda (D10). Ausente = nao avaliado.
 // lembretes: listas do lembrete de 24 h que nao sairam na janela de repetir_min (contagem do Checar banco; ausente = nao avaliado).
 // Com a conexao da loja fora o tipo `lembrete` nao sai: as listas falham por causa dela e o alerta `whatsapp` e um por queda (owner,
 // 2026-11-22); sem isso, 12 horas fora davam 12 alertas de lembrete. Quando a conexao volta, as listas perdidas na janela ainda contam.
@@ -24,7 +24,7 @@ function bvAlertaDecidir(falhas, cfg, conexao, lembretes, envios) {
   if (falhas === null) out.push({ tipo: 'postgres', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: o Postgres não respondeu. O atendimento pode estar parado.` });
   else if (Number(falhas) >= cfg.limiar) out.push({ tipo: 'agente', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${falhas} falhas do agente nos últimos ${cfg.janela_min} min. Pode ser cota ou gasto da OpenAI.` });
   if (!fora && Number(lembretes) >= 1) out.push({ tipo: 'lembrete', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(lembretes)} lembrete(s) de 24 h não saíram nos últimos ${cfg.repetir_min} min. Confira o n8n (bv-mensagens) e o Chat Master.` });
-  if (!fora && envios && Number(envios.escrita) >= cfg.envio_limiar) out.push({ tipo: 'envio', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(envios.total)} resposta(s) do agente não chegaram ao cliente nos últimos ${cfg.janela_min} min, ${Number(envios.escrita)} em turno com escrita na agenda. Confira o Chat Master e os atendimentos.` });
+  if (!fora && envios && Number(envios.total) >= cfg.envio_limiar) out.push({ tipo: 'envio', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(envios.total)} resposta(s) do agente não chegaram ao cliente nos últimos ${cfg.repetir_min} min, ${Number(envios.escrita)} em turno com escrita na agenda. Confira o Chat Master e os atendimentos.` });
   return out.map((a) => ({ ...a, reserva: fora }));
 }
 
