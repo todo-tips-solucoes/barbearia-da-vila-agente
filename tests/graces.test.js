@@ -1422,6 +1422,22 @@ console.log('graces.test.js motivos de transferencia ok');
   }
   assert.deepEqual(divergencias, []);
   assert.ok(segura > 500, 'o conjunto tem de exercer a trava dos dois lados'); // nao vale uma paridade vazia
+  // Diferencial (P8a): as expressoes de antes da extracao, copiadas como estavam, contra a regra unica, nas mesmas falas e propostas
+  const antes = {
+    confirma: (t) => ({ cancelar_dito: g.bvgConfirmou(t, 'cancelar', true), cancelar: g.bvgConfirmou(t, 'cancelar'), outra: g.bvgConfirmou(t, 'agendar') && !g.bvgCancelarSemSimAntes(t) }),
+    soSim: (t) => !g.bvgConfirmou(t, 'cancelar', true),
+    chave: (pend, canc) => (canc ? ((pend.dados || {}).sim_basta ? 'cancelar' : 'cancelar_dito') : 'outra'),
+  };
+  for (const fala of FALAS) {
+    const n = g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', texto_cliente: fala }, pc), c = g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PPX, texto_cliente: fala }, pc);
+    assert.deepEqual(n.in.confirma, antes.confirma(fala), fala);
+    for (const t of ['cancelar_dito', 'cancelar', 'outra']) assert.equal(g.bvgFalaConfirma(fala, t), n.in.confirma[t], `${t}: ${fala}`);
+    if (c.ok) assert.equal(c.in.confirma.cancelar_dito === false, antes.soSim(fala), fala); // so_sim de antes
+  }
+  for (const [acao, dados] of [...TIPOS_SIM, ['cancelar', undefined], ['agendar', undefined], ['reagendar', {}], ['cancelar_conjunto', {}]]) {
+    assert.equal(g.bvgChaveConfirma({ acao, dados }), antes.chave({ acao, dados }, /^cancelar/.test(acao)), acao);
+  }
+  assert.equal(g.bvgChaveConfirma(null), 'outra');
   console.log('graces.test.js transferencia com sinal ok');
 
   // Duas pessoas (recuo da D2, 08/12: um de cada vez mediu 6 de 8 no R61). 175724 e R61: pai e filho no mesmo pedido transferem direto,
@@ -3235,11 +3251,13 @@ console.log('graces.test.js segunda analise ok');
   for (const t of DITO) assert.deepEqual([g.bvgConfirmou(t, 'cancelar'), g.bvgConfirmou(t, 'cancelar', true)], [true, true], t);
   for (const t of NAO) assert.deepEqual([g.bvgConfirmou(t, 'cancelar'), g.bvgConfirmou(t, 'cancelar', true)], [false, false], t);
   assert.equal(g.bvgConfirmou('sim', 'agendar', true), true); // soDito so muda o cancelar
-  // so_sim e derivado da fala: nao entra de fora, e so existe na fase 2 do cancelar
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, so_sim: false }, cfg).resultado.code, 'campo_desconhecido');
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.so_sim, true);
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'Cancelar mesmo' }, cfg).in.so_sim, undefined);
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'reagendar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.so_sim, undefined);
+  // confirma (antes so_sim) e derivado da fala: nao entra de fora, e a fase 2 do cancelar o le (o cancelamento dito na proposta da lista)
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, confirma: { cancelar_dito: true } }, cfg).resultado.code, 'campo_desconhecido');
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, so_sim: true }, cfg).resultado.code, 'campo_desconhecido');
+  assert.deepEqual(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.confirma, { cancelar_dito: false, cancelar: true, outra: true });
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'Cancelar mesmo' }, cfg).in.confirma.cancelar_dito, true);
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC }, cfg).in.confirma, undefined); // toque direto: sem fala, sem barreira
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'reagendar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.confirma, undefined);
 
   // as quatro propostas que nascem com a lista de decisao (ou sem marca nenhuma): so o cancelamento dito executa
   const daLista = fase1(pedido());

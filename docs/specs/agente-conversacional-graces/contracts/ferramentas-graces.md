@@ -25,6 +25,17 @@ turno de retorno apagam a marca); com proposta pendente de turno anterior e fala
 condição necessária, não suficiente), a primeira chamada do turno devolve `confira_a_proposta` (fora da `origem: "fluxo"`,
 da `corrida` e da `oferta_equipe_aceita`): executar a proposta se a mensagem aceita o resumo; se não, chamar de novo, e
 a segunda chamada do turno transfere.
+
+**Regra do sim num lugar só (P8a, 2026-12-08).** "Esta fala confirma esta proposta?" é `bvgFalaConfirma(texto, tipo)` em
+`shared/graces.js`, com três tipos: `cancelar_dito` (proposta de cancelar da lista "Remarcar / Cancelar mesmo": só o
+cancelamento dito), `cancelar` (a da pergunta direta, `sim_basta`: o sim basta) e `outra` (agendar, sequência, troca e remarcar:
+o sim sem cancelar antes dele). `bvgChaveConfirma(proposta)` escolhe o tipo da proposta pendente. O `bvGNormalizar` deriva a fala
+no campo `confirma` (`{ cancelar_dito, cancelar, outra }`), uma atribuição só, para `transferir_atendimento` e para o `cancelar`
+com `proposta_id` (substitui o antigo `so_sim`); nunca vem de fora (`campo_desconhecido`) e a fala é apagada. A trava
+`confira_a_proposta` e a fase 2 do cancelar leem as mesmas funções; sem `texto_cliente` (toque direto) não há `confirma` e nada é
+barrado. A chave `outra` vale também para a fase 2 de `agendar` e `reagendar`, que a alcançam por `bvgConfirmou` mais
+`sim_no_cancelar`. Garantia de teste: a trava segura exatamente quando a fase 2 aceitaria a fala pela ferramenta que ela manda
+chamar (`tests/graces.test.js`, "paridade"). O P8c reusa `bvgFalaConfirma` na renovação da proposta vencida.
 O gatilho do `bv-graces` é `executeWorkflowTrigger` 1.1 com `inputSource:"workflowInputs"`.
 
 Base `https://{{BV:graces.host}}/public/v1`, header `X-Api-Key` por credencial Header Auth
