@@ -41,6 +41,7 @@ GET /agenda/clientes?celular=5511999998888      # número do remetente no WhatsA
   ```
   Na loja, só o celular é obrigatório ([06](06-dados-da-loja.md#regras-de-cadastro-de-cliente)).
 - O WhatsApp entrega o número com DDI (`55…`). A busca aceita com ou sem DDI. No cadastro, separe `ddiCelular` e `celular`.
+- Cerca de 10% dos números chegam no formato antigo, sem o nono dígito (`55` + DDD + 8). A busca só acha o cadastro com o 9, então o agente busca e cadastra pelo `bvMCelular` (`workflows/shared/mensagens.js`): sem o DDI e com o 9 no celular antigo (6 a 9 depois do DDD). Se não achar nada, faz uma segunda busca com o número como veio (cadastro antigo gravado sem o 9).
 
 > Agendar **para outra pessoa** (ex.: filho): busque pelo nome (`busca=`) ou cadastre a pessoa. Pode faltar celular próprio, e o celular é obrigatório na loja. *Regra de negócio a definir com a barbearia.*
 

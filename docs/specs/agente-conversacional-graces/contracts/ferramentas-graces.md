@@ -26,8 +26,8 @@ para o agente (ex.: "dia fechado, sugira outro dia"). Nunca devolve telefone de 
 
 | Ferramenta | Entrada do modelo | Graces | Saída ao modelo |
 |------------|-------------------|--------|-----------------|
-| `identificar_cliente` | — (usa `telefone` fixo) | `GET /agenda/clientes?celular=` (G `02`:17-26) | `{clientes:[{id, nome}]}` 0, 1 ou vários (G `05`:36) |
-| `cadastrar_cliente` | `nome` | `POST /agenda/clientes` `{nomeCliente, ddiCelular:"55", celular}` (G `02`:54-66, `06`:94) | `{idCliente}` |
+| `identificar_cliente` | — (usa `telefone` fixo) | `GET /agenda/clientes?celular=` (G `02`:17-26), celular pelo `bvMCelular` (sem DDI, com o nono dígito); vazio com o 9 acrescentado: 1 busca a mais com o número como veio (07/12) | `{clientes:[{id, nome}]}` 0, 1 ou vários (G `05`:36) |
+| `cadastrar_cliente` | `nome` | `POST /agenda/clientes` `{nomeCliente, ddiCelular:"55", celular}` (G `02`:54-66, `06`:94), celular com 11 dígitos (`bvMCelular`) | `{idCliente}` |
 | `escolher_cliente` | `id_opcao` | — | grava `pedido.idCliente` a partir de `conversas.opcoes` |
 | `listar_servicos` | `texto?` | `GET /agenda/servicos[?texto=]` (G `01`:16-22) | opções: serviço + `valorPadrao` (sem "2º vez", inativos ou sem barbeiro real); a lista só sai com dois ou mais: um serviço só vai ao modelo com o id, sem oferta (o id vale pelo `pedido.servicos_vistos` e vai ao contexto dos turnos seguintes por `pedido.servico_consultado`; 2026-12-07) |
 | `listar_barbeiros` | `id_opcao_servico` | `GET /servicos/profissionais?idServico=` (G `01`:43-61) | opções: `apelido` com `trim()`, sem o de teste; `tambem_chamado` com o primeiro nome de registro (`nomeCompleto`) quando difere do apelido |

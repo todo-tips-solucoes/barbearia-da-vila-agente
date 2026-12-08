@@ -559,9 +559,8 @@ function bvgConvite(rs, c, hoje) {
 }
 // Corpo do POST /agenda: exatamente um entre idServico (avulso) e idClienteItemPacote (secao do pacote).
 const bvgCorpoAgendar = (idCliente, x, prof, idIntegracao, secao) => ({ idCliente, ...(secao ? { idClienteItemPacote: secao } : { idServico: x.idServico }), idProfissional: prof, data: x.data, horaInicio: x.hora, idIntegracao });
-const bvgSoDigitos = (t) => String(t).replace(/\D/g, '');
-// Celular so em digitos, sem DDI 55 (cadastro do cliente e comparacao de homonimo).
-const bvgCelular = (t) => { const d = bvgSoDigitos(t == null ? '' : t); return d.length > 11 && d.startsWith('55') ? d.slice(2) : d; };
+// Busca do cadastro pelo celular deste WhatsApp, com o nono digito (bvMCelular, shared/mensagens.js). `c` troca o numero buscado.
+const bvgReqCelular = (t, c = bvMCelular(t)) => ({ m: 'GET', path: '/agenda/clientes', qs: { celular: c } });
 const bvgNomeNorm = (t) => bvNormalizarDescricao(t).toLowerCase().replace(/\s+/g, ' ').trim();
 // Cadastro proprio (owner, 2026-11-14): a loja pesquisa pelo sobrenome no portal, entao nome = 1a palavra e sobrenome = o resto,
 // em campos separados (a Graces grava sobrenomeCliente como enviado; medido em 2026-11-14). Palavra toda minuscula ou toda
@@ -639,7 +638,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
   if (ctx.pedido.handoff) return bvgFim(bvgRecusa('handoff_ativo', 'conversa transferida para a equipe; não responda mais'));
   switch (i.operacao) {
     case 'identificar_cliente':
-      return chamar([{ m: 'GET', path: '/agenda/clientes', qs: { celular: bvgSoDigitos(i.telefone) } }]);
+      return chamar([bvgReqCelular(i.telefone)]);
     case 'cadastrar_cliente': {
       if (!cfg.cadastroLiberado) return bvgFim(bvgRecusa('cadastro_desabilitado', 'não consigo cadastrar agora; chame a equipe da loja'));
       if (!ctx.pedido.cliente_sem_cadastro) return bvgFim(bvgRecusa('identifique_primeiro', 'identifique o cliente pelo telefone antes de cadastrar'));
@@ -648,7 +647,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       const cad = { ns, como: i.como_conheceu || null };
       // TESTE (redirecionar_escrita): cadastro e irreversivel, entao nada vai a Graces; a conversa segue como o cliente de teste.
       if (cfg.redirecionar) return cfg.clienteTesteId ? bvgCadastrado(cad, cfg.clienteTesteId) : bvgFim(bvgRecusa('cadastro_desabilitado', 'não consigo cadastrar agora; chame a equipe da loja'));
-      const body = { nomeCliente: ns.nome, sobrenomeCliente: ns.sobrenome, ddiCelular: '55', celular: bvgCelular(i.telefone), genero: BVG_GENERO };
+      const body = { nomeCliente: ns.nome, sobrenomeCliente: ns.sobrenome, ddiCelular: '55', celular: bvMCelular(i.telefone), genero: BVG_GENERO };
       if (i.nascimento) body.dataNascimento = i.nascimento;
       // Antes do POST, busca o mesmo nome completo com outro celular (nunca cadastra duplicado/mescla).
       return chamar([{ m: 'GET', path: '/agenda/clientes', qs: { busca: `${ns.nome} ${ns.sobrenome}` } }], { etapa: 'busca_nome', post: { m: 'POST', path: '/agenda/clientes', body }, cad });
@@ -840,7 +839,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       return chamar([{ m: 'GET', path: '/agenda/configuracao' }]);
     case 'meus_agendamentos':
       // Sem cliente na sessao: identifica pelo telefone neste passo (poupa uma rodada do modelo, R8)
-      if (!idCliente && !ctx.pedido.cliente_sem_cadastro) return chamar([{ m: 'GET', path: '/agenda/clientes', qs: { celular: bvgSoDigitos(i.telefone) } }], { etapa: 'ident' });
+      if (!idCliente && !ctx.pedido.cliente_sem_cadastro) return chamar([bvgReqCelular(i.telefone)], { etapa: 'ident' });
       if (!idCliente) return bvgFim(bvgRecusa('cliente_nao_identificado', 'identifique o cliente primeiro'));
       return chamar([{ m: 'GET', path: '/agenda/agendamentos', qs: { idCliente, proximos: true } }]);
     default:
@@ -1329,6 +1328,9 @@ function bvgPassoUm(st, resps0, cfg) {
   switch (op) {
     case 'identificar_cliente': {
       const cs = lista.filter((c) => c && c.idCliente).map((c) => ({ idCliente: c.idCliente, nome: bvMNomeProprio(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`), primeiroNome: bvMNomeProprio(String(c.nomeCliente || '').trim().split(/\s+/)[0]) }));
+      // nada com o 9 acrescentado: uma busca a mais, so nesse caso, com o numero como veio (cadastro antigo gravado sem o 9)
+      const sem9 = bvMSemDdi(i.telefone);
+      if (cs.length === 0 && !meta.sem9 && sem9 !== bvMCelular(i.telefone)) return { reqs: [bvgReqCelular(i.telefone, sem9)], st: { ...st, meta: { ...meta, sem9: true } } };
       if (cs.length === 0) return bvgFim({ ok: true, encontrado: false, cadastro_necessario: true, orientacao: BVG_ORIENT_CADASTRO }, { pedido: { idCliente: null, cliente_sem_cadastro: true, identificado: true,
         // o turno em que o cadastro pode ser pedido; identificar de novo na mesma sessao nao recomeca a contagem
         sem_cadastro_desde: (ctx.pedido.cliente_sem_cadastro && ctx.pedido.sem_cadastro_desde) || i.turno_id } });
@@ -1343,8 +1345,8 @@ function bvgPassoUm(st, resps0, cfg) {
     }
     case 'cadastrar_cliente': {
       if (meta.etapa === 'busca_nome') { // mesmo nome completo com outro celular: nao cadastra, encaminha (Decision 6)
-        const nome = bvgNomeNorm(`${meta.cad.ns.nome} ${meta.cad.ns.sobrenome}`), meu = bvgCelular(i.telefone);
-        const homonimo = lista.some((c) => c && bvgNomeNorm(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`) === nome && bvgCelular(c.celular) !== meu);
+        const nome = bvgNomeNorm(`${meta.cad.ns.nome} ${meta.cad.ns.sobrenome}`), meu = bvMCelular(i.telefone);
+        const homonimo = lista.some((c) => c && bvgNomeNorm(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`) === nome && bvMCelular(c.celular) !== meu);
         return homonimo ? bvgEncaminhar('nome_outro_celular', 'cadastrar_cliente', cfg) : { reqs: [meta.post], st: { ...st, meta: { ...meta, etapa: 'post' } } };
       }
       return r0.body && r0.body.idCliente ? bvgCadastrado(meta.cad, r0.body.idCliente) : falha(op, { status: 500 });
@@ -1517,7 +1519,8 @@ function bvgPassoUm(st, resps0, cfg) {
     }
     case 'meus_agendamentos': {
       if (meta.etapa === 'ident') { // 0 ou varios cadastros: devolve a propria identificacao (pedir nome | escolher_cliente)
-        const id = bvgPassoUm({ ...st, meta: { op: 'identificar_cliente', sem_historico: true } }, resps0, cfg);
+        const id = bvgPassoUm({ ...st, meta: { op: 'identificar_cliente', sem_historico: true, sem9: meta.sem9 } }, resps0, cfg);
+        if (id.reqs) return { reqs: id.reqs, st: { ...st, meta: { ...meta, sem9: true } } }; // a 2a busca, sem o 9
         const ped = id.final.efeitos.pedido;
         if (!ped.idCliente) return id;
         return { reqs: [{ m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: ped.idCliente, proximos: true } }], st: { ...st, meta: { ...meta, etapa: null, ident: ped } } };

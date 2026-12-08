@@ -20,7 +20,7 @@ Busca por celular (match exato) **ou** por nome. Informe um dos dois. Resposta p
 
 | Query | Tipo | Obrig. | Descrição |
 |---|---|---|---|
-| `celular` | string | um dos dois | Busca exata (10+ dígitos). Aceita máscara e DDI: `(11) 9 1212-1212`, `+55 11 91212-1212` e `11912121212` são equivalentes. |
+| `celular` | string | um dos dois | Busca exata (10+ dígitos). Aceita máscara e DDI: `(11) 9 1212-1212`, `+55 11 91212-1212` e `11912121212` são equivalentes. **Sem o nono dígito não acha** (medido em 2026-12-07): o cadastro de 11 dígitos sai com 11 ou 13 (com o 55), mas não com 10 nem 12. |
 | `busca` | string | um dos dois | Busca por nome (3+ caracteres). |
 | `pageNumber` | integer | não | Página (padrão 1). |
 | `pageSize` | integer | não | Itens por página (padrão 50; máx. 200). |
