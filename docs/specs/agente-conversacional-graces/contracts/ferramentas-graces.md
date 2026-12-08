@@ -15,11 +15,13 @@ Sinais do turno (plano de 2026-12-07): `sinais` é um JSON calculado uma vez no 
 (inválido ou ausente vale `{}`); o modelo nunca o preenche.
 Uso em `transferir_atendimento` (frente F1, 2026-12-07; a ferramenta também recebe `texto_cliente`, do fluxo):
 `nao_resolvi` só transfere com `laco_ativo`, `oferta_equipe_aceita`, `pediu_equipe` ou `origem: "fluxo"` (sem sinal:
-`ofereca_a_equipe`); `duas_pessoas` (recuo da D2, 2026-12-08) transfere também sem esses sinais quando a fala do turno
-cita quem escreve e outra pessoa (`cita_duas_pessoas`, derivado de `texto_cliente` no `bvGNormalizar`: o vocabulário da outra
-pessoa é o mesmo que tira o serviço de outra pessoa do cabelo e barba, e o de quem escreve vem de `BVG_TITULAR_JUNTO`, como
-"pra mim e", "eu e", "pros dois", "do pai ... do filho"; só o dependente, como no R6, não transfere e a recusa lembra o
-cadastro do titular, rodada 2, 2026-12-08), com a frase de abertura fixa e a orientação de resumir o pedido antes do texto; `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
+`ofereca_a_equipe`); `duas_pessoas` (D1 e D2 do owner, 2026-12-08: o agente marca as duas pessoas ou mais, todas no
+cadastro de quem escreve) segue a mesma regra: sem sinal devolve `marque_por_este_numero`, com a orientação de marcar neste número
+("do titular" só com cliente identificado; sem cadastro, o de quem escreve, feito na hora de marcar), sem convite a outro motivo;
+com sinal, transfere com a frase de abertura fixa e a orientação de resumir o pedido antes do texto. A prova da fala
+(`cita_duas_pessoas`, derivado de `texto_cliente` no `bvGNormalizar`, fora de `BVG_CAMPOS`, em duas camadas de parentes: a base de
+`BVG_OUTRA_PESSOA` mais quem escreve e a estendida, com marido, esposa, enteado, plurais, "N cadeiras", "N pessoas" e "para os N")
+não transfere: só liga a barreira em que `outra_pessoa` com a prova vira `duas_pessoas`, sem pedir o número do cadastro; `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
 chamada só transfere com o mesmo motivo, `recebida_min` depois de `em` e sem `corrida` (a escrita feita, a transferência e o
 turno de retorno apagam a marca); com proposta pendente de turno anterior e fala que passa no sim da fase 2 (`bvgConfirmou`,
 condição necessária, não suficiente), a primeira chamada do turno devolve `confira_a_proposta` (fora da `origem: "fluxo"`,

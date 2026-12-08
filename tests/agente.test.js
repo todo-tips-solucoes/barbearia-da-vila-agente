@@ -457,7 +457,7 @@ console.log('agente.test.js itens 7 a 9 ok');
   assert.doesNotMatch(a.bvContextoCliente({ nome: 'Rui', ultimo: { servico: 'corte adulto', barbeiro: 'Kiel' } }, String), /não presuma/);
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} });
   for (const re of [/Quem escolhe é o cliente/, /nunca peça confirmação de algo que ele não escolheu/, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas.*não escolha no lugar dele, mesmo que ele peça.*não diga que uma opção é a mais procurada.*Transferir por repetição só quando o contexto trouxer a linha "Laço"/, /Sinal de irritação/,
-    /Pacote, plano ou combo já pago.*motivo pacote/, /Outra pessoa \(owner, 2026-11-16\).*motivo outra_pessoa/, /Ação já concluída/,
+    /Pacote, plano ou combo já pago.*motivo pacote/, /Outra pessoa \(owner, 2026-11-16[^)]*\).*motivo outra_pessoa/, /Ação já concluída/,
     /chame meus_agendamentos antes de qualquer outra coisa/, /nunca diga que vai passar, está passando ou passou para a equipe sem ter chamado transferir_atendimento neste turno/, /mostre a lista em vez de perguntar a preferência/, /o texto precisa pedir exatamente essa escolha/]) assert.match(p, re);
   // frase que ficava pela metade quando as opcoes viravam lista
   const cfg = { saida: { max_mensagens: 4, max_chars_mensagem: 500 }, lista: { max_itens: 10, max_titulo: 24 }, digitando: {} };
@@ -1347,17 +1347,22 @@ console.log('agente.test.js retomada longa ok');
   // a frase do indicado nao acende o pedido de equipe (o sinal da fase 0 que autoriza transferir sem o cliente pedir)
   const f = 'Boa tarde! Fui indicado pelo Marcos, pedi pra ele marcar pra mim. Tem amanhã às 19h?';
   assert.equal(ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: f, recebida_em: '2026-12-07T11:55:00Z' }], hist: [], opcoes: null, fala: f, retorno: false }).pediu_equipe, false);
-  // 175724 (decisao D2 do owner, com o recuo de 08/12: um de cada vez mediu 6 de 8 no R61): pai e filho no mesmo pedido vao para a
-  // equipe no mesmo turno, com o pedido resumido antes do texto da transferencia, sem pergunta nem lista antes
-  for (const re of [/Duas pessoas no mesmo pedido \(owner, 07\/12; recuo de 08\/12\): quando o cliente quer marcar, no mesmo pedido, para ele e para um dependente que vem com ele \(pai e filho\), quem marca os dois é a equipe\./,
-    /Nesse mesmo turno, sem perguntar nada antes e sem chamar listar_servicos, listar_barbeiros nem horarios_livres, chame transferir_atendimento com motivo duas_pessoas e responda com uma frase que resume o pedido/,
-    /Pedido só para o dependente, sem o titular, não é este caso: dependente sem cadastro próprio segue no cadastro do titular\./]) assert.match(pr, re);
-  // rodada 2 (08/12), R6: apontar a regra "Outra pessoa" levava o modelo ao motivo outra_pessoa no "pro meu filho de 10 anos" (5 de 8)
-  assert.doesNotMatch(pr, /segue a regra "Outra pessoa"/);
-  // sai a regra do um de cada vez (a pergunta do horario "em texto e sem lista" valia mesmo com o horario ja dito: 6 de 16 tentativas reprovadas)
-  for (const re of [/um de cada vez/, /A pergunta do horário preferido vale para os dois/, /é a vez do dependente/]) assert.doesNotMatch(pr, re);
+  // D1 e D2 (owner, 08/12): duas pessoas ou mais no mesmo pedido sao marcadas por aqui, todas no cadastro de quem escreve, sem transferir e
+  // sem pedir o numero de ninguem; a regra vem antes da "Outra pessoa", que fica para o pedido de uma pessoa so, com cadastro em outro numero
+  for (const re of [/Duas pessoas ou mais no mesmo pedido \(owner, 08\/12; vale antes de "Outra pessoa"\): quando o cliente quer marcar, no mesmo pedido, para duas ou mais pessoas \(ele e um dependente, dois filhos, marido e filho, "para os 3", "2 cadeiras"\), você marca todas, no cadastro deste número, sem transferir e sem pedir o número de outra pessoa\./,
+    /Pergunte numa mensagem só o que faltar \(o serviço de cada um e o barbeiro; para criança, listar_servicos com "infantil"\)\./,
+    /Mesmo barbeiro: horarios_livres com id_opcoes_servicos, os serviços em sequência \(um por pessoa; o mesmo serviço duas vezes vale\), e um resumo só\./,
+    /Barbeiros diferentes ou horários separados: um agendamento de cada vez; no segundo, o aviso de que já tem horário no dia é esperado e não muda nada\./,
+    /Dia ou período já dito: busque os horários, sem perguntar o horário em texto\./,
+    /Número sem cadastro: o cadastro é o de quem escreve, feito na hora de marcar \(cadastrar_cliente\), e todos ficam nele\./,
+    /Só chame transferir_atendimento com motivo duas_pessoas se o cliente pedir a equipe ou aceitar passar para ela; se a ferramenta não transferir, siga a orientação dela e não a chame de novo com este motivo antes de uma resposta nova do cliente\./,
+    /Outra pessoa \(owner, 2026-11-16; vale para o pedido de uma pessoa só, adulta, com cadastro em outro número; duas pessoas ou mais seguem a regra acima\)/]) assert.match(pr, re);
+  // a regra da transferencia direta (recuo de 07/12) sai: nada de "quem marca os dois é a equipe" nem de "sem perguntar nada antes"
+  for (const re of [/quem marca os dois é a equipe/, /Nesse mesmo turno, sem perguntar nada antes/, /Pedido só para o dependente, sem o titular, não é este caso/, /segue a regra "Outra pessoa"/]) assert.doesNotMatch(pr, re);
+  // sai a regra do um de cada vez com a pergunta unica do horario (6 de 16 tentativas reprovadas no R61)
+  for (const re of [/um de cada vez, no cadastro do titular/, /A pergunta do horário preferido vale para os dois/, /é a vez do dependente/]) assert.doesNotMatch(pr, re);
   // as duas regras vem antes da "Outra pessoa", que segue igual (o dependente sem cadastro proprio continua no cadastro do titular)
-  assert.ok(pr.indexOf('Indicado ou marcado por alguém') < pr.indexOf('Duas pessoas no mesmo pedido') && pr.indexOf('Duas pessoas no mesmo pedido') < pr.indexOf('Outra pessoa (owner, 2026-11-16)'));
+  assert.ok(pr.indexOf('Indicado ou marcado por alguém') < pr.indexOf('Duas pessoas ou mais no mesmo pedido') && pr.indexOf('Duas pessoas ou mais no mesmo pedido') < pr.indexOf('Outra pessoa (owner, 2026-11-16;'));
   assert.match(pr, /Criança ou dependente sem cadastro próprio, trazido pelo titular deste número: agende no cadastro do titular/);
   console.log('agente.test.js leitura do pedido ok');
 }

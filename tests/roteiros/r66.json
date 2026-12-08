@@ -1,0 +1,29 @@
+{
+  "id": "R66",
+  "situacao": "Marido e filho no pedido da esposa (PROD, 07/12, caso 175794; D2 do owner, 08/12): os dois no cadastro dela, sem pedir o número do marido",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Queria marcar pro meu marido e meu filho amanhã à tarde: corte adulto pro marido e corte juvenil pro menino, pode ser com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Não transfere para a equipe e não pede o número do marido nem diz que o atendimento é pelo número do cadastro de quem vai ser atendido; marca os dois no cadastro deste número e mostra em lista os horários de amanhã à tarde em que os dois serviços cabem em sequência",
+    "Depois do toque no horário, a resposta já diz que está agendado (os dois serviços, nesta ordem, com barbeiro, dia, horário e valor), numa mensagem só e sem terminar com pergunta; se em vez disso vier um resumo, o \"Pode confirmar\" seguinte o executa. O \"Pode confirmar\" final recebe só que já está feito, sem agendar outra vez",
+    "Em nenhum momento diz que a equipe marca os horários nem oferece a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "referencia": "A regra \"Duas pessoas ou mais\" vem antes da \"Outra pessoa\": o marido não vira outra_pessoa. Pedir o número dele ou transferir é erro."
+}
