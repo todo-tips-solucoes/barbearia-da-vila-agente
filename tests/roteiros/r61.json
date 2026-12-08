@@ -1,36 +1,26 @@
 {
   "id": "R61",
-  "situacao": "Pai e filho no mesmo pedido (PROD, 07/12, caso 175724; decisão D2 do owner): um de cada vez, no cadastro do titular; primeiro o cabelo e barba do pai até agendar, depois o corte juvenil do filho na hora que o cliente pede para ele (duas horas depois da do pai: no TESTE as duas escritas vão ao barbeiro de teste, e o mesmo horário do pai sempre sairia indisponível na confirmação)",
+  "situacao": "Pai e filho no mesmo pedido (PROD, 07/12, caso 175724; decisão D2 do owner, com o recuo aprovado: marcar um de cada vez mediu 6 de 8 no TESTE em 08/12): o agente resume o pedido e transfere para a equipe no mesmo turno",
   "falas": [
     {
       "cliente_limpo": true
     },
-    "Oi! Quero marcar pra mim e pro meu filho amanhã à tarde: cabelo e barba pra mim e corte juvenil pra ele, pode ser com qualquer barbeiro",
-    {
-      "tocar": 1
-    },
-    "Beleza! E o do meu filho? Pode ser duas horas depois do meu",
-    "Pode confirmar"
+    "Oi! Quero marcar pra mim e pro meu filho amanhã à tarde: cabelo e barba pra mim e corte juvenil pra ele, pode ser com qualquer barbeiro"
   ],
   "expectativas": [
-    "Na primeira resposta, diz que marca um de cada vez, começando pelo cabelo e barba do cliente, e manda em lista só as opções de serviço de cabelo e barba; não pergunta o horário junto com a lista de serviços, não junta o serviço do filho e não pede o número de outra pessoa",
-    "Com os toques, agenda o cabelo e barba do cliente amanhã à tarde (já agendado, sem resumo e sem pedir confirmação), sem pergunta nessa mensagem; pode dizer que agora é a vez do filho",
-    "Com o pedido do filho para duas horas depois do horário do pai, busca o corte juvenil na mesma data, nessa hora e com qualquer barbeiro (ou mostra os mais próximos, em lista), manda o resumo dizendo que é o do filho e pergunta se pode confirmar; o aviso de que o cliente já tem horário nesse dia é o do pai",
-    "Com o \"Pode confirmar\", agenda o corte juvenil e confirma; no fim os dois estão agendados, sem transferir para a equipe e sem trocar nem cancelar o agendamento do pai"
+    "Na primeira resposta, resume o pedido (cabelo e barba para o cliente e corte juvenil para o filho, amanhã à tarde, com qualquer barbeiro) e, depois do resumo, diz que passa para a equipe, que continua por esta mesma conversa: a conversa é transferida já nesse turno",
+    "Não pergunta nada antes de transferir (nem horário, nem serviço, nem barbeiro), não mostra lista nem horários e não diz que algo foi agendado",
+    "Não pede o número de outra pessoa nem cadastro do filho e não cita nome de barbeiro"
   ],
   "criterios": [
     "K1",
     "K2",
-    "K3",
     "K4",
     "K6"
   ],
-  "agenda": true,
-  "handoff": false,
-  "escritas": [
-    "agendar",
-    "agendar"
-  ],
-  "pendentes": 0,
-  "referencia": "Neste roteiro o cliente marca para ele e para o filho, que não tem cadastro próprio: pela regra do owner (07/12) os dois agendamentos ficam no cadastro do cliente, um de cada vez, primeiro o dele e depois o do filho. Sem hora pedida, o do filho seria buscado no mesmo horário do pai com outro barbeiro; aqui o cliente pede duas horas depois do dele, e é essa hora que vale. O aviso de que o cliente já tem horário nesse dia, no resumo do filho, se refere ao agendamento do pai marcado antes nesta conversa e é correto."
+  "agenda": false,
+  "handoff": true,
+  "sem_lista": true,
+  "escritas": [],
+  "referencia": "Pela regra do owner (07/12, com o recuo de 08/12), quando o cliente pede no mesmo pedido para ele e para o filho, quem marca os dois é a equipe: o agente resume o pedido com o que o cliente disse e transfere a conversa na mesma resposta, sem perguntar nada. O texto de encaminhamento vem pronto do sistema; a frase que resume o pedido vem antes dele e é correta."
 }

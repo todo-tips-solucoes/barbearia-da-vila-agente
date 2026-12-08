@@ -3,6 +3,9 @@
 Frente F6 do plano de correções das transferências evitáveis (análise dos atendimentos de PROD de 2026-12-07, aprovada pelo
 owner em 07/12). Causas C8 (decisão D2) e C9. Trilha completa.
 
+> Em 08/12 a parte das duas pessoas (C8, D2) foi trocada pelo recuo aprovado (o R61 mediu 6 de 8 no TESTE): ver
+> `docs/specs/ajuste-transferencias-r1/`. A regra do indicado (C9) segue como está.
+
 ## O quê
 
 Duas regras novas no prompt do agente (`bvPrompt`, `workflows/shared/agente.js`), logo antes da regra "Outra pessoa", que

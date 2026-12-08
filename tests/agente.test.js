@@ -1323,19 +1323,16 @@ console.log('agente.test.js retomada longa ok');
   // a frase do indicado nao acende o pedido de equipe (o sinal da fase 0 que autoriza transferir sem o cliente pedir)
   const f = 'Boa tarde! Fui indicado pelo Marcos, pedi pra ele marcar pra mim. Tem amanhã às 19h?';
   assert.equal(ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: f, recebida_em: '2026-12-07T11:55:00Z' }], hist: [], opcoes: null, fala: f, retorno: false }).pediu_equipe, false);
-  // 175724 (decisao D2 do owner): pai e filho, um de cada vez, no cadastro do titular; o do dependente no mesmo horario com outro barbeiro
-  for (const re of [/Duas pessoas no mesmo pedido \(owner, 07\/12\): .*um de cada vez, os dois no cadastro do titular/, /o do dependente você só procura depois que o do titular estiver agendado/,
-    /id_opcoes_servicos valem para os serviços de uma mesma pessoa, nunca para juntar os dos dois/, /no turno em que pergunta o horário, não chame listar_servicos nem listar_barbeiros/,
-    /horarios_livres na mesma data, com qualquer=true e hora igual à do agendamento do titular, .*; se o cliente disse outro dia, horário ou barbeiro para o dependente, vale o que ele disse\./, /nunca substitui_id_opcao_agendamento nem cancelar/, /sem oferecer a equipe por isso/]) assert.match(pr, re);
+  // 175724 (decisao D2 do owner, com o recuo de 08/12: um de cada vez mediu 6 de 8 no R61): pai e filho no mesmo pedido vao para a
+  // equipe no mesmo turno, com o pedido resumido antes do texto da transferencia, sem pergunta nem lista antes
+  for (const re of [/Duas pessoas no mesmo pedido \(owner, 07\/12; recuo de 08\/12\): quando o cliente quer marcar, no mesmo pedido, para ele e para um dependente que vem com ele \(pai e filho\), quem marca os dois é a equipe\./,
+    /Nesse mesmo turno, sem perguntar nada antes e sem chamar listar_servicos, listar_barbeiros nem horarios_livres, chame transferir_atendimento com motivo duas_pessoas e responda com uma frase que resume o pedido/,
+    /Pedido só para o dependente, sem o titular, segue a regra "Outra pessoa"\./]) assert.match(pr, re);
+  // sai a regra do um de cada vez (a pergunta do horario "em texto e sem lista" valia mesmo com o horario ja dito: 6 de 16 tentativas reprovadas)
+  for (const re of [/um de cada vez/, /A pergunta do horário preferido vale para os dois/, /é a vez do dependente/]) assert.doesNotMatch(pr, re);
   // as duas regras vem antes da "Outra pessoa", que segue igual (o dependente sem cadastro proprio continua no cadastro do titular)
   assert.ok(pr.indexOf('Indicado ou marcado por alguém') < pr.indexOf('Duas pessoas no mesmo pedido') && pr.indexOf('Duas pessoas no mesmo pedido') < pr.indexOf('Outra pessoa (owner, 2026-11-16)'));
   assert.match(pr, /Criança ou dependente sem cadastro próprio, trazido pelo titular deste número: agende no cadastro do titular/);
-  // Por que o agendado do titular sai sem pergunta: no turno do toque que grava direto, a barreira de saida troca a resposta inteira
-  // que pergunta algo pelo aviso montado dos dados (a pergunta do dependente sumiria). Sem pergunta, o texto do modelo fica.
-  const dados = { data: '2026-12-08', hora: '15:00', resumo: 'Cabelo adulto + barba com Kiel em segunda-feira, 08/12 às 15:00 (R$ 140,00)' };
-  const sd = (t) => ag.bvSaidaDoToque([t], { direta: { estado: 'executada', dados }, toque: '2@2026-12-07T15:16:00.000Z', resumo: false, feita: false, lastro: new Set(['08/12 15:00']) });
-  assert.deepEqual(sd('Pronto! Seu Cabelo adulto + barba ficou agendado para segunda-feira, 08/12, às 15:00 com o Kiel. Agora, qual serviço pro seu filho?'), { feito: `Agendado! ${dados.resumo}.` });
-  assert.deepEqual(sd('Pronto! Seu Cabelo adulto + barba ficou agendado para segunda-feira, 08/12, às 15:00 com o Kiel. Agora é a vez do seu filho.'), {});
   console.log('agente.test.js leitura do pedido ok');
 }
 
@@ -1346,6 +1343,6 @@ console.log('agente.test.js retomada longa ok');
   assert.doesNotMatch(p, /Na terceira, não pergunte de novo nem ofereça a equipe/);
   assert.match(p, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas\. Na segunda, mande as opções em lista \(se a primeira foi em texto\) ou diga com outras palavras o que falta/);
   assert.match(p, /Transferir por repetição só quando o contexto trouxer a linha "Laço": sem ela, o cliente está respondendo \(inclusive tocando de novo numa opção da lista\)/);
-  assert.match(p, /Depois de transferir, responda só com o texto que a ferramenta devolveu, sem frase sua antes; a exceção é quando uma ferramenta deste turno devolveu feito \(agendado, remarcado ou cancelado\): diga primeiro, em uma frase, o que foi feito e depois o texto da transferência\./);
+  assert.match(p, /Depois de transferir, responda só com o texto que a ferramenta devolveu, sem frase sua antes; as exceções são quando uma ferramenta deste turno devolveu feito \(agendado, remarcado ou cancelado\): diga primeiro, em uma frase, o que foi feito e depois o texto da transferência; e o motivo duas_pessoas, em que a frase antes do texto resume o pedido\./);
   console.log('agente.test.js transferencia com sinal ok');
 }

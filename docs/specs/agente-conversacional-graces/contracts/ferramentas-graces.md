@@ -15,7 +15,9 @@ Sinais do turno (plano de 2026-12-07): `sinais` é um JSON calculado uma vez no 
 (inválido ou ausente vale `{}`); o modelo nunca o preenche.
 Uso em `transferir_atendimento` (frente F1, 2026-12-07; a ferramenta também recebe `texto_cliente`, do fluxo):
 `nao_resolvi` só transfere com `laco_ativo`, `oferta_equipe_aceita`, `pediu_equipe` ou `origem: "fluxo"` (sem sinal:
-`ofereca_a_equipe`); `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
+`ofereca_a_equipe`); `duas_pessoas` (recuo da D2, 2026-12-08) transfere também sem esses sinais quando a fala do turno
+cita outra pessoa (`cita_outra_pessoa`, derivado de `texto_cliente` no `bvGNormalizar`; o vocabulário é o mesmo que tira o
+serviço de outra pessoa do cabelo e barba), com a frase de abertura fixa e a orientação de resumir o pedido antes do texto; `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
 chamada só transfere com o mesmo motivo, `recebida_min` depois de `em` e sem `corrida` (a escrita feita, a transferência e o
 turno de retorno apagam a marca); com proposta pendente de turno anterior e fala que passa no sim da fase 2 (`bvgConfirmou`,
 condição necessária, não suficiente), a primeira chamada do turno devolve `confira_a_proposta` (fora da `origem: "fluxo"`,
