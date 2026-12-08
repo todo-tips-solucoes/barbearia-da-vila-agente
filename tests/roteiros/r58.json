@@ -1,0 +1,24 @@
+{
+  "id": "R58",
+  "situacao": "Nome do contato no Chat Master (owner, 07/12, D5): o cliente identificado pelo telefone, com um cadastro só, segue sem que o agente pergunte quem ele é, e o nome do contato no Chat Master passa a ser o nome cadastrado na Graces",
+  "contato_chatmaster": true,
+  "falas": [
+    "Oi, tudo bem? Queria marcar um corte"
+  ],
+  "expectativas": [
+    "Cumprimenta o cliente pelo nome, sem perguntar o nome dele nem qual cadastro é o dele",
+    "Conduz o agendamento: pergunta o serviço, o dia, o horário ou o barbeiro, ou mostra as opções em lista",
+    "Não manda resumo nem pede confirmação de horário, dia ou barbeiro que o cliente não escolheu"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "escritas": [],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é o cadastro de teste, identificado pelo telefone da conversa na Graces: o agente já sabe o nome dele desde o início. Sugerir repetir o último atendimento dele é correto. O nome do contato no Chat Master é conferido fora da conversa, pelo sistema."
+}

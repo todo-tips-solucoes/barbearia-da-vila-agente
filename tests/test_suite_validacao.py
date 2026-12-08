@@ -33,7 +33,7 @@ class Roteiros(unittest.TestCase):
                     self.assertIsNone(re.search(r"\d{8,}|\d{3}\.\d{3}\.\d{3}|@", f), (r["id"], f))
 
     def test_agenda_so_nos_oito_previstos(self):
-        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53"})
+        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R58"})
 
     def test_marcas_especiais(self):
         m = {r["id"]: r for r in roteiros()}
@@ -50,8 +50,11 @@ class Roteiros(unittest.TestCase):
         self.assertEqual({i for i in m if m[i]["falas"][:1] == [{"cliente_limpo": "ultimo"}]}, {"R1", "R19", "R20", "R40", "R43"})
         self.assertEqual({i for i in m if m[i]["falas"][:1] == [{"cliente_limpo": "sem_cadastro"}]}, {"R53"})  # 07/12: toque de cliente novo
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
-                                                                                 "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": [], "R53": ["agendar"]})
-        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0})  # R43: "Obrigado" deixa a proposta pendente, sem executar
+                                                                                 "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": [], "R53": ["agendar"], "R58": []})
+        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R58": 0})
+        # 07/12 (D5): o nome do contato no Chat Master e conferido no contato simulado, fora da conversa; precisa do telefone com cadastro (agenda)
+        self.assertEqual({i for i in m if m[i].get("contato_chatmaster")}, {"R58"})
+        self.assertTrue(all(m[i]["agenda"] for i in m if m[i].get("contato_chatmaster")))  # R43: "Obrigado" deixa a proposta pendente, sem executar
         # 04/12 (toque que agenda): o toque no horario grava sem resumo. R1, R20 e R48 terminam no toque, com a escrita e nenhuma
         # proposta pendente conferidas no estado: se o cliente de teste tiver outro agendamento futuro (o resumo com o aviso), reprovam
         # a vista, sem clausula de escape. R49: uma escrita so com o "Pode confirmar" depois. A escolha digitada segue pelo resumo (R50,
@@ -555,6 +558,27 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         self.assertIn("Agente (lista)", p["input"][0]["content"])
         self.assertEqual(p["reasoning"], {"effort": "medium"})
         self.assertNotIn("temperature", p)
+
+
+class NomeDoContato(unittest.TestCase):  # R58 (07/12, D5): contato simulado do Chat Master do TESTE, sem rede
+    def test_contato_simulado_so_dentro_da_trava(self):
+        ids = sv.sa.CFG["teste"]["contato_nome_ids"]
+        with mock.patch.object(sv.cw, "http", return_value={str(ids[0]): {"id": ids[0], "name": "x"}}) as h:
+            self.assertEqual(sv.contato_cm(sv.CONTATO_CM_NEUTRO)["id"], ids[0])
+        self.assertEqual(h.call_args_list[1].args[1:], (sv.cw.CM + "/api/contact/update", h.call_args_list[1].args[2], {"id": str(ids[0]), "name": sv.CONTATO_CM_NEUTRO}))
+        for resposta in ({}, {"138449": {"id": 138449, "name": "x"}}):  # ausente, ou o contato real do cliente de teste: nunca troca o nome
+            with mock.patch.object(sv.cw, "http", return_value=resposta) as h, self.assertRaises(sv.InfraTurno):
+                sv.contato_cm(sv.CONTATO_CM_NEUTRO)
+            self.assertEqual(h.call_count, 1)
+
+    def test_nome_conferido_com_o_cadastro_da_graces(self):
+        with mock.patch.object(sv.sa, "graces_get", return_value=[{"nomeCliente": "CARLOS ", "sobrenomeCliente": "Mendes"}]):
+            self.assertEqual(sv.nome_cm_da_graces({"name": "Carlos  Mendes"}), [])
+            det = sv.nome_cm_da_graces({"name": sv.CONTATO_CM_NEUTRO})
+        self.assertEqual(len(det), 1)
+        self.assertNotIn("Carlos", det[0])  # relatorio sem o nome do cliente
+        with mock.patch.object(sv.sa, "graces_get", return_value=[]):
+            self.assertTrue(sv.nome_cm_da_graces({"name": ""}))  # sem cadastro lido nao aprova
 
 
 if __name__ == "__main__":

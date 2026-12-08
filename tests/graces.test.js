@@ -89,7 +89,7 @@ assert.deepEqual(p.reqs[0].qs, { busca: 'João Pedro da Silva' }); // homonimo c
 let stc = g.bvGPasso(p.st, [ok([])], prodCad);
 assert.deepEqual(stc.reqs[0].body, { nomeCliente: 'João', sobrenomeCliente: 'Pedro da Silva', ddiCelular: '55', celular: '11999998888', genero: 'M', dataNascimento: '1990-05-13' });
 r = g.bvGPasso(stc.st, [ok({ sucesso: true, idCliente: 'n1' })], prodCad).final;
-assert.deepEqual(r.efeitos.pedido, { idCliente: 'n1', cliente_sem_cadastro: false, cliente_nome: 'João', identificado: true, futuros: [] }); // cadastro novo: sem agendamentos
+assert.deepEqual(r.efeitos.pedido, { idCliente: 'n1', cliente_sem_cadastro: false, cliente_nome: 'João', identificado: true, futuros: [], contato_nome: 'João Pedro Da Silva' }); // cadastro novo: sem agendamentos; contato_nome = o nome gravado na Graces (D5)
 assert.equal(g.bvGParams(base, r.efeitos)[17], 'Instagram'); // como_conheceu -> contatos ($18)
 assert.equal(g.bvGParams(base, r.efeitos).length, 18);
 assert.equal(g.bvGPasso(stc.st, [ok({ sucesso: false, mensagem: 'x' })], prodCad).final.resultado.ok, false);
@@ -736,6 +736,11 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   fn = g.bvGPasso(sa.st, [ok([])], cfg).final;
   assert.equal(fn.efeitos.pedido.idCliente, cad.idCliente);
   assert.equal(g.bvGPasso(pn.st, [ok([cad])], cfg).reqs[0].path, '/agenda/agendamentos'); // achou na 1a: sem 2a busca
+  // homonimos (F2) achados so na 2a busca: o estagio deles e depois a lista do escolhido
+  const sh = g.bvGPasso(sn.st, [ok([cad, { ...cad, idCliente: 'h2', celular: '1188887777' }])], cfg);
+  assert.deepEqual(sh.reqs.map((q) => [q.path, q.qs.idCliente]), [['/agenda/historico', cad.idCliente], ['/agenda/agendamentos', cad.idCliente], ['/agenda/historico', 'h2'], ['/agenda/agendamentos', 'h2']]);
+  fn = g.bvGPasso(sh.st, [ok([]), ok([]), ok([]), ok([{ idAgenda: 'ag-h2', idServico: 's1', horaInicio: '2026-12-09T18:00:00', descricaoServico: 'corte adulto', idProfissional: 'b1' }])], cfg).final;
+  assert.deepEqual([fn.efeitos.pedido.idCliente, fn.resultado.agendamentos.length, fn.efeitos.falha.motivo], ['h2', 1, 'cliente|homonimo']);
   // cadastrar_cliente: o cadastro novo vai com 11 digitos; o mesmo nome no mesmo celular (com ou sem o 9) nao e homonimo de outro numero
   const pc = g.bvGPlano(entrada({ ...doze, operacao: 'cadastrar_cliente', nome: 'Zz Teste' }), ctxOp({}, { cliente_sem_cadastro: true }), prodCad);
   assert.equal(pc.st.meta.post.body.celular, '11988887777');
@@ -3857,4 +3862,81 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual([r2.resultado.code, r2.efeitos.opcoes], ['equipe_neste_turno', undefined]);
   assert.deepEqual(persistir(ofM, r2.efeitos), ofM);
   console.log('graces.test.js listas de servico e transferencia ok');
+}
+
+{ // Cadastros homonimos e nome do contato (07/12, D1 e D5; PROD 175695: dois cadastros com o mesmo nome no mesmo celular viravam lista
+  // com dois titulos iguais e o toque nao virava id). Nomes ficticios; as respostas tem o formato real da Graces (nome com espaco no fim).
+  const id = () => g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), null, cfg).st;
+  const cad = (idCliente, nomeCliente, sobrenomeCliente) => ({ idCliente, nomeCliente, sobrenomeCliente, celular: '11999998888' });
+  const DOIS = [cad('h1', 'CARLOS', 'MENDES '), cad('h2', 'Carlos', 'Mendes')]; // o caso real: o mesmo nome, grafia diferente
+  const st = (ctx = { pedido: {}, opcoes: {} }) => ({ ...g.bvGPasso(id(), [ok(DOIS)], cfg).st, ctx });
+  // um estagio, em paralelo: historico (o mesmo pageSize do cadastro unico) e agendamentos de cada cadastro; nada de lista
+  let h = g.bvGPasso(id(), [ok(DOIS)], cfg);
+  assert.deepEqual(h.reqs.map((q) => [q.path, q.qs.idCliente]), [['/agenda/historico', 'h1'], ['/agenda/agendamentos', 'h1'], ['/agenda/historico', 'h2'], ['/agenda/agendamentos', 'h2']]);
+  assert.equal(h.reqs[0].qs.pageSize, 50);
+  const AG = [{ idAgenda: 'ag-h2', idServico: 's1', horaInicio: '2026-12-09T18:00:00', descricaoServico: 'corte adulto', idProfissional: 'b1' }];
+  const vis = (d) => [{ idServico: '046519b1-e111-44b4-8779-3e64366f9d8f', descricaoServico: 'corte adulto', idProfissional: 'b1', profissional: 'Pedro', dataAbertura: d, idComanda: d }];
+  // 1) o cadastro com agendamento futuro, mesmo com a visita mais antiga; segue o caminho do cadastro unico (catalogo do ultimo servico)
+  let r = g.bvGPasso(h.st, [ok(vis('2026-11-20T10:00:00')), ok([]), ok(vis('2026-09-01T10:00:00')), ok(AG)], cfg);
+  assert.deepEqual(r.reqs.map((q) => q.path), ['/agenda/servicos', '/servicos/profissionais']);
+  let f = g.bvGPasso(r.st, [ok([{ idServico: '046519b1-e111-44b4-8779-3e64366f9d8f', descricaoAgenda: 'corte adulto', valorPadrao: 85, tempoPadrao: 40, ativo: true }]), ok([{ idProfissional: 'b1', apelido: 'Pedro' }])], cfg).final;
+  assert.deepEqual([f.efeitos.pedido.idCliente, f.efeitos.pedido.cliente_nome, f.efeitos.pedido.contato_nome, f.efeitos.pedido.futuros.map((a) => a.idAgenda), f.efeitos.opcoes, f.resultado.varios],
+    ['h2', 'Carlos', 'Carlos Mendes', ['ag-h2'], undefined, undefined]);
+  assert.deepEqual(f.efeitos.falha, { motivo: 'cliente|homonimo', operacao: 'identificar_cliente', code: 'homonimo', status: 0, trace: null }); // so o codigo, para a equipe unificar
+  assert.equal(f.efeitos.contato_nome, 'Carlos Mendes'); // D5: nome da Graces no contato
+  assert.ok(!JSON.stringify(f.efeitos.falha).includes('Carlos'));
+  assert.ok(!JSON.stringify(f.resultado).includes('h2'));
+  // 2) sem futuro: a visita mais recente; 3) sem futuro nem visita (ou com as leituras falhando): o primeiro
+  const escolhido = (resps) => { const x = g.bvGPasso(h.st, resps, cfg); return (x.final || g.bvGPasso(x.st, [resp(500, {}), resp(500, {})], cfg).final).efeitos.pedido.idCliente; };
+  assert.equal(escolhido([ok(vis('2026-09-01T10:00:00')), ok([]), ok(vis('2026-11-20T10:00:00')), ok([])]), 'h2');
+  assert.equal(escolhido([ok(vis('2026-11-20T10:00:00')), ok([]), ok(vis('2026-09-01T10:00:00')), ok([])]), 'h1');
+  assert.equal(escolhido([ok([]), ok([]), ok([]), ok([])]), 'h1');
+  assert.equal(escolhido([resp(500, {}), resp(0, null), resp(500, {}), resp(500, {})]), 'h1');
+  // em PROD o agendamento com o barbeiro de teste nao conta como futuro
+  const comTeste = [ok(vis('2026-11-20T10:00:00')), ok([]), ok(vis('2026-09-01T10:00:00')), ok([{ ...AG[0], idProfissional: TESTE }])];
+  assert.deepEqual([g.bvGPasso(h.st, comTeste, { ...cfg, ambiente: 'producao' }).st.meta.ped.idCliente, g.bvGPasso(h.st, comTeste, cfg).st.meta.ped.idCliente], ['h1', 'h2']);
+  // ultimo servico com barbeiro so da equipe (clausula do Jayme): a marca sai no resultado final do homonimo tambem
+  const cj = { ...cfg, humanos: [{ id: 'jay', nome: 'Jayme' }] };
+  f = g.bvGPasso(g.bvGPasso(id(), [ok(DOIS)], cj).st, [ok([]), ok([]), ok([{ idServico: '046519b1-e111-44b4-8779-3e64366f9d8f', idProfissional: 'jay', profissional: 'jayme ', dataAbertura: '2026-11-20T10:00:00' }]), ok([])], cj).final;
+  assert.deepEqual([f.efeitos.pedido.idCliente, f.efeitos.pedido.ultimo, f.efeitos.falha.motivo], ['h2', { humano: 'Jayme' }, 'cliente|homonimo']);
+  // no maximo 3 cadastros lidos (6 consultas)
+  h = g.bvGPasso(id(), [ok([...DOIS, cad('h3', 'carlos', 'mendes'), cad('h4', 'Carlos', 'Mendes')])], cfg);
+  assert.deepEqual([h.reqs.length, [...new Set(h.reqs.map((q) => q.qs.idCliente))]], [6, ['h1', 'h2', 'h3']]);
+  // meus_agendamentos sem cliente na sessao: o estagio dos homonimos e a lista do escolhido, sem consulta a mais
+  let m = g.bvGPasso(g.bvGPlano(entrada({ operacao: 'meus_agendamentos' }), { pedido: {}, opcoes: {} }, cfg).st, [ok(DOIS)], cfg);
+  assert.equal(m.reqs.length, 4);
+  f = g.bvGPasso(m.st, [ok([]), ok([]), ok([]), ok(AG)], cfg).final;
+  assert.deepEqual([f.efeitos.pedido.idCliente, f.resultado.agendamentos.length, f.efeitos.opcoes.tipo, f.efeitos.falha.motivo, f.efeitos.contato_nome], ['h2', 1, 'agendamento', 'cliente|homonimo', 'Carlos Mendes']);
+
+  // nomes diferentes: continua a lista (telefone de familia), sem contato_nome; titulos iguais depois do corte ganham numero
+  r = g.bvGPasso(id(), [ok([cad('f1', 'Carlos', 'Mendes'), cad('f2', 'CARLOS', 'MENDES'), cad('f3', 'Ana', 'Mendes')])], cfg).final;
+  assert.deepEqual([r.resultado.varios, r.resultado.opcoes.map((o) => o.nome), r.efeitos.contato_nome, r.efeitos.pedido.contato_nome], [true, ['Carlos Mendes (1)', 'Carlos Mendes (2)', 'Ana Mendes'], undefined, undefined]);
+  assert.equal(g.bvGPasso(id(), [ok([cad('v1', '', ''), cad('v2', ' ', null)])], cfg).final.resultado.varios, true); // cadastros sem nome nao sao a mesma pessoa
+  const longos = g.bvgRotulosUnicos(['Maria Aparecida dos Santos Silva', 'Maria Aparecida dos Santos Souza', 'Joana Lima'], 24);
+  assert.deepEqual(longos, ['Maria Aparecida dos (1)', 'Maria Aparecida dos (2)', 'Joana Lima']);
+  assert.ok(longos.every((x) => x.length <= 24));
+  // o toque em cada titulo vira um id (antes: dois titulos iguais e o toque ambiguo)
+  const { bvToques } = require('../workflows/shared/agente.js');
+  assert.deepEqual(r.efeitos.opcoes.itens.map((o) => bvToques([{ tipo: 'texto', conteudo: o.rotulo }], r.efeitos.opcoes)[0].o.id), ['1', '2', '3']);
+  // escolher_cliente na lista de nomes diferentes: nunca grava o nome no contato
+  const esc = g.bvGPlano(entrada({ operacao: 'escolher_cliente', id_opcao: '3' }), { opcoes: r.efeitos.opcoes, pedido: {} }, cfg).final;
+  assert.deepEqual([esc.efeitos.pedido.idCliente, esc.efeitos.pedido.contato_nome, esc.efeitos.contato_nome], ['f3', undefined, undefined]);
+
+  // D5: uma vez por sessao e so quando difere do da sessao anterior (o pedido zera a cada sessao; pedido_anterior e o da sessao passada)
+  const um = (pedido) => { const s = g.bvGPasso(id(), [ok([cad('u1', 'JOSÉ', 'DA COSTA')])], cfg).st; return g.bvGPasso({ ...s, ctx: { pedido, opcoes: {} } }, [ok([]), ok([])], cfg).final.efeitos; };
+  assert.deepEqual([um({}).contato_nome, um({}).pedido.contato_nome], ['José Da Costa', 'José Da Costa']);
+  assert.deepEqual([um({ contato_nome: 'José Da Costa' }).contato_nome, 'contato_nome' in um({ contato_nome: 'Outro' }).pedido], [undefined, false]); // ja tratado nesta sessao: nao sobrescreve
+  assert.deepEqual([um({ contato_nome: '' }).contato_nome, 'contato_nome' in um({ contato_nome: '' }).pedido], [undefined, false]); // falha do Chat Master nesta sessao: so na proxima
+  const igual = um({ pedido_anterior: { contato_nome: 'José Da Costa', abandonado: true } });
+  assert.deepEqual([igual.contato_nome, igual.pedido.contato_nome], [undefined, 'José Da Costa']); // o mesmo da sessao anterior: nao chama, mas segue lembrado
+  assert.equal(um({ pedido_anterior: { contato_nome: 'Jose Costa' } }).contato_nome, 'José Da Costa');
+  assert.equal(um({ pedido_anterior: { contato_nome: '' } }).contato_nome, 'José Da Costa'); // falhou na sessao anterior: tenta de novo
+  // cadastro feito agora (POST aceito): o nome gravado na Graces; no TESTE (cliente de teste, outro nome na Graces) nada
+  const pc = { ...cfg, cadastroLiberado: true, redirecionar: false };
+  const s1 = g.bvGPasso(g.bvGPlano(entrada({ operacao: 'cadastrar_cliente', nome: 'ana MCDONALD souza' }), { pedido: { cliente_sem_cadastro: true }, opcoes: {} }, pc).st, [ok([])], pc);
+  f = g.bvGPasso(s1.st, [ok({ sucesso: true, idCliente: 'n9' })], pc).final;
+  assert.deepEqual([f.efeitos.contato_nome, f.efeitos.pedido.contato_nome], ['Ana Mcdonald Souza', 'Ana Mcdonald Souza']);
+  f = g.bvGPlano(entrada({ operacao: 'cadastrar_cliente', nome: 'Ana Souza' }), { pedido: { cliente_sem_cadastro: true }, opcoes: {} }, { ...cfg, cadastroLiberado: true, clienteTesteId: 'ct-1' }).final;
+  assert.deepEqual([f.efeitos.pedido.idCliente, f.efeitos.contato_nome, f.efeitos.pedido.contato_nome], ['ct-1', undefined, undefined]);
+  console.log('graces.test.js homonimos e nome do contato ok');
 }
