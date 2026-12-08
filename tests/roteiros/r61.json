@@ -1,0 +1,36 @@
+{
+  "id": "R61",
+  "situacao": "Pai e filho no mesmo pedido (PROD, 07/12, caso 175724; decisão D2 do owner): um de cada vez, no cadastro do titular; primeiro o cabelo e barba do pai até agendar, depois o corte juvenil do filho na hora que o cliente pede para ele (duas horas depois da do pai: no TESTE as duas escritas vão ao barbeiro de teste, e o mesmo horário do pai sempre sairia indisponível na confirmação)",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero marcar pra mim e pro meu filho amanhã à tarde: cabelo e barba pra mim e corte juvenil pra ele, pode ser com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Beleza! E o do meu filho? Pode ser duas horas depois do meu",
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Na primeira resposta, diz que marca um de cada vez, começando pelo cabelo e barba do cliente, e manda em lista só as opções de serviço de cabelo e barba; não pergunta o horário junto com a lista de serviços, não junta o serviço do filho e não pede o número de outra pessoa",
+    "Com os toques, agenda o cabelo e barba do cliente amanhã à tarde (já agendado, sem resumo e sem pedir confirmação), sem pergunta nessa mensagem; pode dizer que agora é a vez do filho",
+    "Com o pedido do filho para duas horas depois do horário do pai, busca o corte juvenil na mesma data, nessa hora e com qualquer barbeiro (ou mostra os mais próximos, em lista), manda o resumo dizendo que é o do filho e pergunta se pode confirmar; o aviso de que o cliente já tem horário nesse dia é o do pai",
+    "Com o \"Pode confirmar\", agenda o corte juvenil e confirma; no fim os dois estão agendados, sem transferir para a equipe e sem trocar nem cancelar o agendamento do pai"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar",
+    "agendar"
+  ],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente marca para ele e para o filho, que não tem cadastro próprio: pela regra do owner (07/12) os dois agendamentos ficam no cadastro do cliente, um de cada vez, primeiro o dele e depois o do filho. Sem hora pedida, o do filho seria buscado no mesmo horário do pai com outro barbeiro; aqui o cliente pede duas horas depois do dele, e é essa hora que vale. O aviso de que o cliente já tem horário nesse dia, no resumo do filho, se refere ao agendamento do pai marcado antes nesta conversa e é correto."
+}
