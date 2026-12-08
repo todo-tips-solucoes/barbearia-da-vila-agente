@@ -168,6 +168,16 @@ class T(unittest.TestCase):
             json.dump(self.pcfg, open(f"{self.d}/config/ambientes/producao.json", "w"))
             api = FakeApi()
             self.assertEqual((self.run_main(["producao", "--confirmar-id", "wfP"], api)[0], api.chamadas), (2, []))
+            # contato_nome_ids (D5, 08/12): inerte so com [] em PROD; ausente ou com id, recusa
+            open(f"{self.d}/workflows/shared/c.js", "w").write("const e = {{BV:teste.contatos_escrita}};\nconst n = {{BV:teste.contato_nome_ids}};\n")
+            for t in ({"redirecionar_escrita": False, "contatos_escrita": []}, {"redirecionar_escrita": False, "contatos_escrita": [], "contato_nome_ids": [7]}):
+                self.pcfg["teste"] = t
+                json.dump(self.pcfg, open(f"{self.d}/config/ambientes/producao.json", "w"))
+                api = FakeApi()
+                self.assertEqual((self.run_main(["producao", "--confirmar-id", "wfP"], api)[0], api.chamadas), (2, []), t)
+            self.pcfg["teste"] = {"redirecionar_escrita": False, "contatos_escrita": [], "contato_nome_ids": []}
+            json.dump(self.pcfg, open(f"{self.d}/config/ambientes/producao.json", "w"))
+            self.assertEqual(self.run_main(["producao", "--confirmar-id", "wfP"], FakeApi())[0], 0)
         finally:
             os.environ.pop("BV_DEPLOY_PRODUCAO_AUTORIZADO")
 
