@@ -779,9 +779,10 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
 
 // Celular para a Graces (caso 174158, 07/12): o canal entregou 55 + DDD + 8 e a busca so acha com o 9. Numeros ficticios.
 {
-  const { bvMCelular, bvMSemDdi } = require('../workflows/shared/mensagens.js');
+  const { bvMCelular, bvMSemDdi, bvMCom9 } = require('../workflows/shared/mensagens.js');
   const casos = [
-    ['+551188887777', '11988887777'], ['551188887777', '11988887777'], ['1188887777', '11988887777'], // formato antigo, com e sem DDI
+    ['+551188887777', '11988887777'], ['551188887777', '11988887777'], ['1188887777', '1188887777'], // formato antigo: ganha o 9 so se o 55 saiu (sem 55 fica como veio)
+    ['4561230000', '4561230000'], ['4791230000', '4791230000'], ['6591230000', '6591230000'], // sem 55: nunca teve DDI, nao e celular antigo
     ['+5511999998888', '11999998888'], ['11999998888', '11999998888'], ['(11) 99999-8888', '11999998888'], // ja com o 9
     ['555588887777', '55988887777'], ['5555988887777', '55988887777'], ['55988887777', '55988887777'], // DDD 55 (RS) com e sem DDI
     ['+551133334444', '1133334444'], ['1155554444', '1155554444'], // fixo (2 a 5 depois do DDD) nao ganha o 9: seria outra pessoa
@@ -789,6 +790,9 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   ];
   for (const [t, c] of casos) assert.equal(bvMCelular(t), c, String(t));
   assert.equal(bvMSemDdi('+551188887777'), '1188887777'); // o numero como veio, sem o DDI (2a busca)
+  assert.equal(bvMCom9('1188887777'), '11988887777'); // o celular que a Graces devolve (comparacao de homonimo) ganha o 9 sem DDI
+  assert.equal(bvMCom9('1133334444'), '1133334444');
+  assert.equal(bvMSemDdi('1188887777'), bvMCelular('1188887777')); // sem 55: uma busca so
   assert.equal(bvMSemDdi('+5511999998888'), bvMCelular('+5511999998888')); // com o 9 os dois coincidem: nao ha 2a busca
   assert.equal(bvMSemDdi('+5500000000500'), '5500000000500'); // DDD 00 (simulado da suite): o 55 fica; sem ele a Graces responde 400
   console.log('mensagens.test.js celular para a Graces ok');

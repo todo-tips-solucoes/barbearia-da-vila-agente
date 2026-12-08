@@ -339,6 +339,16 @@ assert.equal(s2.reqs[0].body.idCliente, 'c1');
 r = g.bvGPasso(s2.st, [ok({ sucesso: true, idAgenda: 'n1' })], cfg).final;
 assert.equal(r.resultado.ok, true);
 assert.equal(r.efeitos.proposta_upd.estado, 'executada');
+{ // P2 (08/12): a escrita zera servico_consultado; no merge raso a linha "Serviço consultado" nao volta ao contexto (inclusive o mesmo servico)
+  const { bvContextoPedido, bvNeutralizar } = require('../workflows/shared/agente.js');
+  const vistos = [{ id: 's3', idServico: 'u-bt', nome: 'Barboterapia' }];
+  assert.equal(r.efeitos.pedido.servico_consultado, null);
+  assert.equal('faltantes' in r.efeitos.pedido, false); // o que difere fica local: a escrita simples nao zera faltantes
+  const antes = { servicos_vistos: vistos, servico_consultado: 's3' };
+  assert.match(bvContextoPedido(antes, false, bvNeutralizar), /Serviço consultado/);
+  assert.doesNotMatch(bvContextoPedido({ ...antes, ...r.efeitos.pedido }, false, bvNeutralizar), /consultado/);
+  assert.equal(g.BVG_PEDIDO_FEITO.servico_consultado, null);
+}
 { // Revisao de 17/11: resumo com dia da semana, texto final e agendamentos futuros saem do codigo, nao da memoria do modelo
   assert.match(dadosAg.resumo, /em (domingo|sábado|(segunda|terça|quarta|quinta|sexta)-feira), \d{2}\/\d{2} às 14:00/);
   assert.equal(r.resultado.feito, `Agendado: ${dadosAg.resumo}`);
@@ -626,6 +636,8 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   assert.equal(r.efeitos.proposta_upd.estado, 'executada');
   assert.equal(r.efeitos.proposta_upd.resultado.itens.length, 2);
   assert.equal(r.efeitos.pedido.pediu_numero, null); // C2 (07/12): tambem na escrita do conjunto
+  assert.equal(r.efeitos.pedido.servico_consultado, null); // P2 (08/12): a mesma lista (BVG_PEDIDO_FEITO) da escrita simples
+  assert.equal(r.efeitos.pedido.faltantes, null); // a do conjunto zera tambem os faltantes
   // reval: item tomado -> falhou antes de qualquer POST
   assert.equal(g.bvGPasso(pl2.st, [ok({ horarios: ['10:00'] }), ok({ horarios: [] })], cfg).final.resultado.code, 'horario_indisponivel');
   { // Item 12: conjunto com um servico no pacote e o outro avulso
@@ -748,6 +760,21 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   assert.equal(pc.st.meta.post.body.celular, '11988887777');
   for (const celular of ['11988887777', '1188887777']) assert.equal(g.bvGPasso(pc.st, [ok([{ ...cad, nomeCliente: 'Zz', sobrenomeCliente: 'Teste', celular }])], prodCad).reqs[0].m, 'POST', celular);
   assert.equal(g.bvGPasso(pc.st, [ok([{ ...cad, nomeCliente: 'Zz', sobrenomeCliente: 'Teste', celular: '11977776666' }])], prodCad).final.resultado.motivo, 'nome_outro_celular');
+  // P2 (08/12): numero sem o 55 nao ganha o 9 (DDD 45, 47 e 65 como vieram); 55 + DDD + 8 ganha, na busca e no cadastro
+  for (const t of ['4561230000', '4791230000', '6591230000']) assert.deepEqual(g.bvGPlano(entrada({ operacao: 'identificar_cliente', telefone: t }), ctxOp({}, {}), prodCad).reqs.map((q) => q.qs), [{ celular: t }], t);
+  // sem 55 e sem 9: uma busca so (a 2a, com o numero como veio, era a mesma)
+  const sp = g.bvGPlano(entrada({ operacao: 'identificar_cliente', telefone: '4561230000' }), ctxOp({}, {}), prodCad);
+  assert.equal(g.bvGPasso(sp.st, [ok([])], prodCad).final.resultado.cadastro_necessario, true);
+  assert.equal(g.bvGPlano(entrada({ operacao: 'identificar_cliente', telefone: '+551188887777' }), ctxOp({}, {}), prodCad).reqs[0].qs.celular, '11988887777');
+  // D11: sem o 55 (estrangeiro) o cadastro nao sai e vai para a equipe; com o 55 cadastra; no TESTE (redirecionar) segue como hoje
+  const cadP = (telefone, c = prodCad) => g.bvGPlano(entrada({ operacao: 'cadastrar_cliente', nome: 'Zz Teste', telefone }), ctxOp({}, { cliente_sem_cadastro: true }), c);
+  const est = cadP('+14155550100');
+  assert.deepEqual([est.final.resultado.code, est.final.resultado.motivo, est.final.efeitos.pedido.handoff], ['encaminhar_equipe', 'ddi_fora_do_brasil', true]);
+  assert.equal(cadP('11999998888').final.resultado.code, 'encaminhar_equipe');
+  assert.equal(cadP('+551188887777').reqs[0].m, 'GET');
+  assert.equal(cadP('+5500000000001').reqs[0].m, 'GET'); // simulado da suite (55 + DDD 00): cadastra como hoje
+  assert.equal(cadP('123456789012345').final.resultado.motivo, 'ddi_fora_do_brasil'); // id do @lid sem numero real (so digitos, sem 55): mesma barreira; a D11 decide o alcance depois da contagem
+  assert.equal(cadP('+14155550100', testeCad).final.efeitos.pedido.idCliente, testeCad.clienteTesteId); // redirecionar retorna antes da barreira
 }
 console.log('graces.test.js ok');
 
