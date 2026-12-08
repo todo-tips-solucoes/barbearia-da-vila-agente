@@ -2023,6 +2023,13 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 - **Correção (D8, D9, D10):** `Falha envio 1` a `4` (uma consulta só) encerram a proposta pendente do turno (`substituida`, toda falha), apagam a saída `out-<turno>-N` só quando a falha é certa (HTTP fora de 2xx; sem resposta ela pode ter chegado, como no 175794) e gravam a causa em `falhas_agente.code`, com `|com_escrita` na `operacao` quando o turno gravou na agenda. `Concluir falhou` grava `ultima_entrada_em`. O `Enviar N` tem limite próprio (`chatmaster.timeout_ms` = 30000). O `bv-alerta` avisa com 1 `envio_falhou` na janela de `repetir_min` (`alerta.envio_falhou_limiar` = 1), dizendo quantas tinham escrita.
 - **Limites:** o texto perdido não é guardado nem reenviado (P10). Se o Chat Master entregou e só a resposta HTTP se perdeu, o resumo é refeito (lado seguro). O alerta sai pelo Chat Master e falha junto com ele.
 
+### Correções da leitura pós-deploy de 08/12: retorno, retomada e prazo do vigia (P4, `docs/specs/retorno-retomada-vigia/`)
+
+- **Toque no turno de retorno:** `direto` e `toqueCadastro` do `Preparar` ficam vazios quando o turno é de retorno. O toque antigo numa lista velha cai no resumo com pedido de confirmação, em vez de gravar direto (constituição 5.0.0 e 5.1.0; a regra de 04/12 segue igual fora do retorno).
+- **Retomada:** `Reivindicar retomadas` ignora a conversa cuja última saída é da equipe (`mensagem_id_canal` `equipe-%`).
+- **Prazo do vigia (D12, owner, 08/12):** `handoff.encerrar_apos_min` de 30 para 60 nos dois ambientes; a janela de `Montar retorno` (110 min) segue maior. Rollback por config e deploy do `bv-vigia`.
+- **Prova no TESTE:** SQL em transação desfeita (45 min não sai, 65 sai; retomada com a última saída da equipe não reivindica) e 8 chamadas diretas ao modelo com o contexto de retorno. Sem prova de ponta a ponta: `handoff.encerrar_ativo` é false no TESTE.
+
 ### Limites e o que ficou fora
 
 - **R57 não existe:** a mensagem cruzada depois do pedido do número não tem roteiro, porque a suíte não simula a corrida. Ela é coberta por teste unitário (175681).

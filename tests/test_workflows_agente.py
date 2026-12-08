@@ -1300,9 +1300,9 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertEqual(ler("workflows/shared/config.js").count("confirmaAteDias: {{BV:graces.confirma_ate_dias}},"), 1)
         self.assertEqual(ler("workflows/shared/graces.js").count("cfg.confirmaAteDias"), 1)
         p = self.nos["Preparar"]["parameters"]["jsCode"]
-        self.assertIn("const direto = '{{BV:graces.agendar_no_toque}}' === 'True' && pedT.idCliente && !(pedT.ultimo || {}).humano ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
+        self.assertIn("const direto = '{{BV:graces.agendar_no_toque}}' === 'True' && !retorno && pedT.idCliente && !(pedT.ultimo || {}).humano ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
         # 07/12: sem cadastro, a prova vai so ao Concluir turno, que a guarda no pedido para o agendar depois do cadastro
-        self.assertIn("const toqueCadastro = '{{BV:graces.agendar_no_toque}}' === 'True' && !pedT.idCliente && pedT.cliente_sem_cadastro ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
+        self.assertIn("const toqueCadastro = '{{BV:graces.agendar_no_toque}}' === 'True' && !retorno && !pedT.idCliente && pedT.cliente_sem_cadastro ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
         ct = self.nos["Concluir turno"]["parameters"]
         self.assertIn("pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END", ct["query"])
         self.assertIn("(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })()] }}", ct["options"]["queryReplacement"])
@@ -1362,6 +1362,13 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
             self.assertEqual(self.ultimo_toque_cadastro, "2@" + self.EM if ped.get("cliente_sem_cadastro") else "", ped)
         self.preparar(["15:40 Kiel", "pode ser"], pedido={"identificado": True, "cliente_sem_cadastro": True})
         self.assertEqual(self.ultimo_toque_cadastro, "")  # toque com outra fala: sem prova, como para quem tem cadastro
+        # 08/12: turno de retorno do atendimento humano. O toque antigo numa lista velha nao grava direto nem guarda toque_cadastro: cai no
+        # resumo com confirmacao. A marca de outro turno (retorno ja encerrado) nao conta: o toque vale como sempre
+        turno = "33333333-3333-4333-8333-333333333333"
+        for ped in (dict(self.CLIENTE, retorno=turno), {"identificado": True, "cliente_sem_cadastro": True, "retorno": turno}):
+            self.assertEqual(self.preparar(["15:40 Kiel"], pedido=ped), ("", False), ped)
+            self.assertEqual(self.ultimo_toque_cadastro, "", ped)
+        self.assertEqual(self.preparar(["15:40 Kiel"], pedido=dict(self.CLIENTE, retorno="outro-turno")), ("2@" + self.EM, True))
 
     def compor(self, texto, reler, toque="", feita=None, oferta=None, antes=0):
         refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": oferta if antes == 0 else antes, "historico": [self.LISTA], "feita": feita}],
