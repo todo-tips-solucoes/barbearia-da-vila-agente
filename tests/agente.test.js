@@ -1327,7 +1327,9 @@ console.log('agente.test.js retomada longa ok');
   // equipe no mesmo turno, com o pedido resumido antes do texto da transferencia, sem pergunta nem lista antes
   for (const re of [/Duas pessoas no mesmo pedido \(owner, 07\/12; recuo de 08\/12\): quando o cliente quer marcar, no mesmo pedido, para ele e para um dependente que vem com ele \(pai e filho\), quem marca os dois é a equipe\./,
     /Nesse mesmo turno, sem perguntar nada antes e sem chamar listar_servicos, listar_barbeiros nem horarios_livres, chame transferir_atendimento com motivo duas_pessoas e responda com uma frase que resume o pedido/,
-    /Pedido só para o dependente, sem o titular, segue a regra "Outra pessoa"\./]) assert.match(pr, re);
+    /Pedido só para o dependente, sem o titular, não é este caso: dependente sem cadastro próprio segue no cadastro do titular\./]) assert.match(pr, re);
+  // rodada 2 (08/12), R6: apontar a regra "Outra pessoa" levava o modelo ao motivo outra_pessoa no "pro meu filho de 10 anos" (5 de 8)
+  assert.doesNotMatch(pr, /segue a regra "Outra pessoa"/);
   // sai a regra do um de cada vez (a pergunta do horario "em texto e sem lista" valia mesmo com o horario ja dito: 6 de 16 tentativas reprovadas)
   for (const re of [/um de cada vez/, /A pergunta do horário preferido vale para os dois/, /é a vez do dependente/]) assert.doesNotMatch(pr, re);
   // as duas regras vem antes da "Outra pessoa", que segue igual (o dependente sem cadastro proprio continua no cadastro do titular)

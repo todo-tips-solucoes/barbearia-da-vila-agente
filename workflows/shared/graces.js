@@ -167,7 +167,7 @@ function bvGNormalizar(raw, cfg) {
   // direta, o sim; nos demais, o sim sem cancelar antes dele). So a transferencia o le (C6, 07/12); derivado da fala, nao entra de fora
   if (v.operacao === 'transferir_atendimento' && v.texto_cliente !== undefined) {
     v.confirma = { cancelar_dito: bvgConfirmou(v.texto_cliente, 'cancelar', true), cancelar: bvgConfirmou(v.texto_cliente, 'cancelar'), outra: bvgConfirmou(v.texto_cliente, 'agendar') && !bvgCancelarSemSimAntes(v.texto_cliente) };
-    if (bvgCitaOutraPessoa(v.texto_cliente)) v.cita_outra_pessoa = true; // prova do duas_pessoas; derivado da fala, nao entra de fora
+    if (bvgCitaDuasPessoas(v.texto_cliente)) v.cita_duas_pessoas = true; // prova do duas_pessoas; derivado da fala, nao entra de fora
   }
   delete v.texto_cliente;
   // Suite R18 (2026-11-16): depois de ver horarios o modelo nao tem mais o id do servico e manda o NOME; recusar fazia o
@@ -260,11 +260,17 @@ const BVG_CAB = '(?:cabelos?|cortes?|cortar|raspar|maquina|degrade)';
 const BVG_CABELO_E_BARBA = [
   new RegExp(`\\b${BVG_CAB}\\b[^.!?;]{0,40}?(?:\\b(?:e|mais|com)\\b|[+,/&])\\s*(?:(?:fazer|tambem|a|as|da|minha|uma)\\s+){0,3}barbas?\\b`),
   new RegExp(`\\bbarbas?\\s*(?:\\b(?:e|mais)\\b|[+,/&])\\s*(?:(?:fazer|cortar|tambem|o|a|os|um|uma|meu|no|na)\\s+){0,3}${BVG_CAB}\\b`)];
-// Outra pessoa citada na fala ("corte do meu filho", "pro meu pai"): o servico nao e so de quem escreve. Tambem e a prova do fluxo
-// para a transferencia de duas pessoas (motivo duas_pessoas, recuo da D2, 08/12)
+// Outra pessoa citada na fala ("corte do meu filho", "pro meu pai"): o servico nao e so de quem escreve
 const BVG_OUTRA_PESSOA = /\b(?:filh[oa]s?|sobrinh[oa]s?|net[oa]s?|criancas?|menin[oa]s?)\b|\b(?:pr[oa]|para|do|da)\s+(?:[oa]\s+)?(?:meu\s+|minha\s+)?(?:pai|irma[os]?|amig[oa]s?)\b/;
 const BVG_NAO_E_OS_DOIS = new RegExp(`\\b(?:sem|nao|nem)\\s+(?:(?:a|fazer|quero|precisa|vou)\\s+){0,2}barbas?\\b|\\bbarbas?\\s+nao\\b(?=\\s*(?:[,.!?;]|$))|\\bso\\s+(?:o\\s+)?(?:cabelo|corte)\\b(?!\\s*(?:de\\s+cabelo\\s*)?(?:(?:e|mais|com)\\b|[+,/&]))|\\b(?:infantil|juvenil|bigode|cavanhaque|express|design|lisa)\\b|${BVG_OUTRA_PESSOA.source}`);
-const bvgCitaOutraPessoa = (t) => BVG_OUTRA_PESSOA.test(bvgNomeNorm(String(t || '').slice(0, 600)));
+// Quem escreve tambem esta no pedido ("pra mim e pro meu filho", "eu e minha filha", "pros dois", "do pai e corte do filho"). Com a
+// outra pessoa, e a prova do fluxo para a transferencia de duas pessoas (motivo duas_pessoas, recuo da D2, 08/12). So a outra pessoa
+// nao basta: "pro meu filho de 10 anos" e o dependente no cadastro do titular (R6, owner 16/11), nao a equipe (rodada 2, 08/12)
+const BVG_TITULAR_JUNTO = /\bmim\s+(?:e|tambem)\b|\be\s+(?:pr[ao]\s+|para\s+)?mim\b|\beu\s+e\b|\be\s+eu\b(?=\s*(?:[,.!?;:]|$|tambem\b))|\b(?:os|pros|para\s+os|dos|nos)\s+dois\b|\b(?:pai|mae)\s+e\s+(?:d?[oa]\s+)?filh|\b(?:d|pr)[oa]\s+(?:pai|mae)\b[^.!?;]{0,60}\b(?:d|pr)[oa]s?\s+filh|\b(?:d|pr)[oa]s?\s+filh[oa]s?\b[^.!?;]{0,60}\b(?:d|pr)[oa]\s+(?:pai|mae)\b/;
+const bvgCitaDuasPessoas = (t) => {
+  const n = bvgNomeNorm(String(t || '').slice(0, 600));
+  return BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n);
+};
 const bvgCabeloEBarba = (t) => {
   const n = bvgNomeNorm(String(t || '').slice(0, 600).replace(/(^|\s)(?:é|é)(?=\s|$)/gi, '$1eh'));
   return !BVG_NAO_E_OS_DOIS.test(n) && BVG_CABELO_E_BARBA.some((re) => re.test(n));
@@ -865,10 +871,11 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // nao_resolvi so transfere com sinal (PROD 07/12, 175724: o modelo transferiu sozinho pela regra "Sem laço" do prompt, com o cliente
       // tocando na lista): a linha do laco ativa, a oferta da equipe aceita, a fala que cita a equipe ou o ramo do laco e do limite.
       // duas_pessoas (recuo da D2, 08/12: um de cada vez mediu 6 de 8 no R61) transfere direto, sem a oferta da equipe, so quando a fala
-      // do turno cita a outra pessoa (cita_outra_pessoa, do fluxo); sem ela, vale a regra do nao_resolvi
+      // do turno cita quem escreve e a outra pessoa (cita_duas_pessoas, do fluxo); sem ela, vale a regra do nao_resolvi
       const comSinal = sn.origem === 'fluxo' || sn.laco_ativo || sn.oferta_equipe_aceita || sn.pediu_equipe;
-      if (!comSinal && (mot === 'nao_resolvi' || (mot === 'duas_pessoas' && !i.cita_outra_pessoa))) {
-        return bvgFim(bvgRecusa('ofereca_a_equipe', 'não transferiu: o cliente não pediu a equipe nem aceitou passar para ela. Se ele está escolhendo ou respondendo, siga o atendimento; se você não consegue resolver, pergunte se ele quer que você passe para a equipe e só transfira se ele aceitar. Se o motivo é outro da ferramenta (barbeiro que só a equipe agenda: barbeiro_equipe), chame de novo com ele'),
+      if (!comSinal && (mot === 'nao_resolvi' || (mot === 'duas_pessoas' && !i.cita_duas_pessoas))) {
+        return bvgFim(bvgRecusa('ofereca_a_equipe', 'não transferiu: o cliente não pediu a equipe nem aceitou passar para ela. Se ele está escolhendo ou respondendo, siga o atendimento; se você não consegue resolver, pergunte se ele quer que você passe para a equipe e só transfira se ele aceitar. Se o motivo é outro da ferramenta (barbeiro que só a equipe agenda: barbeiro_equipe), chame de novo com ele'
+          + (mot === 'duas_pessoas' ? '. Pedido só para o dependente, sem quem escreve, não é duas_pessoas: dependente sem cadastro próprio segue no cadastro do titular, sem a equipe' : '')),
           { falha: { motivo: `transferir_sem_sinal|${mot}`, operacao: 'transferir_atendimento', code: 'ofereca_a_equipe', status: 0, trace: null } });
       }
       const enc = bvgEncaminhar(mot === 'barbeiro_equipe' ? 'barbeiro_humano' : mot, 'transferir_atendimento', cfg);
