@@ -164,7 +164,7 @@ function bvGNormalizar(raw, cfg) {
   // acoes: as acoes de proposta que esta ferramenta reivindica na fase 2 (o Contexto do bv-graces le daqui; derivado, nao entra de fora)
   if (v.proposta_id !== undefined) v.acoes = BVG_ACOES[v.operacao] || '';
   // confirma: o que a fala confirmaria, por tipo de proposta (bvgFalaConfirma); derivado da fala, nao entra de fora. A transferencia o le
-  // (trava confira_a_proposta, C6, 07/12) e a fase 2 do cancelar tambem (so o cancelamento dito executa a proposta da lista; antes so_sim)
+  // (trava confira_a_proposta, C6, 07/12) e a fase 2 do cancelar tambem (so o cancelamento dito executa a proposta da lista)
   if (v.texto_cliente !== undefined && (v.operacao === 'transferir_atendimento' || (v.operacao === 'cancelar' && v.proposta_id !== undefined))) {
     v.confirma = Object.fromEntries(BVG_TIPOS_SIM.map((k) => [k, bvgFalaConfirma(v.texto_cliente, k)]));
   }

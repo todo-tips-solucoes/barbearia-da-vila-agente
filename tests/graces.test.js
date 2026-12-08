@@ -3251,7 +3251,7 @@ console.log('graces.test.js segunda analise ok');
   for (const t of DITO) assert.deepEqual([g.bvgConfirmou(t, 'cancelar'), g.bvgConfirmou(t, 'cancelar', true)], [true, true], t);
   for (const t of NAO) assert.deepEqual([g.bvgConfirmou(t, 'cancelar'), g.bvgConfirmou(t, 'cancelar', true)], [false, false], t);
   assert.equal(g.bvgConfirmou('sim', 'agendar', true), true); // soDito so muda o cancelar
-  // confirma (antes so_sim) e derivado da fala: nao entra de fora, e a fase 2 do cancelar o le (o cancelamento dito na proposta da lista)
+  // confirma e derivado da fala: nao entra de fora, e a fase 2 do cancelar o le (o cancelamento dito na proposta da lista)
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, confirma: { cancelar_dito: true } }, cfg).resultado.code, 'campo_desconhecido');
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, so_sim: true }, cfg).resultado.code, 'campo_desconhecido');
   assert.deepEqual(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.confirma, { cancelar_dito: false, cancelar: true, outra: true });

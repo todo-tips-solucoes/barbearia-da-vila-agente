@@ -18,3 +18,14 @@ fora de `BVG_CAMPOS` (vindo de fora, `campo_desconhecido`). Performance: igual. 
 
 Nenhum. Só `workflows/shared/graces.js` mudou, incluído em `bv-graces` e `bv-mensagens` (nós Code, cobertos por `tests/graces.test.js` e `tests/test_workflows_*.py`); nenhum parâmetro de nó Postgres, IF ou Crypto.
 Deploy: `bv-graces` antes do `entregar-rajada`, e `bv-mensagens`.
+
+## Verificação adversarial (rodada 2)
+
+| # | Achado | Tratamento |
+|---|---|---|
+| A1 | Fase 2 do cancelar com `sim_basta` lê `confirma.cancelar` em vez de pular a checagem (baixo). | Confirmado e equivalente: 0 ocorrências em 483.600 casos de `confirma.cancelar` falso após o Normalizar. Sem mudança. |
+| A2 | O diferencial compara expressões de antes copiadas à mão (baixo). | Discordo de mudar o teste: a prova independente carregou o `graces.js` de `origin/develop` e o da branch em processos separados (3.880.064 casos, zero diferença, fora a troca `so_sim` por `confirma`). Manter o código antigo no repositório seria uma segunda cópia da regra. |
+| A3 | Barreira (linha 161) e `sim_geral` (linha 173) chamam `bvgConfirmou` direto (baixo). | Previsto no plano e documentado (comentário, contrato, spec); paridade vale em 780.784 pares. `bvgFalaConfirma` e `bvgChaveConfirma` ficam exportadas para o P8c. Sem mudança. |
+| A4 | `sim_geral` fora da paridade nova (baixo). | Mesmo ponto de A3; coberto pelos testes anteriores e pelo diferencial. Sem mudança. |
+| A5 | Comentário da linha 167 citava `so_sim` (baixo). | Corrigido: a referência histórica saiu do comentário e do teste (a nota fica no contrato e no melhorias). |
+| A6 | `plan.md` citava `bvConfirmou` e "cerca de 3 mil" falas (baixo). | Corrigido: `bvgConfirmou`, 31 núcleos e 3.875 falas (também no melhorias-atendimento). |

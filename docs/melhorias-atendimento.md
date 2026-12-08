@@ -2046,7 +2046,7 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 ### 08/12: regra do sim num lugar só (P8a, `docs/specs/regra-do-sim-unica/`)
 
 - **O quê:** a regra "esta fala confirma esta proposta?" estava em duas cópias (a derivação de `so_sim` e `confirma` no `bvGNormalizar` e a chave escolhida na trava `confira_a_proposta`). Agora é `bvgFalaConfirma` e `bvgChaveConfirma` (`shared/graces.js`), com `confirma` atribuído num ponto só; `so_sim` saiu. Nenhuma mudança de comportamento.
-- **Prova:** paridade (a trava segura exatamente quando a fase 2 aceitaria a fala pela ferramenta que ela manda chamar, cerca de 3 mil falas × 8 tipos de proposta, zero divergência), escrita no código de antes, num commit próprio, e diferencial das expressões de antes contra a regra única.
+- **Prova:** paridade (a trava segura exatamente quando a fase 2 aceitaria a fala pela ferramenta que ela manda chamar, 3.875 falas × 8 tipos de proposta, zero divergência), escrita no código de antes, num commit próprio, e diferencial das expressões de antes contra a regra única.
 - **Limites:** a chave `outra` vale também na fase 2 de `agendar` e `reagendar` (duas barreiras do `bvGNormalizar`); `sim_geral` é outra regra e ficou. O P8c reusa `bvgFalaConfirma`.
 - **Prova no TESTE:** nenhuma própria; R7, R33, R34 e R35 rodam na suíte da promoção 2. Rollback: republicar `bv-graces` e `bv-mensagens`.
 
