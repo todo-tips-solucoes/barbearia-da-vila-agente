@@ -580,6 +580,14 @@ class RevisaoOnda7(CodeNodes):
         for t in ("WITH ab AS (SELECT COALESCE(m.enviada_em, m.previsto_para) AS em", "COALESCE((SELECT max(em) FROM ab) <= now(), false) AND NOT EXISTS", "s.criado_em > (SELECT max(em) FROM ab) - make_interval(mins => $3::int))) AS lembrete_ultimo", "AS abertas", "LIKE 'conf-%' AND criado_em > now() - make_interval(secs => $2::int)) AS recentes", "AS propostas", "AS ultima_lista", "'agendada-%'", "motivo IS NULL", "estado = 'pendente'"):
             self.assertIn(t, q)
 
+    def test_p8b_rota_do_sim_ao_lembrete_usa_janela_propria(self):
+        # a validade da proposta (120) nao mexe na rota do "sim" ao lembrete: a contagem de propostas e a janela do lembrete_ultimo
+        # seguem a chave propria (30), nos dois usos do $3
+        no = next(n for n in json.load(open(os.path.join(RAIZ, "workflows", "bv-recepcao.json"), encoding="utf-8"))["nodes"] if n["name"] == "Confirmacao aberta?")["parameters"]
+        self.assertTrue(no["options"]["queryReplacement"].endswith("{{BV:mensagens.sim_lembrete_janela_min}}] }}"))
+        self.assertNotIn("validade_min", json.dumps(no))
+        self.assertEqual(no["query"].count("make_interval(mins => $3::int)"), 2)
+
     def test_item2_confirmacoes_no_prompt_mesmo_em_sessao_nova(self):
         import time
         agora = int(time.time() * 1000)

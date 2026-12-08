@@ -11,7 +11,8 @@
 | `agente.mensagens_contexto` | 20 | idem | GOLD; `[PROPOSTA]` |
 | `agente.turnos_max_contato_hora` | 20 | idem | `[PROPOSTA]`, research Decision 17 |
 | `conversa.janela_recencia_min` | 120 | idem | spec, Clarifications |
-| `proposta.validade_min` | 30 | idem | `[PROPOSTA]` |
+| `proposta.validade_min` | 120 (30 até 08/12) | idem | `[PROPOSTA]`; nunca abaixo de `conversa.janela_recencia_min` (P8b) |
+| `mensagens.sim_lembrete_janela_min` | 30 | idem | P8b: janela da rota do "sim" ao lembrete na recepção (`Confirmacao aberta?`), separada da validade da proposta |
 | `saida.max_mensagens` | 4 | idem | FR-015 |
 | `saida.max_chars_mensagem` | 700 | idem | GOLD `funil.js:599`; `[PROPOSTA]` |
 | `lista.max_itens` | 10 | idem | `[PROPOSTA]`, sonda S2 |

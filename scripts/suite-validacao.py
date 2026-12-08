@@ -354,15 +354,29 @@ def na_fila_humana(ex, n, texto, parar):
     passo(ex, "Cliente (com a conversa na fila da equipe)", texto, t["saidas"], None if t["saidas"] else "o agente ficou em silencio, como deve: a conversa esta com a equipe")
 
 
-def passar_horas(ex, n, horas, parar):
-    """Envelhece a conversa e espera a retomada de verdade (o bv-mensagens do TESTE varre a cada minuto; contato simulado so grava a saida)."""
-    if parar.is_set():
-        raise Interrompido()
-    c, iv = sa.cid(n), f"interval '{int(horas)} hours'"
+def _envelhecer(n, iv):
+    """Recua a conversa inteira no tempo (iv e um interval SQL); o passar_horas e o passar_minutos usam o mesmo SQL."""
+    c = sa.cid(n)
     sa.sql(f"UPDATE mensagens SET criado_em = criado_em - {iv} WHERE contato_id={c}; "
            f"UPDATE conversas SET ultima_entrada_em = ultima_entrada_em - {iv}, sessao_iniciada_em = sessao_iniciada_em - {iv} WHERE contato_id={c}; "
            f"UPDATE propostas SET criada_em = criada_em - {iv}, atualizada_em = atualizada_em - {iv} WHERE contato_id={c}; "
            f"UPDATE turnos SET iniciado_em = iniciado_em - {iv}, concluido_em = concluido_em - {iv} WHERE contato_id={c};")
+
+
+def passar_minutos(ex, n, minutos, parar):
+    """Envelhece a conversa sem esperar a retomada (a proposta de 30 a 120 min, P8b): o proximo turno ja a encontra mais velha."""
+    if parar.is_set():
+        raise Interrompido()
+    _envelhecer(n, f"interval '{int(minutos)} minutes'")
+    passo(ex, "Sistema", f"passaram {int(minutos)} min sem resposta do cliente", [])
+
+
+def passar_horas(ex, n, horas, parar):
+    """Envelhece a conversa e espera a retomada de verdade (o bv-mensagens do TESTE varre a cada minuto; contato simulado so grava a saida)."""
+    if parar.is_set():
+        raise Interrompido()
+    c = sa.cid(n)
+    _envelhecer(n, f"interval '{int(horas)} hours'")
     texto = _esperar(f"SELECT conteudo FROM mensagens WHERE contato_id={c} AND mensagem_id_canal LIKE 'retomada-%' ORDER BY id DESC LIMIT 1;", 150, 5)
     if not texto:
         raise InfraTurno("a retomada nao saiu em 150 s")
@@ -552,6 +566,8 @@ def executar(r, n, orc, parar, referencia=""):
                 equipe(ex, n, fala["equipe"], parar)
             elif isinstance(fala, dict) and "fila_humana" in fala:
                 na_fila_humana(ex, n, fala["fila_humana"], parar)
+            elif isinstance(fala, dict) and "passar_minutos" in fala:
+                passar_minutos(ex, n, fala["passar_minutos"], parar)
             elif isinstance(fala, dict) and "passar_horas" in fala:
                 passar_horas(ex, n, fala["passar_horas"], parar)
             elif isinstance(fala, dict) and "lembrete" in fala:

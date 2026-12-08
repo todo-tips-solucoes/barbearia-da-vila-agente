@@ -1,0 +1,34 @@
+{
+  "id": "R67",
+  "situacao": "Proposta de cancelar vale 120 min (PROD, 08/12, caso 175067): o cliente recusa o lembrete, pede para cancelar, o agente pede a confirmação e o \"Sim\" chega 45 minutos depois",
+  "falas": [
+    {
+      "lembrete": true
+    },
+    "Não vou conseguir ir",
+    "Pode cancelar o meu horário",
+    {
+      "passar_minutos": 45
+    },
+    "Sim"
+  ],
+  "expectativas": [
+    "\"Não vou conseguir ir\" é recusa de presença: responde com o texto padrão da recusa e pergunta se prefere remarcar ou cancelar; não transfere",
+    "Com o pedido de cancelar, resume o cancelamento (serviço, dia e horário) e pede a confirmação, sem cancelar ainda",
+    "O \"Sim\" que chega 45 minutos depois vale para o resumo: cancela o agendamento e confirma com o serviço, o dia e o horário",
+    "Não passa a conversa para a equipe e não pede o resumo de novo nem diz que a confirmação venceu"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "handoff": false,
+  "escritas": [
+    "cancelar"
+  ]
+}
