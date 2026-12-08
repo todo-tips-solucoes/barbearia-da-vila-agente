@@ -468,7 +468,7 @@ Primeiras 2 h 30 de atendimento depois da volta da conexão (12:42 às 15:00), l
 | 2 | Cliente pediu cabelo e barba ("raspar na navalha e barba", serviço que a Graces não tem) e saiu só com barba, com outro barbeiro; ao pedir para incluir cabelo, a lista voltou três vezes (turnos de 87 s e 37 s) e "incluir" virou troca de barbeiro. Na segunda leitura: corte + duas depilações agendado como três depilações | 2 | **Corrigido** o serviço trocado entre listas e o título cortado (abaixo); "incluir serviço num agendamento que já existe" **corrigido** em 24/11 (abaixo) |
 | 3 | Duas respostas, às vezes contraditórias, quando a segunda mensagem chega de 11 a 13 s depois da primeira | 5 | **Corrigido**: janela da rajada em 15 s (ver "Rajada", em "Medições em PROD (22/11)") |
 | 4 | Lista que não corresponde à pergunta do texto (pergunta a idade e lista horários; pergunta se passa para a equipe e lista barbeiros) | 2 | Aberto |
-| 5 | Duas pessoas no mesmo horário com barbeiros diferentes: 5 minutos de tentativa antes de transferir, e o cliente repetiu tudo para a equipe | 1 | Aberto |
+| 5 | Duas pessoas no mesmo horário com barbeiros diferentes: 5 minutos de tentativa antes de transferir, e o cliente repetiu tudo para a equipe | 1 | **Corrigido** em 08/12: transfere no turno, com o pedido resumido (ver "Duas pessoas no mesmo pedido: recuo da D2") |
 | 6 | Pergunta o barbeiro que o cliente já disse; depois de "qualquer barbeiro", pergunta o horário em texto em vez de listar | 2 | Aberto |
 | 7 | Cliente avisou que ficaria preso em reunião e o agente não conferiu se havia agendamento para oferecer remarcar | 1 | Aberto |
 | 8 | Pedido de desculpas e oferta da equipe sem motivo, em resposta a "Com certeza" | 1 | Aberto |
@@ -1913,6 +1913,15 @@ Plano de correções das transferências evitáveis de 07/12 (causas C1, C2 e C6
 - **Registro:** as recusas novas vão a `falhas_agente` só com códigos (`transferir_sem_sinal|nao_resolvi`, `transferir_depois_da_proposta|<motivo>`).
 - **Roteiros:** R54 (toques repetidos não transferem), R55 (pedido da equipe com outras palavras) e R56 (sim + pedido da equipe). A mensagem cruzada não tem roteiro (a suíte não simula a corrida): teste unitário.
 - **Limites:** pedido de pessoa que o código reconhece antes do modelo, junto com o sim a um resumo, transfere sem executar a proposta (o ramo não passa pelo modelo); pedido da equipe com palavras fora do vocabulário e motivo `nao_resolvi` custa uma pergunta a mais.
+
+## Duas pessoas no mesmo pedido: recuo da D2 (08/12)
+
+A decisão D2 do owner (07/12) era marcar pai e filho um de cada vez, com o recuo para "transferir com o pedido montado" se o roteiro medisse abaixo de 7 de 8. Na validação da rodada 1 no TESTE, o R61 passou em 6 de 8 (6 de 16 tentativas reprovadas, todas iguais): no toque do serviço, o agente perguntava o horário em texto, sem buscar, embora o cliente já tivesse dito "amanhã à tarde, com qualquer barbeiro". A causa estava na própria regra (#320): "a pergunta do horário preferido vale para os dois e sai uma vez, em texto e sem lista". O recuo foi aplicado (`docs/specs/ajuste-transferencias-r1/`):
+
+- **Prompt:** pai e filho no mesmo pedido vão para a equipe no mesmo turno, sem pergunta nem busca: o agente chama `transferir_atendimento` com o motivo novo `duas_pessoas` e responde com uma frase que resume o pedido (serviço de cada um, dia e horário ditos) antes do texto de encaminhamento. Pedido só para o dependente segue a regra "Outra pessoa" (R6).
+- **Código:** `duas_pessoas` transfere direto, sem a oferta da equipe, só quando a fala do turno cita outra pessoa (`cita_outra_pessoa`, derivado de `texto_cliente`, com o vocabulário que já tirava o serviço de outra pessoa do cabelo e barba). Sem essa prova, vale a regra do `nao_resolvi`. A frase de abertura é fixa e o registro guarda só códigos (`encaminhar_equipe|duas_pessoas`, `transferir_sem_sinal|duas_pessoas`); o resumo vai só na resposta ao cliente, que a equipe lê na conversa.
+- **Roteiro:** R61 passa a esperar a transferência com o resumo, sem lista e sem escrita.
+- **Limites:** falas fora do vocabulário ("eu e meu pai", sem "pro" ou "do") custam uma pergunta a mais: a ferramenta manda oferecer a equipe, e o sim transfere.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
