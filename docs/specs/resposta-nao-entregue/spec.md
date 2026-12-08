@@ -16,7 +16,7 @@ reenvio) e o ajuste 7.1 (08/12 19h40: só a falha certa apaga). Reenvio da respo
    para o turno seguinte não cair em sessão nova.
 4. **O alerta conta a falha de envio.** `bv-alerta` lê `envio_falhou` à parte e avisa a equipe já com 1 `envio_falhou`
    (`alerta.envio_falhou_limiar`, D9), na janela de `alerta.repetir_min`, e o texto diz quantas tinham escrita. Só números.
-5. **O envio tem limite próprio.** `chatmaster.timeout_ms` = 30000 só nos `Enviar N` (o `Digitando N` fica em 15 s).
+5. **O envio tem limite próprio.** `chatmaster.timeout_ms` = 20000 só nos `Enviar N` (o `Digitando N` fica em 15 s).
 
 ## Por quê
 

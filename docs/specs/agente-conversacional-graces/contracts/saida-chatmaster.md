@@ -40,7 +40,7 @@ OPCOES:
    são enviadas. Toda falha encerra a proposta pendente nascida no turno (o "sim" não executa um resumo que o cliente talvez
    não viu) e `Concluir falhou` atualiza `conversas.ultima_entrada_em`. A saída `out-<turno>-<N>` só é apagada de
    `mensagens` quando a falha é certa (HTTP fora de 2xx); sem resposta (status vazio) ela fica, porque pode ter chegado.
-   Limite do `Enviar N`: `chatmaster.timeout_ms` (30000); o `Digitando N` segue em `graces.timeout_ms`.
+   Limite do `Enviar N`: `chatmaster.timeout_ms` (20000); o `Digitando N` segue em `graces.timeout_ms`.
 
 `Desc` = texto humano da pergunta; `ButtonText` e `TopText` = `textos.lista_botao` e
 `textos.lista_topo` (`[PROPOSTA]` de redação); `RowId` = `id` da opção; `title` = rótulo truncado a

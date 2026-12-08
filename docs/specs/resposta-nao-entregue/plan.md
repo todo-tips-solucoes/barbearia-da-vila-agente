@@ -20,7 +20,7 @@ Só SQL e expressão em nós que já existem. Nenhum nó, ligação, ciclo, migr
 
 ## Config
 
-`alerta.envio_falhou_limiar` = 1 e `chatmaster.timeout_ms` = 30000 em `config/ambientes/producao.json` e `integracao.json`. Folga: o `Enviar N` com 30 s mais o `Digitando N` com 15 s cabe no `agente.turno_timeout_s` (140 s) porque a primeira falha encerra a entrega.
+`alerta.envio_falhou_limiar` = 1 e `chatmaster.timeout_ms` = 20000 em `config/ambientes/producao.json` e `integracao.json`. Pior caso com 20 s: três `Enviar N` lentos que dão certo (60 s) mais os três `Digitando N` de 15 s (45 s) somam 105 s, e as chamadas ao modelo do turno ocupam o resto de `execucao.turno_timeout_s` (140 s); com 30 s eram 135 s só de envio e o n8n cortava o turno com a proposta pendente. O caso medido levou ~16 s. A primeira falha encerra a entrega.
 
 ## Testes
 

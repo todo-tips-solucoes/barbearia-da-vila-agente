@@ -19,7 +19,7 @@
 | `digitando.ms_por_char` / `min_ms` / `max_ms` | 40 / 800 / 4000 | idem | `[PROPOSTA]` |
 | `graces.host` | `api.gracesonline.com.br` | idem | `graces-api/README.md:8` (a chave só vale em produção) |
 | `graces.timeout_ms` | 15000 | idem | `[PROPOSTA]` |
-| `chatmaster.timeout_ms` | 30000 | idem | só o `Enviar N` (o `Digitando N` usa `graces.timeout_ms`); medido em 08/12: lista chegou 16 s depois |
+| `chatmaster.timeout_ms` | 20000 | idem | só o `Enviar N` (o `Digitando N` usa `graces.timeout_ms`); medido em 08/12: lista chegou 16 s depois |
 | `alerta.envio_falhou_limiar` | 1 | idem | `envio_falhou` na janela de `alerta.repetir_min` já alerta (owner, D9) |
 | `graces.barbeiro_teste_id` | `1cee0bb9-e58b-4428-9e9b-1db184db7943` | idem (para filtrar) | `graces-api/06-dados-da-loja.md:65` |
 | `graces.barbeiros_humanos` | `[{id, nome, apelidos}]`: o Jayme, com os apelidos "Jaime", "Jaimão" e "Jaimao" desde 2026-12-07 | idem | cláusula pétrea do owner (2026-11-14); apelidos: `docs/specs/apelidos-barbeiro-equipe/` |

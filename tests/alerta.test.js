@@ -34,11 +34,12 @@ assert.deepEqual(bvAlertaDecidir(0, cfgE, 'DISCONNECTED', 0, { total: 5, escrita
 // de um alerta nao se perde; ela sai na primeira rodada em que o alerta anterior ja pode repetir
 {
   const e2 = {};
-  const falhasEm = [2, 22]; // minutos
+  const falhasEm = [2, 15]; // minutos
+  const atraso = { 10: 900 }; // o Decidir da 1a rodada atrasa 900 ms: sem a folga a falha dos 15 min nunca seria avisada
   const alertasEm = [];
   for (let m = 10; m <= 80; m += 10) {
     const n = falhasEm.filter((f) => f <= m && f > m - cfgE.repetir_min).length;
-    if (bvAlertaFiltrar(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: n, escrita: n }), e2, t0 + m * 60000, cfgE, 'CONNECTED').length) alertasEm.push(m);
+    if (bvAlertaFiltrar(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: n, escrita: n }), e2, t0 + m * 60000 + (atraso[m] || 0), cfgE, 'CONNECTED').length) alertasEm.push(m);
   }
   assert.deepEqual(alertasEm, [10, 70]);
 }
