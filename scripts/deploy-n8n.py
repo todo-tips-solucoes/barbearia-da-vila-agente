@@ -180,9 +180,12 @@ def main(argv=None, raiz=RAIZ, api=None):
             incluidos = "".join(open(os.path.join(raiz, "workflows", i), encoding="utf-8").read() for i in sorted(set(re.findall(r"\{\{BV:INCLUDE:([^}]+)\}\}", bruto))))
             usadas = set(re.findall(r"\{\{BV:(?:NUM:)?teste\.([a-z_]+)\}\}", bruto + incluidos))
             t = cfg.get("teste", {})
-            if a.ambiente == "producao" and usadas and (usadas - {"contatos_escrita", "redirecionar_escrita"}
-                                                        or t.get("redirecionar_escrita") is not False or t.get("contatos_escrita") != []):
-                print(f"producao recusada: {nome} usa chave teste.* fora das inertes (redirecionar_escrita false, contatos_escrita []).",
+            # contato_nome_ids (D5, 08/12): a trava do nome do contato no Chat Master, so no TESTE; em PROD tem de ser []
+            if a.ambiente == "producao" and usadas and (usadas - {"contatos_escrita", "redirecionar_escrita", "contato_nome_ids"}
+                                                        or t.get("redirecionar_escrita") is not False or t.get("contatos_escrita") != []
+                                                        or ("contato_nome_ids" in usadas and t.get("contato_nome_ids") != [])):
+                print(f"producao recusada: {nome} usa chave teste.* fora das inertes (redirecionar_escrita false, contatos_escrita [],"
+                      " contato_nome_ids []).",
                       file=sys.stderr)
                 return 2
             wf = json.loads(renderizar(bruto, cfg, raiz))
