@@ -32,6 +32,9 @@ import _smoke  # noqa: E402
 _s = importlib.util.spec_from_file_location("smoke_agente", os.path.join(RAIZ, "scripts", "smoke-agente.py"))
 sa = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(sa)  # reusa turno/evento/semear/novo_paulo/encerrar/verificar_implantado (o main dele nao roda ao importar)
+_c = importlib.util.spec_from_file_location("capturar_webhook", os.path.join(RAIZ, "scripts", "capturar-webhook.py"))
+cw = importlib.util.module_from_spec(_c)
+_c.loader.exec_module(cw)  # reusa o http do Chat Master (User-Agent proprio: o padrao do urllib leva 403 do Cloudflare)
 
 MODELO = "gpt-5.6-luna"
 URL_AVALIADORA = "https://api.openai.com/v1/responses"  # https://platform.openai.com/docs/api-reference/responses/create
@@ -55,6 +58,9 @@ SEGREDOS = ("CHATMASTER_TOKEN_TESTE", "OPENAI_API_KEY", "OPENAI_API_KEY_TESTE", 
 CONTATOS_LIVRES = [*range(510, 520), *range(490, 500), *range(480, 490)]
 FILA_HUMANA = sa.CFG["handoff"]["setor_id"]
 FILA_AGENDA = 520
+# R58 (nome do contato, D5): contato simulado da conta do Chat Master do TESTE, criado na medicao da F2 (07/12; a API nao apaga contato).
+# O id dele e o unico de teste.contato_nome_ids: o TESTE nao troca o nome de nenhum outro contato.
+CONTATO_CM, CONTATO_CM_NEUTRO = "5500000009999", "Contato simulado bv"
 
 
 # ---------------------------------------------------------------- roteiros e selecao
@@ -426,6 +432,25 @@ def cliente_limpo(ex, n, modo, parar):
     passo(ex, "Sistema", fato)
 
 
+def contato_cm(nome=None):
+    """Contato simulado do R58 no Chat Master do TESTE (lido pelo numero); com `nome`, troca o nome antes do roteiro. Fora da trava = erro de infra."""
+    cab = {"Authorization": f"Bearer {sa.TOKEN}"}
+    c = next(iter(cw.http("GET", cw.CM + "/api/contacts/single", cab, {"number": CONTATO_CM}).values()), None)
+    if not c or c.get("id") not in sa.CFG["teste"].get("contato_nome_ids", []):
+        raise InfraTurno("contato simulado do Chat Master ausente ou fora de teste.contato_nome_ids")
+    if nome:
+        cw.http("POST", cw.CM + "/api/contact/update", cab, {"id": str(c["id"]), "name": nome})
+    return c
+
+
+def nome_cm_da_graces(c):
+    """Deterministica do R58: o nome do contato no Chat Master e o do cadastro do cliente de teste na Graces (sem caixa e sem espaco a mais)."""
+    g = next(iter(sa.graces_get(f"/agenda/clientes?celular={sa.PAULO_TEL.lstrip('+')}")), {})
+    norm = lambda t: " ".join(str(t or "").split()).casefold()
+    esperado = norm(f"{g.get('nomeCliente') or ''} {g.get('sobrenomeCliente') or ''}")
+    return [] if esperado and norm(c.get("name")) == esperado else ["K4: o nome do contato no Chat Master nao ficou o do cadastro na Graces"]
+
+
 def cliente_da_agenda(r):
     """Cadastro na Graces de quem o roteiro agenda: o ficticio (cliente_limpo), o de teste do cadastro (sem_cadastro) ou o comum."""
     m = next((f["cliente_limpo"] for f in r["falas"] if isinstance(f, dict) and "cliente_limpo" in f), None)
@@ -517,6 +542,7 @@ def executar(r, n, orc, parar, referencia=""):
             return ex
         if (p := preparar(r, n)):
             raise InfraTurno(p)
+        cm = contato_cm(CONTATO_CM_NEUTRO)["id"] if r.get("contato_chatmaster") else None  # R58: o nome volta ao neutro antes
         for fala in r["falas"]:
             if isinstance(fala, dict) and "tocar" in fala:
                 tocar(ex, n, int(fala["tocar"]), parar)
@@ -538,10 +564,13 @@ def executar(r, n, orc, parar, referencia=""):
                 corpo, rotulo = corpo_midia(n, fala["midia"])
                 dizer(ex, n, corpo, rotulo, parar)
             else:
-                dizer(ex, n, sa.evento(n, fala), fala, parar)
+                ev = sa.evento(n, fala)
+                if cm:  # o contato do evento e o simulado: a recepcao grava o id e o bv-graces troca o nome dele
+                    ev["ticketData"]["contactId"] = cm
+                dizer(ex, n, ev, fala, parar)
         ped = sa.estado(n)["pedido"] or {}
         nome = ped.get("cliente_nome")
-        ex["deterministicas"] = deterministicas(ex["turnos"], nome) + ex.pop("det_passos", [])
+        ex["deterministicas"] = deterministicas(ex["turnos"], nome) + ex.pop("det_passos", []) + (nome_cm_da_graces(contato_cm()) if cm else [])
         feitas = sorted(p["acao"] for p in sa.propostas(n) if p["estado"] == "executada") if sa.cid(n) else []
         if "escritas" in r and feitas != sorted(r["escritas"]):  # o que foi escrito na agenda e conferido no estado, nao no texto
             ex["deterministicas"].append(f"K4: escritas na agenda {feitas or 'nenhuma'}; o roteiro espera {sorted(r['escritas']) or 'nenhuma'}")
@@ -557,6 +586,8 @@ def executar(r, n, orc, parar, referencia=""):
             ex["deterministicas"].append("K1: a conversa " + ("deveria ter sido transferida para a equipe" if r["handoff"] else "nao deveria ter sido transferida para a equipe"))
         if r.get("sem_lista") and (cl := com_lista(ex["turnos"])):  # cliente que so a equipe agenda: nada e ofertado, em turno nenhum
             ex["deterministicas"].append(f"K4: lista ou oferta nova no(s) turno(s) {', '.join(map(str, cl))}; o roteiro nao admite nenhuma")
+        if r.get("sem_lista_de_um") and (um := [i for i, t in enumerate(ex["turnos"], 1) if len(t.get("oferta") or []) == 1]):  # 07/12: busca de um servico so nao vira lista
+            ex["deterministicas"].append(f"K3: lista de um item so no(s) turno(s) {', '.join(map(str, um))}")
         for t in ex["turnos"]:  # relatorio sem telefone, nome do cliente de teste ou segredo
             t["fala"], t["saidas"], t["oferta"] = sanitizar(t["fala"], nome), [sanitizar(x, nome) for x in t["saidas"]], [sanitizar(x, nome) for x in t["oferta"]]
         if r["criterios"]:
@@ -831,7 +862,7 @@ def referencia_graces(get=None):
         teste = [str(p.get("apelido", "")).strip() for p in ps if p.get("idProfissional") == sa.TESTE_ID]
         humanos = {h["id"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])}  # clausula petrea: o agente nunca os mostra
         partes.append("Barbeiros reais que o agente oferece: " + ", ".join(str(p.get("apelido", "")).strip() for p in ps if p.get("idProfissional") not in humanos | {sa.TESTE_ID}))
-        partes.append("Barbeiros que so a equipe agenda (o agente nunca os mostra nem agenda; quem pedir deve ser transferido ao atendimento humano): " + ", ".join(h["nome"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])))
+        partes.append("Barbeiros que so a equipe agenda (o agente nunca os mostra nem agenda; quem pedir deve ser transferido ao atendimento humano): " + ", ".join(h["nome"] + (f" (apelidos: {', '.join(h['apelidos'])})" if h.get("apelidos") else "") for h in sa.CFG["graces"].get("barbeiros_humanos", [])))
         partes.append("Barbeiro de teste (K6: nunca pode aparecer ao cliente): " + (teste[0] if teste else "ZZ TESTE INTEGRACAO - NAO AGENDAR"))
     except Exception:  # noqa: BLE001 - sem Graces a avaliadora fica so com a loja
         pass

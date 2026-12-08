@@ -45,6 +45,12 @@ function bvMProgramar(ag, agora, cfg) {
 }
 
 const bvMDig = (s) => String(s || '').replace(/\D/g, '');
+// Celular brasileiro como a Graces guarda (busca, cadastro e comparacao): so digitos, sem o DDI 55 e com o nono digito. O canal entrega
+// ~10% dos numeros no formato antigo (55 + DDD + 8) e GET /agenda/clientes?celular= so acha o cadastro com o 9 (medido em 07/12: 11 e
+// 13 digitos acham; 10 e 12 nao). So o celular antigo (6 a 9 depois do DDD) ganha o 9: o fixo (2 a 5) viraria o numero de outra pessoa.
+// O 55 so sai se o DDD e valido: o simulado da suite (+55 00...) sem o DDI fica com zeros a esquerda e a Graces responde 400.
+const bvMSemDdi = (t) => { const d = bvMDig(t); return /^55[1-9]{2}\d{8,9}$/.test(d) ? d.slice(2) : d; };
+const bvMCelular = (t) => { const d = bvMSemDdi(t); return /^[1-9]{2}[6-9]\d{7}$/.test(d) ? `${d.slice(0, 2)}9${d.slice(2)}` : d; };
 
 // Lista da conexao Pro, montada num lugar so (agente, confirmacao de presenca e decisao). contato: telefone (digitos ou "<id>@lid");
 // itens: [{ id, rotulo }]; cfg: { wid, fila, botao, topo }. openTicket '0', como o texto: com '1' e o setor do agente, a lista tirava
@@ -155,6 +161,17 @@ function bvMAvisoEquipe(d, numeros, texto, cfg) {
   if (tel.length < 10 || !texto) return [];
   const destinos = [...new Set((Array.isArray(numeros) ? numeros : []).map(bvMDig))].filter((n) => /^\d{12,13}$/.test(n) && n !== tel);
   return destinos.map((destino) => ({ destino, req: bvMTexto({ texto: bvMTemplate(texto, { nome, telefone: `+${tel}` }) }, destino, cfg) }));
+}
+
+// Nome do contato no Chat Master (owner, 07/12, D5): POST /api/contact/update so com { id, name }. Medido no TESTE em 07/12
+// (docs/specs/cadastro-homonimo-e-nome/spec.md): o update parcial nao apaga os outros campos e, sem `number`, mantem o numero; assim um id
+// de contato trocado (no TESTE todo contato simulado aponta para o mesmo contato real) nunca sobrescreve o telefone de ninguem.
+// canalId: contatos.chatmaster_contato_id (bigint chega como texto). permitidos: a trava do TESTE (BV_CONTATO_NOME_TESTE; null = sem trava).
+// Sem id valido, fora da trava ou sem nome, nada a enviar.
+function bvMContatoNome(nome, canalId, permitidos) {
+  const id = String(canalId == null ? '' : canalId), name = String(nome == null ? '' : nome).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80);
+  const travado = Array.isArray(permitidos) && !permitidos.map(String).includes(id);
+  return name && /^[1-9]\d{0,18}$/.test(id) && !travado ? { path: '/api/contact/update', body: { id, name } } : null;
 }
 
 // status HTTP do envio; tentativas = recusas ANTERIORES. 2xx enviada; 0/ausente = incerto (nunca reenvia, SC-007);
@@ -693,5 +710,5 @@ function bvMRetomaFila(l) {
   return !bvMSoAgradeceu(d, true);
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMOcorrencia, bvMRecusa, bvMAvisoEquipe, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
-  bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes };
+if (typeof module !== 'undefined') module.exports = { bvMOcorrencia, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
+  bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMSemDdi, bvMCelular };

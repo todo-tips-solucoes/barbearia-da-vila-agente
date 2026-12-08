@@ -210,6 +210,15 @@ console.log('agente.test.js turno com midia ok');
   assert.match(ta, /id 1 = 26\/10 17:00 corte adulto\. .*sem chamar meus_agendamentos de novo/);
   assert.ok(!ta.includes('a1') && !ta.includes('TESTE'));
   assert.equal(bvContextoPedido({ agendamentos: null }, false, bvNeutralizar), '');
+  // busca que achou um servico so (PROD, 07/12): sem lista e sem a linha da oferta, o id de opcao vai como dado; o idServico nunca
+  const vistos = [{ id: 's1', idServico: 'u-combo', nome: 'Cabelo adulto + barba' }, { id: 's3', idServico: 'u-bt', nome: 'Barboterapia' }];
+  const tc = bvContextoPedido({ servicos_vistos: vistos, servico_consultado: 's3' }, false, bvNeutralizar);
+  assert.match(tc, /Serviço consultado pelo cliente \(dado\): s3 = Barboterapia\. Para horários dele, chame horarios_livres com esse id em id_opcao_servico/);
+  assert.ok(!tc.includes('u-bt') && !tc.includes('Cabelo adulto'));
+  assert.equal(bvContextoPedido({ servicos_vistos: vistos, servico_consultado: 's3', servico: { nome: 'Barboterapia', idServico: 'u-bt' } }, false, bvNeutralizar).includes('consultado'), false); // ja escolhido: a linha propria basta
+  assert.equal(bvContextoPedido({ servicos_vistos: vistos, servico_consultado: null }, false, bvNeutralizar), '');
+  assert.equal(bvContextoPedido({ servicos_vistos: vistos, servico_consultado: 's9' }, false, bvNeutralizar), ''); // id que nao foi listado: nada
+  assert.equal(bvContextoPedido({ servicos_vistos: vistos, servico_consultado: 's3' }, true, bvNeutralizar), '');
 }
 
 // bvSepararOpcoes: marcador em negrito e linhas sem marcador nao vazam como texto (suite R2/R12)
@@ -310,6 +319,38 @@ console.log('agente.test.js convite K5 ok');
   assert.equal(a.bvContextoCliente(a.bvClienteDoResultado({ ok: true, encontrado: true, nome: 'Ana', ultimo: { humano: 'Jayme' } }), a.bvNeutralizar), c);
 }
 console.log('agente.test.js jayme ok');
+
+// Apelidos do barbeiro que so a equipe agenda (PROD 07/12, 175694: o cliente pediu "Jaime" e ouviu "Não encontrei o Jaime na lista de
+// barbeiros"). Os apelidos vem do config e valem nas barreiras que ja existem; a fala do cliente nao transfere sozinha (175066).
+{
+  const a = require('../workflows/shared/agente.js');
+  for (const amb of ['producao', 'integracao']) {
+    const j = require(`../config/ambientes/${amb}.json`).graces.barbeiros_humanos.find((h) => h.id === 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e');
+    assert.equal(j.nome, 'Jayme', amb);
+    assert.ok(['Jaime', 'Jaimão'].every((x) => j.apelidos.includes(x)), amb);
+  }
+  const H = require('../config/ambientes/producao.json').graces.barbeiros_humanos;
+  for (const b of [{ apelido: 'Jaime' }, { apelido: 'JAIMÃO ' }, { nome: 'jaimao' }, { profissional: 'Jaime Souza' }, { idProfissional: 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e', apelido: 'x' }]) {
+    assert.equal((a.bvBarbeiroHumano(b, H) || {}).nome, 'Jayme', JSON.stringify(b));
+  }
+  for (const b of [{ apelido: 'Jaimeson' }, { apelido: 'Kiel' }, { apelido: 'Pedro Henrique' }, { nome: '' }]) assert.equal(a.bvBarbeiroHumano(b, H), null, JSON.stringify(b));
+  assert.equal(a.bvBarbeiroHumano({ apelido: 'Kiel' }, [{ id: 'j', nome: 'Jayme', apelidos: ['', ' ', null] }]), null); // apelido vazio nao casa com tudo
+  assert.ok(a.bvBarbeiroHumano({ apelido: 'Jayme' }, [{ id: 'j', nome: 'Jayme' }])); // config sem apelidos segue valendo
+  assert.deepEqual(a.bvFiltrarBarbeiros([{ id: 'k', apelido: 'Kiel' }, { id: 'n', apelido: 'Jaime ' }], 'zz', true, H).map((b) => b.id), ['k']);
+  // turno de retorno (Compor): a resposta do 175694 citava o apelido e e trocada pelo texto fixo, como a que cita o nome
+  assert.ok(a.bvBarbeiroHumano({ nome: 'Não encontrei o Jaime na lista de barbeiros. Quer ver outro barbeiro?' }, H));
+  // regra do prompt: cita os apelidos do config (nenhum nome no codigo), pede para nao dizer que nao achou e separa o chamamento
+  const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: { humanos: H } });
+  assert.match(p, /Barbeiros que só a equipe agenda \(dado\): Jayme \(apelidos: Jaime, Jaimão, Jaimao\)\. Nunca os mostre/);
+  assert.match(p, /nunca diga que não o encontrou nem ofereça outro barbeiro no lugar/);
+  assert.match(p, /O nome dito só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário com ele\./);
+  assert.doesNotMatch(a.bvBarbeiroHumano.toString() + a.bvRegraBarbeiros.toString(), /jaim|jaym/i);
+  // 175066: o chamamento de quem confirma presenca nao e pedido de equipe nem de pessoa (nenhum atalho pela fala do cliente)
+  const voc = 'Jaimão, bom dia, confirma meu horário';
+  assert.equal(a.bvPediuPessoa(voc), false);
+  assert.equal(a.bvSinaisTurno({ fala: voc, retorno: false }).pediu_equipe, false);
+}
+console.log('agente.test.js apelidos do barbeiro da equipe ok');
 
 // Esta conversa e o WhatsApp oficial (owner, 2026-11-15): o agente nao passa numero da loja
 {
@@ -415,7 +456,7 @@ console.log('agente.test.js itens 7 a 9 ok');
   assert.match(inf, /não presuma; pergunte para quem é o atendimento/);
   assert.doesNotMatch(a.bvContextoCliente({ nome: 'Rui', ultimo: { servico: 'corte adulto', barbeiro: 'Kiel' } }, String), /não presuma/);
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} });
-  for (const re of [/Quem escolhe é o cliente/, /nunca peça confirmação de algo que ele não escolheu/, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas.*não escolha no lugar dele, mesmo que ele peça.*não diga que uma opção é a mais procurada.*Na terceira, não pergunte de novo nem ofereça a equipe: chame transferir_atendimento com motivo nao_resolvi/, /Sinal de irritação/,
+  for (const re of [/Quem escolhe é o cliente/, /nunca peça confirmação de algo que ele não escolheu/, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas.*não escolha no lugar dele, mesmo que ele peça.*não diga que uma opção é a mais procurada.*Transferir por repetição só quando o contexto trouxer a linha "Laço"/, /Sinal de irritação/,
     /Pacote, plano ou combo já pago.*motivo pacote/, /Outra pessoa \(owner, 2026-11-16\).*motivo outra_pessoa/, /Ação já concluída/,
     /chame meus_agendamentos antes de qualquer outra coisa/, /nunca diga que vai passar, está passando ou passou para a equipe sem ter chamado transferir_atendimento neste turno/, /mostre a lista em vez de perguntar a preferência/, /o texto precisa pedir exatamente essa escolha/]) assert.match(p, re);
   // frase que ficava pela metade quando as opcoes viravam lista
@@ -1207,4 +1248,103 @@ console.log('agente.test.js retomada longa ok');
     /confirmação só existe quando a ferramenta de escrita devolve um resumo/, /Se o resumo ou o feito vier com "abatido do seu pacote"/, /Também não vale quando a mensagem nova traz outro horário, dia ou serviço/]) assert.match(pr, re);
   assert.doesNotMatch(pr, /que não grava nada|a escrita só acontece na confirmação, em um turno posterior\. O resumo sai da ferramenta/);
   console.log('agente.test.js toque que agenda ok');
+}
+
+// Sinais do turno (plano de 07/12, fase 0): calculados uma vez no Preparar e levados as ferramentas pelo fluxo. Casos reais de PROD
+// (07/12) com nomes e horarios ficticios.
+{
+  const ag = require('../workflows/shared/agente.js');
+  const EM = '2026-12-07T14:40:00.000Z';
+  const saida = (conteudo, criado_em, tipo = 'lista') => ({ direcao: 'saida', tipo, conteudo, criado_em, equipe: false });
+  const entrada = (conteudo, criado_em) => ({ direcao: 'entrada', tipo: 'texto', conteudo, criado_em, equipe: false });
+  const toque = (conteudo, recebida_em = '2026-12-07T14:42:00.000Z') => [{ tipo: 'texto', conteudo, recebida_em }];
+  const sinais = (o) => ag.bvSinaisTurno({ retorno: false, ...o });
+
+  // 175695: dois cadastros com o mesmo nome no mesmo celular viram dois itens iguais; o toque nao tem id certo (o = null) e nao poupa o
+  // laco. Antes o toque ambiguo poupava, a lista saiu tres vezes e o laco transferiu no "Oi".
+  const homonimos = { tipo: 'cliente', em: EM, itens: [{ id: '1', rotulo: 'Fulano Exemplo' }, { id: '2', rotulo: 'Fulano Exemplo' }] };
+  const duasListas = (q) => [saida(q, '2026-12-07T14:40:05.000Z'), entrada('x', '2026-12-07T14:41:00.000Z'), saida(q, '2026-12-07T14:41:10.000Z')];
+  const hCad = duasListas('Qual desses cadastros é o seu?');
+  assert.deepEqual(ag.bvToques(toque('Fulano Exemplo'), homonimos).map((x) => x.o), [null]); // escolheu, mas sem id
+  let s = sinais({ itens: toque('Fulano Exemplo'), hist: hCad, opcoes: homonimos, fala: 'Fulano Exemplo' });
+  assert.deepEqual([s.toque_com_id, s.poupa, s.laco_ativo, s.corrida], [false, false, true, false]);
+
+  // 175724: lista de um item (o toque resolve para o id): poupa a terceira vez; na quarta a linha do laco volta
+  const umServico = { tipo: 'servico', em: EM, itens: [{ id: 's1', rotulo: 'Cabelo e barba' }] };
+  const hServ = duasListas('Qual horário fica melhor para vocês hoje?');
+  s = sinais({ itens: toque('Cabelo e barba'), hist: hServ, opcoes: umServico, fala: 'Cabelo e barba' });
+  assert.deepEqual([s.toque_com_id, s.poupa, s.laco_ativo], [true, true, false]);
+  const hServ3 = [...hServ, entrada('x', '2026-12-07T14:41:30.000Z'), saida('Qual horário fica melhor para vocês hoje?', '2026-12-07T14:41:40.000Z')];
+  s = sinais({ itens: toque('Cabelo e barba'), hist: hServ3, opcoes: umServico, fala: 'Cabelo e barba' });
+  assert.deepEqual([s.toque_com_id, s.poupa, s.laco_ativo], [true, false, true]);
+  // sem toque, a mesma lista duas vezes liga o laco; no turno de retorno do atendimento humano, nao
+  assert.equal(sinais({ itens: toque('oi'), hist: hServ, opcoes: umServico, fala: 'oi' }).laco_ativo, true);
+  assert.equal(sinais({ itens: toque('oi'), hist: hServ, opcoes: umServico, fala: 'oi', retorno: true }).laco_ativo, false);
+  assert.equal(sinais({ itens: toque('oi'), hist: hServ.slice(0, 1), opcoes: umServico, fala: 'oi' }).laco_ativo, false); // a lista saiu uma vez
+
+  // Oferta da equipe em pergunta na ultima mensagem do agente: aceita a fala nao vazia e sem negacao que chegou depois dela (plano, secao
+  // 3, item 2). Largo de proposito: o sinal so autoriza, e "passa" ou "pfv" (fora do BV_SIM) nao podem bloquear quem aceitou; "obrigado"
+  // e "qual o endereço?" tambem autorizam, e o modelo continua decidindo se transfere.
+  const hOferta = [entrada('tem hoje às 19h?', '2026-12-07T15:10:00.000Z'), saida('Hoje não tenho às 19h. Quer que eu passe para a equipe ver um encaixe?', '2026-12-07T15:10:20.000Z', 'texto')];
+  const aceita = (fala, hist = hOferta, quando = '2026-12-07T15:11:00.000Z') => sinais({ itens: toque(fala, quando), hist, opcoes: null, fala }).oferta_equipe_aceita;
+  for (const f of ['sim, por favor', 'pode ser', 'quero', 'ok', '👍', 'por favor', 'passa', 'passa pra eles', 'pfv', 'por gentileza', 'chama eles', 'eu queria', 'valeu', '[áudio transcrito] passa sim', 'qual o endereço?', 'obrigado']) assert.equal(aceita(f), true, f);
+  for (const f of ['não, obrigado', 'deixa, vejo outro dia', 'não sei, sim pode', 'n', '', '   ', '[áudio transcrito]']) assert.equal(aceita(f), false, f); // o turno so de imagem chega com fala vazia
+  assert.equal(aceita('sim', [...hOferta, saida('Qual dia você prefere?', '2026-12-07T15:10:30.000Z', 'texto')]), false); // a oferta nao e a ultima fala do agente
+  assert.equal(aceita('sim', [hOferta[0], saida('Posso ver outro dia pra você?', '2026-12-07T15:10:20.000Z', 'texto')]), false); // pergunta sem a equipe
+  // mensagem cruzada: o "sim" chegou antes de a oferta ser gravada (respondia a outra coisa); nem aceite nem laco
+  assert.equal(aceita('sim', hOferta, '2026-12-07T15:10:10.000Z'), false);
+  s = sinais({ itens: toque('Cabelo e barba', '2026-12-07T14:41:05.000Z'), hist: hServ, opcoes: umServico, fala: 'Cabelo e barba' });
+  assert.deepEqual([s.corrida, s.laco_ativo, s.oferta_equipe_aceita], [true, false, false]);
+
+  // Pedido de equipe citado em qualquer parte da fala (175690: "Poderia me contatar com a equipe?" nao passa no bvPediuPessoa)
+  const pediu = (fala) => sinais({ itens: toque(fala), hist: [], opcoes: null, fala }).pediu_equipe;
+  assert.equal(ag.bvPediuPessoa('Poderia me contatar com a equipe?'), false);
+  for (const f of ['Poderia me contatar com a equipe?', 'quero falar com um atendente', 'tem alguém aí?', 'me passa pra recepção', '[áudio transcrito] chama o gerente', 'Humano']) assert.equal(pediu(f), true, f);
+  for (const f of ['Ok, até amanhã', 'bom dia, pessoal', 'quero cortar amanhã', '']) assert.equal(pediu(f), false, f);
+
+  // recebida_min: a chegada da primeira mensagem do turno; sem hora valida, null
+  const dois = [{ tipo: 'texto', conteudo: 'a', recebida_em: '2026-12-07T15:11:09Z' }, { tipo: 'texto', conteudo: 'b', recebida_em: '2026-12-07T15:11:02Z' }];
+  assert.equal(sinais({ itens: dois, hist: [], opcoes: null, fala: 'a b' }).recebida_min, '2026-12-07T15:11:02.000Z');
+  assert.equal(sinais({ itens: [{ tipo: 'texto', conteudo: 'a' }], hist: [], opcoes: null, fala: 'a' }).recebida_min, null);
+  // entradas vazias nao quebram
+  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null });
+  console.log('agente.test.js sinais do turno ok');
+}
+
+// Leitura do pedido (plano de 07/12, frente F6; causas C8 e C9). Casos reais de PROD (07/12), sem nome nem telefone.
+{
+  const ag = require('../workflows/shared/agente.js');
+  const pr = ag.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: {} });
+  // 175681: "fui indicado / pedi pra ele marcar pra mim" era o proprio cliente; o agente pediu o numero de outra pessoa (outra_pessoa)
+  assert.match(pr, /pedi pra ele marcar pra mim"\), e escreve do próprio número é quem vai ser atendido: siga o agendamento normal com ele \(sem cadastro neste número, o cadastro dele na hora de marcar\), sem chamar transferir_atendimento e sem pedir o número de outra pessoa\. Ter sido indicado não muda a regra "Outra pessoa": ela segue valendo se o cadastro deste número for de outra pessoa\./);
+  // revisao F6: a excecao e so do indicado; a 1a clausula da "Outra pessoa" (cadastro do numero de outra pessoa -> outra_pessoa) segue para todos
+  assert.doesNotMatch(pr, /vale só quando quem vai ser atendido não é quem escreve/);
+  assert.match(pr, /Se o cadastro deste número for de outra pessoa, ou o agendamento for para outra pessoa que tem cadastro em outro número .*chame transferir_atendimento com motivo outra_pessoa/);
+  // a frase do indicado nao acende o pedido de equipe (o sinal da fase 0 que autoriza transferir sem o cliente pedir)
+  const f = 'Boa tarde! Fui indicado pelo Marcos, pedi pra ele marcar pra mim. Tem amanhã às 19h?';
+  assert.equal(ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: f, recebida_em: '2026-12-07T11:55:00Z' }], hist: [], opcoes: null, fala: f, retorno: false }).pediu_equipe, false);
+  // 175724 (decisao D2 do owner, com o recuo de 08/12: um de cada vez mediu 6 de 8 no R61): pai e filho no mesmo pedido vao para a
+  // equipe no mesmo turno, com o pedido resumido antes do texto da transferencia, sem pergunta nem lista antes
+  for (const re of [/Duas pessoas no mesmo pedido \(owner, 07\/12; recuo de 08\/12\): quando o cliente quer marcar, no mesmo pedido, para ele e para um dependente que vem com ele \(pai e filho\), quem marca os dois é a equipe\./,
+    /Nesse mesmo turno, sem perguntar nada antes e sem chamar listar_servicos, listar_barbeiros nem horarios_livres, chame transferir_atendimento com motivo duas_pessoas e responda com uma frase que resume o pedido/,
+    /Pedido só para o dependente, sem o titular, não é este caso: dependente sem cadastro próprio segue no cadastro do titular\./]) assert.match(pr, re);
+  // rodada 2 (08/12), R6: apontar a regra "Outra pessoa" levava o modelo ao motivo outra_pessoa no "pro meu filho de 10 anos" (5 de 8)
+  assert.doesNotMatch(pr, /segue a regra "Outra pessoa"/);
+  // sai a regra do um de cada vez (a pergunta do horario "em texto e sem lista" valia mesmo com o horario ja dito: 6 de 16 tentativas reprovadas)
+  for (const re of [/um de cada vez/, /A pergunta do horário preferido vale para os dois/, /é a vez do dependente/]) assert.doesNotMatch(pr, re);
+  // as duas regras vem antes da "Outra pessoa", que segue igual (o dependente sem cadastro proprio continua no cadastro do titular)
+  assert.ok(pr.indexOf('Indicado ou marcado por alguém') < pr.indexOf('Duas pessoas no mesmo pedido') && pr.indexOf('Duas pessoas no mesmo pedido') < pr.indexOf('Outra pessoa (owner, 2026-11-16)'));
+  assert.match(pr, /Criança ou dependente sem cadastro próprio, trazido pelo titular deste número: agende no cadastro do titular/);
+  console.log('agente.test.js leitura do pedido ok');
+}
+
+{ // Transferencia com sinal (plano de 07/12, F1): o prompt nao manda mais transferir na terceira vez (175724: o modelo transferiu sozinho
+  // com o cliente tocando na lista); quem decide e a linha do laco (bvLaco) e o ramo Laco? em codigo. E a confirmacao do que foi feito
+  // sai antes do texto da transferencia (173886: o sim ao resumo morreu pendente)
+  const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: { humanos: [{ id: 'j', nome: 'Jayme' }] } });
+  assert.doesNotMatch(p, /Na terceira, não pergunte de novo nem ofereça a equipe/);
+  assert.match(p, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas\. Na segunda, mande as opções em lista \(se a primeira foi em texto\) ou diga com outras palavras o que falta/);
+  assert.match(p, /Transferir por repetição só quando o contexto trouxer a linha "Laço": sem ela, o cliente está respondendo \(inclusive tocando de novo numa opção da lista\)/);
+  assert.match(p, /Depois de transferir, responda só com o texto que a ferramenta devolveu, sem frase sua antes; as exceções são quando uma ferramenta deste turno devolveu feito \(agendado, remarcado ou cancelado\): diga primeiro, em uma frase, o que foi feito e depois o texto da transferência; e o motivo duas_pessoas, em que a frase antes do texto resume o pedido\./);
+  console.log('agente.test.js transferencia com sinal ok');
 }

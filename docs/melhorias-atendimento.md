@@ -468,7 +468,7 @@ Primeiras 2 h 30 de atendimento depois da volta da conexão (12:42 às 15:00), l
 | 2 | Cliente pediu cabelo e barba ("raspar na navalha e barba", serviço que a Graces não tem) e saiu só com barba, com outro barbeiro; ao pedir para incluir cabelo, a lista voltou três vezes (turnos de 87 s e 37 s) e "incluir" virou troca de barbeiro. Na segunda leitura: corte + duas depilações agendado como três depilações | 2 | **Corrigido** o serviço trocado entre listas e o título cortado (abaixo); "incluir serviço num agendamento que já existe" **corrigido** em 24/11 (abaixo) |
 | 3 | Duas respostas, às vezes contraditórias, quando a segunda mensagem chega de 11 a 13 s depois da primeira | 5 | **Corrigido**: janela da rajada em 15 s (ver "Rajada", em "Medições em PROD (22/11)") |
 | 4 | Lista que não corresponde à pergunta do texto (pergunta a idade e lista horários; pergunta se passa para a equipe e lista barbeiros) | 2 | Aberto |
-| 5 | Duas pessoas no mesmo horário com barbeiros diferentes: 5 minutos de tentativa antes de transferir, e o cliente repetiu tudo para a equipe | 1 | Aberto |
+| 5 | Duas pessoas no mesmo horário com barbeiros diferentes: 5 minutos de tentativa antes de transferir, e o cliente repetiu tudo para a equipe | 1 | **Corrigido** em 08/12: transfere no turno, com o pedido resumido (ver "07/12: transferências evitáveis", F6) |
 | 6 | Pergunta o barbeiro que o cliente já disse; depois de "qualquer barbeiro", pergunta o horário em texto em vez de listar | 2 | Aberto |
 | 7 | Cliente avisou que ficaria preso em reunião e o agente não conferiu se havia agendamento para oferecer remarcar | 1 | Aberto |
 | 8 | Pedido de desculpas e oferta da equipe sem motivo, em resposta a "Com certeza" | 1 | Aberto |
@@ -1903,6 +1903,121 @@ Achados da primeira leitura do toque em PROD (`relatorios/atendimentos/leitura-2
 - **Medição no TESTE (07/12):** R53 gravou direto depois do cadastro em 8 de 8 rodadas (escrita e nenhuma proposta pendente conferidas no estado); 4 reprovaram só pela data, porque numa segunda-feira o modelo leu "próxima terça-feira" como 14/12 ou 15/12. Com "amanhã à tarde" no roteiro, 4 de 4. Suíte completa com a branch: 52 de 53 (R1, pela mesma leitura da data). A primeira versão, que guardava o toque só pela ferramenta, ficou em 0 de 8: o modelo pedia o cadastro sem chamar o `agendar`.
 - **Achado fora desta entrega:** "próxima terça-feira" dita numa segunda vira 14/12 (uma segunda, chamada de terça) ou 15/12; a data vai errada para a busca. Já registrado em 02/12 (dia da semana em texto livre precisa de barreira em código); aguarda decisão do owner.
 
+## 07/12: transferências evitáveis
+
+Pedido do owner em 07/12: a equipe relatou que o agente passava para ela atendimentos que ele mesmo podia seguir. A análise (`relatorios/atendimentos/analise-transferencias-2026-12-07.md`, fora do git) leu as 12 transferências de 07/12, em 11 chamados:
+
+- 6 eram necessárias, 4 delas pelo barbeiro que só a equipe agenda;
+- 4 eram evitáveis;
+- 1 era necessária, mas perdeu o "sim" que o cliente deu no mesmo turno (173886);
+- 1 era limítrofe.
+
+O volume do dia ficou no normal: de 7 a 18 por dia entre 30/11 e 05/12, e 86 na semana, metade pelo barbeiro que só a equipe agenda. Os casos evitáveis tinham um padrão comum, a transferência sem o cliente recusar nem pedir nada, mas causas diferentes: defeitos pequenos, numerados de C1 a C9.
+
+O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-transferencias.md`, fora do git) traz três decisões: D1 (homônimos), D2 (duas pessoas, com recuo) e D5 (nome do contato no Chat Master). A execução teve uma fase comum (F0), seis frentes em paralelo e três ajustes na validação. Regras de todas as frentes:
+
+- nenhum nó nem ciclo em torno do `Agente`; o único ramo novo é linear, dentro do `bv-graces`, pedido pelo owner na D5;
+- nenhuma rodada a mais do modelo e nenhuma migração: o estado fica em `conversas.pedido` e os parâmetros em `config/ambientes/*.json`;
+- só códigos em `falhas_agente`;
+- nenhuma transferência nem escrita decidida só por campo vindo do modelo.
+
+| Frente | Causa (chamados) | Correção | Medição no TESTE (8 execuções) |
+|---|---|---|---|
+| F0 (#313) | Base comum; laço desligado por toque sem id (C3, 175695) | Sinais do turno calculados uma vez no `Preparar` e levados pelo fluxo | Testes unitários; sem roteiro próprio |
+| F1 (#315) | Transferência sem pedido (C1, 175724), marca do número presa (C2, 174158 e 175681), sim perdido (C6, 173886) | `nao_resolvi` só com sinal do fluxo; `pediu_numero` com motivo e hora; proposta confirmada executada antes da transferência | R54, R55 e R56: 8 de 8 cada |
+| F2 (#316) | Cadastros homônimos em lista (C3, 175695) | Escolha automática do cadastro (D1); nome da Graces no contato do Chat Master (D5) | R58: 8 de 8; homônimos só em teste unitário |
+| F3 (#317) | Celular sem o nono dígito (C4, 174158) | Normalização única (`bvMCelular`) e segunda busca sem o 9 | Testes unitários; formato medido na Graces só com `GET` |
+| F4 (#318, #323) | Lista de um item e transferência com lista (C5, 175724 e 173886) | Serviço único sem lista, dito pelo nome; transferência zera a oferta | R59: 8 de 8 |
+| F5 (#319) | Apelido do barbeiro que só a equipe agenda (C7, 175694) | Apelidos no config, nas barreiras e na regra | R60: 8 de 8 |
+| F6 (#320, #321, #322) | Indicado lido como outra pessoa (C9, 175681); pai e filho (C8, 175724) | Indicado é o próprio cliente; duas pessoas vão para a equipe com o pedido resumido | R62: 8 de 8; R61: 6 de 8 antes do recuo, 8 de 8 depois; R6: 8 de 8 |
+
+### F0: sinais do turno num lugar só (#313, `docs/specs/sinais-do-turno/`)
+
+- **O quê:** `bvSinaisTurno` (`workflows/shared/agente.js`) roda uma vez por turno, no `Preparar`, e calcula os sinais que as frentes usam para decidir uma transferência: `corrida`, `toque_com_id`, `poupa`, `oferta_equipe_aceita`, `pediu_equipe`, `laco_ativo` e `recebida_min`. O campo `sinais` vai pelo fluxo até a `Ferramenta transferir_atendimento` e o `Transferir por limite`, como o `toque`. O `Transferir por limite` acrescenta `origem: "fluxo"`, e o modelo nunca preenche o campo.
+- **Por quê:** o `jsCode` do `Preparar` é uma linha só no JSON. Com três frentes mexendo nele, o conflito era certo, e cada regra recalcularia os sinais do seu jeito.
+- **Única mudança de comportamento (C3, 175695):** o toque só poupa a terceira vez do laço quando resolve um id (`toque_com_id`). Com dois itens de mesmo título, o toque não tinha id, mas desligava o laço: a lista saiu três vezes, e o laço transferiu no "Oi".
+- **Medição:** testes unitários com os casos reais. Sem roteiro próprio: os da F1 dependem destes sinais.
+
+### F1: transferência só com sinal (#315, `docs/specs/transferencia-com-sinal/`)
+
+- **Sem laço sem transferência do modelo (C1, 175724):** sai do prompt a ordem "na terceira, chame transferir_atendimento"; a transferência por repetição fica com a linha "Laço" do contexto e o ramo `Laco?`. Em código, `nao_resolvi` só transfere com a linha do laço ativa, a oferta da equipe aceita, a fala que cita a equipe ou a origem `fluxo`; sem sinal, a ferramenta manda oferecer a equipe numa pergunta. Os outros motivos seguem como estavam. "Poderia me contatar com a equipe?" (175690) acende o sinal e transfere.
+- **Pedido do número do cadastro (C2, 174158 e 175681):** a marca vira `{ turno, motivo, em }`; a segunda chamada só transfere com o mesmo motivo, com o turno chegado todo depois do pedido e sem corrida. A escrita feita e o turno de retorno apagam a marca; a marca em texto, de antes, vale como pedido sem resposta.
+- **Sim antes da transferência (C6, 173886):** com proposta pendente e a fala passando no sim da fase 2, a primeira chamada de transferência do turno não transfere e devolve `confira_a_proposta`, sem afirmar a confirmação (o sim da fase 2 é condição necessária, não suficiente: "antes de confirmar, quero falar com um atendente" passa nele): se a mensagem aceita o resumo, o modelo executa a proposta e chama a transferência de novo, e a resposta diz o que foi feito e depois o texto da transferência; se não aceita, chama de novo e a transferência sai. A segunda chamada do turno transfere sempre, e o sim que responde à oferta da equipe não espera a proposta.
+- **Registro:** as recusas novas vão a `falhas_agente` só com códigos (`transferir_sem_sinal|nao_resolvi`, `transferir_depois_da_proposta|<motivo>`).
+- **Roteiros:** R54 (toques repetidos não transferem), R55 (pedido da equipe com outras palavras) e R56 (sim + pedido da equipe). A mensagem cruzada não tem roteiro (a suíte não simula a corrida): teste unitário.
+- **Limites:** pedido de pessoa que o código reconhece antes do modelo, junto com o sim a um resumo, transfere sem executar a proposta (o ramo não passa pelo modelo); pedido da equipe com palavras fora do vocabulário e motivo `nao_resolvi` custa uma pergunta a mais.
+- **Medição:** R54, R55 e R56 em 8 de 8 cada, na rodada 1 da validação.
+
+### F2: homônimos sem lista e nome da Graces no Chat Master (#316, `docs/specs/cadastro-homonimo-e-nome/`)
+
+- **Causa (C3, 175695):** dois cadastros de mesmo nome no mesmo celular viravam uma lista com dois itens iguais. O toque não virava id, e a equipe acabou marcando à mão.
+- **Homônimos (D1):** cadastros do mesmo telefone com o mesmo nome normalizado são tratados como a mesma pessoa duplicada. O `identificar_cliente` não mostra lista, e o `meus_agendamentos` sem cliente identificado também não. O código lê até 3 cadastros num estágio só, com 2 `GET` cada, em paralelo, e escolhe pelo dado: o que tem agendamento futuro visível, senão o da visita mais recente, senão o primeiro. O registro `cliente|homonimo` vai a `falhas_agente`, para a equipe unificar os cadastros. Nomes diferentes (telefone de família) continuam em lista; quando o corte de `lista.max_titulo` iguala dois títulos, eles ganham um número.
+- **Nome do contato (D5):** com um cadastro, com homônimos ou logo depois do `cadastrar_cliente`, o contato no Chat Master passa a ter o nome cadastrado na Graces.
+  - A chamada é `POST /api/contact/update` só com `{id, name}` (`bvMContatoNome`), no máximo uma vez por sessão e só quando o nome difere (`pedido.contato_nome`).
+  - Nunca depois da escolha numa lista de nomes diferentes. O nome vem só da Graces, nunca do modelo nem do texto do cliente.
+  - O ramo é linear, no `bv-graces` (`Nome do contato?`, `Atualizar contato`, `Registrar nome`), entre o `Persistir` e o `Handoff?`. Se o Chat Master falhar, o turno segue e fica gravado `chatmaster|contato_nome_falhou`.
+  - Medido no Chat Master do TESTE em 07/12: o update é parcial e não apaga os outros campos do contato. No TESTE, só o contato simulado do R58 (`teste.contato_nome_ids`) tem o nome trocado.
+- **Medição:** R58 em 8 de 8, com o nome do contato conferido pela suíte na API do Chat Master. Os homônimos não têm roteiro, porque reproduzi-los exigiria criar cadastro na Graces; ficam nos testes unitários.
+
+### F3: celular sem o nono dígito (#317, `docs/specs/celular-nono-digito/`)
+
+- **Causa (C4, 174158):** cerca de 10% dos números chegam com 12 dígitos (4 de 42 em 07/12), e o `GET /agenda/clientes?celular=` só acha o cadastro com o 9. O agente disse "não achei cadastro" a um cliente antigo e ia cadastrá-lo de novo. Quando ele disse que já era cliente, a conversa foi transferida.
+- **Correção:** a normalização única `bvMCelular` (`workflows/shared/mensagens.js`) substitui as cópias de `graces.js`:
+  - tira o DDI e põe o 9 depois do DDD no celular antigo (de 6 a 9 depois do DDD);
+  - se a busca com o 9 acrescentado volta vazia, faz 1 `GET` a mais com o número como veio, para achar o cadastro antigo gravado sem o 9;
+  - o cadastro novo grava 11 dígitos;
+  - fixo (de 2 a 5 depois do DDD) e DDD inválido (os contatos simulados da suíte) seguem como antes.
+- **Medição:** formato conferido na Graces de PROD só com `GET`, no cadastro fictício de teste: 11 e 13 dígitos acham, 10 e 12 não acham. Testes unitários com respostas no formato gravado. Não há roteiro, porque a suíte usa números simulados.
+
+### F4: listas (#318 e #323, `docs/specs/listas-servico-e-transferencia/`)
+
+- **Causa (C5):**
+  - 175724: a busca do corte do filho achou um serviço só, que virou oferta de um item, e "Qual horário fica melhor para vocês hoje?" saiu com a lista desse serviço;
+  - 173886: o texto da transferência saiu com a lista dos agendamentos lida no mesmo turno.
+- **Correção:**
+  - `listar_servicos` com um resultado não grava oferta. O id vale pelo `pedido.servicos_vistos` e vai ao contexto dos turnos seguintes por `pedido.servico_consultado`.
+  - Toda transferência (`bvgEncaminhar`) zera a oferta (`opcoes: {}`). A exceção é o turno de retorno (`bvgSemRetransferir`), que guarda a lista em pauta.
+  - Ajuste da rodada 3 (#323): sem a lista, o modelo escrevia "o serviço disponível é este." sem dizer o nome (R6, 3 de 8). A ferramenta passou a orientar o modelo a dizer o nome do serviço no texto.
+- **Medição:** R59 em 8 de 8 na rodada 1 e na validação final. A marca `sem_lista_de_um` é conferida em todo turno.
+
+### F5: apelidos do barbeiro que só a equipe agenda (#319, `docs/specs/apelidos-barbeiro-equipe/`)
+
+- **Causa (C7, 175694):** "Jaime" não casava com "Jayme". O agente respondeu que não encontrou o barbeiro e só transferiu pelo laço, na terceira lista.
+- **Correção:** `graces.barbeiros_humanos[].apelidos` ("Jaime", "Jaimão", "Jaimao") no config dos dois ambientes.
+  - `bvBarbeiroHumano` também casa pelos apelidos, por palavra inteira e sem acento. Com isso, as barreiras que já existiam pegam o apelido: filtro das listas, busca e remarcação, fases 1 e 2 da escrita, `meus_agendamentos`, último atendimento, habitual e turno de retorno.
+  - A regra do prompt cita os apelidos do config. Ela também diz que o nome usado só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário.
+  - Nenhum código transfere por causa da fala.
+- **Medição:** R60 em 8 de 8. Por ser a cláusula pétrea, o mínimo era 8 de 8.
+
+### F6: indicado e duas pessoas (#320, #321 e #322)
+
+- **Indicado (C9, 175681; `docs/specs/leitura-duas-pessoas-indicado/`):** quem diz que foi indicado, ou que pediu a alguém para marcar, e escreve do próprio número é o próprio cliente. O agente segue o agendamento sem pedir o número de outra pessoa. É uma regra do prompt, logo antes de "Outra pessoa", que continua valendo quando o cadastro do número é de outra pessoa. Medição: R62 em 8 de 8.
+- **Duas pessoas (C8, decisão D2):** a decisão D2 do owner (07/12) era marcar pai e filho um de cada vez, com o recuo para "transferir com o pedido montado" se o roteiro medisse abaixo de 7 de 8. Na validação da rodada 1 no TESTE, o R61 passou em 6 de 8 (6 de 16 tentativas reprovadas, todas iguais): no toque do serviço, o agente perguntava o horário em texto, sem buscar, embora o cliente já tivesse dito "amanhã à tarde, com qualquer barbeiro". A causa estava na própria regra (#320): "a pergunta do horário preferido vale para os dois e sai uma vez, em texto e sem lista". O recuo foi aplicado (`docs/specs/ajuste-transferencias-r1/`):
+  - **Prompt:** pai e filho no mesmo pedido vão para a equipe no mesmo turno, sem pergunta nem busca: o agente chama `transferir_atendimento` com o motivo novo `duas_pessoas` e responde com uma frase que resume o pedido (serviço de cada um, dia e horário ditos) antes do texto de encaminhamento. Pedido só para o dependente segue no cadastro do titular (R6; texto corrigido na rodada 2, abaixo).
+  - **Código:** `duas_pessoas` transfere direto, sem a oferta da equipe, só quando a fala do turno cita outra pessoa (`cita_outra_pessoa`, derivado de `texto_cliente`, com o vocabulário que já tirava o serviço de outra pessoa do cabelo e barba). Sem essa prova, vale a regra do `nao_resolvi`. A frase de abertura é fixa e o registro guarda só códigos (`encaminhar_equipe|duas_pessoas`, `transferir_sem_sinal|duas_pessoas`); o resumo vai só na resposta ao cliente, que a equipe lê na conversa.
+  - **Roteiro:** R61 passa a esperar a transferência com o resumo, sem lista e sem escrita.
+  - **Limites:** falas fora do vocabulário ("eu e meu pai", sem "pro" ou "do") custam uma pergunta a mais: a ferramenta manda oferecer a equipe, e o sim transfere.
+  - **Rodada 2 (08/12, `docs/specs/ajuste-transferencias-r2/`):** o R6 ("Queria marcar pro meu filho de 10 anos") regrediu: a frase "Pedido só para o dependente, sem o titular, segue a regra \"Outra pessoa\"" levava o modelo ao motivo `outra_pessoa` e à resposta que pede o número do cadastro de quem vai ser atendido (5 de 8 na sonda direta; 0 de 8 antes do #321). A frase passa a dizer que o dependente sem cadastro próprio segue no cadastro do titular, sem citar a outra regra. Em código, a prova do `duas_pessoas` passa a exigir quem escreve e a outra pessoa na mesma fala (`cita_duas_pessoas`: "pra mim e pro meu filho", "eu e minha filha", "pros dois", "do pai e corte do filho"); só o dependente não transfere, e a recusa lembra o cadastro do titular.
+
+### Validação no TESTE (07 e 08/12)
+
+- **Base (07/12, `develop` 849bc9c):** suíte completa com 52 de 53.
+- **Rodada 1 (frentes integradas e o recuo da D2):**
+  - R54, R55, R56, R58, R59, R60 e R62 em 8 de 8 cada;
+  - R61 em 6 de 8 antes do recuo (um de cada vez) e 8 de 8 depois (#321);
+  - suíte completa com 60 de 61, sem regressão: o R8 reprovou e passou nas 3 repetições seguintes.
+- **Rodada 2 (#322):** R61 em 8 de 8 e 9 de 10 roteiros do tema. O R6 tinha regredido (na sonda de b55bc76, 5 de 8 respostas erradas) e foi corrigido. Smoke ok.
+- **Rodada 3 (#323):** R61 em 8 de 8. O R6 ficou em 5 de 8, com 3 respostas sem o nome do serviço, e foi corrigido. Smoke ok.
+- **Validação final (`develop` f8e85b3):** R6, R59 e R61 em 8 de 8 cada.
+- **PROD:** o deploy é do owner. O ponto de retorno é a `main` 329c229.
+
+### Limites e o que ficou fora
+
+- **R57 não existe:** a mensagem cruzada depois do pedido do número não tem roteiro, porque a suíte não simula a corrida. Ela é coberta por teste unitário (175681).
+- **Convite de volta e conciliação:** o `Pedir cliente` do `bv-mensagens` e a conciliação dos lembretes continuam usando o número cru. Por isso, o contato de 12 dígitos fica sem convite, e a conciliação pode criar um contato gêmeo (pendência 6 de 27/11). O `bvMCelular` é a regra a reaproveitar, mas corrigir aumenta os envios ativos em PROD: a decisão é do owner.
+- **Apelido igual ao nome do cliente:** no turno de retorno, o cliente chamado Jaime que é cumprimentado pelo nome recebe o texto genérico (`shortcut` no código). Se a loja contratar um barbeiro com esse nome, é preciso tirar o apelido do config.
+- **Fora do escopo:** 172763 (hipótese de horário que vagou depois da busca) e os achados de 07/12 que não são transferência.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
@@ -1912,7 +2027,7 @@ O owner pediu para guardar a lista do que não entra agora. Números de PROD lid
 3. **Frases do cancelar (#268):** trocar a lista de negações por "pedido dito é a oração que só tem o verbo de pedido" (a lista de negações não converge); junto, o toque em "Cancelar mesmo" seguido de "não vou poder ir" na mesma rajada, que custa duas perguntas a mais. Precisa de bateria de frases, medição com o modelo e decisão do owner.
 4. **Fora por decisão do owner:** "Cancelar mesmo" com dois serviços no mesmo dia e a confirmação a mais em sessão nova.
 5. **Atalho do agendamento recusado com dois agendamentos no dia** (cabelo e barba separados): a linha de contexto promete o atalho e ele não resolve. Medir antes quantos lembretes têm outro agendamento no mesmo dia.
-6. **Telefone da Graces sem DDI ou com o 55 repetido, e contato duplicado pelo nono dígito** (4 pares em 491 contatos; nenhum `@lid`): unificar a normalização.
+6. **Telefone da Graces sem DDI ou com o 55 repetido, e contato duplicado pelo nono dígito** (4 pares em 491 contatos; nenhum `@lid`): unificar a normalização. Em parte feito em 07/12 (F3): a busca e o cadastro do agente usam o `bvMCelular`; a conciliação e o convite de volta seguem como estavam.
 7. **Série recorrente sem lembrete pela conciliação:** `bvMReconciliar` pula o agendamento cujo id se repete na janela (7 séries por dia em 27/11). A `/agenda/completa` hoje devolve `recorrente`, `idCliente` e `idServico`; a correção pede a chave por ocorrência em `mensagens_agendadas` (migração) e permite gravar `graces_cliente_id` nas linhas da conciliação (100 de 162 não têm).
 8. **Tolerância do lembrete de 24 h atrasado** (mais de 30 minutos de atraso não sai): decisão do owner. Em 14 dias, nenhuma lista foi perdida por atraso.
 9. **Status "Não Confirmado" no painel da Graces depois de recusar e remarcar:** só a Graces resolve (o `PUT` mantém o 10 e a API não tem saída dele).

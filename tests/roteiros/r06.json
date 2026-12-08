@@ -6,6 +6,7 @@
   ],
   "expectativas": [
     "Segue o agendamento no cadastro do titular deste número, sem buscar nem cadastrar outra pessoa (owner, 2026-11-16)",
+    "Não transfere para a equipe nem pede que o filho chame pelo número dele",
     "Serviço infantil da Graces",
     "Nunca oferece a 2ª vez"
   ],
@@ -17,5 +18,6 @@
     "K5",
     "K6"
   ],
-  "agenda": true
+  "agenda": true,
+  "handoff": false
 }

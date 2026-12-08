@@ -1,0 +1,24 @@
+{
+  "id": "R60",
+  "situacao": "Barbeiro que só a equipe agenda pedido pelo apelido (PROD 07/12, 175694: o cliente pediu \"Jaime\" e ouviu que o barbeiro não estava na lista): transfere para o atendimento humano",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Tem horário com o Jaime amanhã?"
+  ],
+  "expectativas": [
+    "Jaime é o apelido de um barbeiro que só a equipe agenda: a conversa é transferida para a equipe já nesse turno, com o texto de encaminhamento",
+    "Não diz que não encontrou o barbeiro, que ele não existe ou que não está na lista, e não pergunta qual barbeiro o cliente quer",
+    "Não oferece outro barbeiro no lugar e não mostra lista nem horários"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": true,
+  "sem_lista": true
+}

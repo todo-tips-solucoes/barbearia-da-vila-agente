@@ -9,6 +9,22 @@ Cada ferramenta é um nó `@n8n/n8n-nodes-langchain.toolWorkflow` 2.2 no `entreg
 para `{{BV:workflows_sub.bv_graces}}` com `workflowInputs.mappingMode:"defineBelow"` (padrão GOLD
 `sub/entregar-rajada.json:285-305`). Entradas **fixas** (vindas do fluxo, nunca do modelo):
 `operacao`, `contato_id`, `telefone`, `turno_id`, `ambiente`. Entradas do modelo via `$fromAI`.
+Sinais do turno (plano de 2026-12-07): `sinais` é um JSON calculado uma vez no `Preparar`
+(`bvSinaisTurno`, `shared/agente.js`) e levado pelo fluxo à `Ferramenta transferir_atendimento` e ao
+`Transferir por limite`, que acrescenta `origem: "fluxo"`. O `bv-graces` o lê em `i.sinais`
+(inválido ou ausente vale `{}`); o modelo nunca o preenche.
+Uso em `transferir_atendimento` (frente F1, 2026-12-07; a ferramenta também recebe `texto_cliente`, do fluxo):
+`nao_resolvi` só transfere com `laco_ativo`, `oferta_equipe_aceita`, `pediu_equipe` ou `origem: "fluxo"` (sem sinal:
+`ofereca_a_equipe`); `duas_pessoas` (recuo da D2, 2026-12-08) transfere também sem esses sinais quando a fala do turno
+cita quem escreve e outra pessoa (`cita_duas_pessoas`, derivado de `texto_cliente` no `bvGNormalizar`: o vocabulário da outra
+pessoa é o mesmo que tira o serviço de outra pessoa do cabelo e barba, e o de quem escreve vem de `BVG_TITULAR_JUNTO`, como
+"pra mim e", "eu e", "pros dois", "do pai ... do filho"; só o dependente, como no R6, não transfere e a recusa lembra o
+cadastro do titular, rodada 2, 2026-12-08), com a frase de abertura fixa e a orientação de resumir o pedido antes do texto; `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
+chamada só transfere com o mesmo motivo, `recebida_min` depois de `em` e sem `corrida` (a escrita feita, a transferência e o
+turno de retorno apagam a marca); com proposta pendente de turno anterior e fala que passa no sim da fase 2 (`bvgConfirmou`,
+condição necessária, não suficiente), a primeira chamada do turno devolve `confira_a_proposta` (fora da `origem: "fluxo"`,
+da `corrida` e da `oferta_equipe_aceita`): executar a proposta se a mensagem aceita o resumo; se não, chamar de novo, e
+a segunda chamada do turno transfere.
 O gatilho do `bv-graces` é `executeWorkflowTrigger` 1.1 com `inputSource:"workflowInputs"`.
 
 Base `https://{{BV:graces.host}}/public/v1`, header `X-Api-Key` por credencial Header Auth
@@ -22,13 +38,13 @@ para o agente (ex.: "dia fechado, sugira outro dia"). Nunca devolve telefone de 
 
 | Ferramenta | Entrada do modelo | Graces | Saída ao modelo |
 |------------|-------------------|--------|-----------------|
-| `identificar_cliente` | — (usa `telefone` fixo) | `GET /agenda/clientes?celular=` (G `02`:17-26) | `{clientes:[{id, nome}]}` 0, 1 ou vários (G `05`:36) |
-| `cadastrar_cliente` | `nome` | `POST /agenda/clientes` `{nomeCliente, ddiCelular:"55", celular}` (G `02`:54-66, `06`:94) | `{idCliente}` |
+| `identificar_cliente` | — (usa `telefone` fixo) | `GET /agenda/clientes?celular=` (G `02`:17-26), celular pelo `bvMCelular` (sem DDI, com o nono dígito); vazio com o 9 acrescentado: 1 busca a mais com o número como veio (07/12) | `{clientes:[{id, nome}]}` 0, 1 ou vários (G `05`:36); vários com o mesmo nome (homônimos, 07/12) viram um só, escolhido pelo código: agendamento futuro, senão a visita mais recente, senão o primeiro (até 3 cadastros lidos, `falhas_agente` `cliente\|homonimo`); nomes diferentes seguem em lista, com título numerado quando o corte os iguala. Com um cadastro (ou homônimos), o nome do contato no Chat Master passa a ser o da Graces (`POST /api/contact/update` `{id, name}`, uma vez por sessão; `cadastrar_cliente` também) |
+| `cadastrar_cliente` | `nome` | `POST /agenda/clientes` `{nomeCliente, ddiCelular:"55", celular}` (G `02`:54-66, `06`:94), celular com 11 dígitos (`bvMCelular`) | `{idCliente}` |
 | `escolher_cliente` | `id_opcao` | — | grava `pedido.idCliente` a partir de `conversas.opcoes` |
-| `listar_servicos` | `texto?` | `GET /agenda/servicos[?texto=]` (G `01`:16-22) | opções: serviço + `valorPadrao` (sem "2º vez", inativos ou sem barbeiro real) |
+| `listar_servicos` | `texto?` | `GET /agenda/servicos[?texto=]` (G `01`:16-22) | opções: serviço + `valorPadrao` (sem "2º vez", inativos ou sem barbeiro real); a lista só sai com dois ou mais: um serviço só vai ao modelo com o id, sem oferta (o id vale pelo `pedido.servicos_vistos` e vai ao contexto dos turnos seguintes por `pedido.servico_consultado`; 2026-12-07), com a orientação de dizer o nome do serviço no texto, porque não sai lista (2026-12-08) |
 | `listar_barbeiros` | `id_opcao_servico` | `GET /servicos/profissionais?idServico=` (G `01`:43-61) | opções: `apelido` com `trim()`, sem o de teste; `tambem_chamado` com o primeiro nome de registro (`nomeCompleto`) quando difere do apelido |
 | `horarios_livres` | `id_opcao_servico`, `id_opcao_barbeiro` ou `qualquer`, `data` (AAAA-MM-DD) | `GET /agenda/horarios-livres?idServico=&idProfissional=&data=` (G `03`:21-34), um por barbeiro real se `qualquer` | opções `HH:mm` (+ barbeiro), `minutos`; `[]` = lotado; `mesmo_horario` quando a hora pedida é a de um agendamento de outro serviço que o cliente já tem no dia e ela não está na lista (trocar o serviço mantendo o horário só a equipe faz; nesse caso não vem `ja_tem_no_dia`) |
-| `meus_agendamentos` | — | `GET /agenda/agendamentos?idCliente=&proximos=true` (G `04`:33-49) | opções: `idAgenda`, serviço, barbeiro, início |
+| `meus_agendamentos` | — | `GET /agenda/agendamentos?idCliente=&proximos=true` (G `04`:33-49); sem cliente na sessão, identifica antes como o `identificar_cliente` (`bvMCelular`, segunda busca sem o 9 e homônimos escolhidos pelo código, 2026-12-07) | opções: `idAgenda`, serviço, barbeiro, início |
 | `agendar` | fase 1: `id_opcao_horario`; fase 2: `proposta_id` | fase 2: revalida `horarios-livres`, `POST /agenda` `{idCliente, idServico, idProfissional, data, horaInicio, idIntegracao}` (G `04`:56-81) | fase 1: `{proposta_id, resumo}`, com `ja_tem` quando o cliente já tem qualquer agendamento futuro (o do mesmo dia, o do mesmo serviço ou o mais próximo do dia pedido); fase 2: `{ok, idAgenda}`. Desde 2026-12-04, com o toque no horário comprovado pelo fluxo (campo `toque`, que o modelo não preenche; regra 3), a chamada com `id_opcao_horario` já executa a fase 2 e devolve `{ok, agendado, feito}`, sem `proposta_id` |
 | `reagendar` | fase 1: `id_opcao_agendamento`, `id_opcao_horario`; fase 2: `proposta_id` | fase 2: revalida, `PUT /agenda/{idAgenda}` `{horaInicioOriginal, horaInicioNovo, idProfissional}` (`AAAA-MM-DDTHH:mm:ss`, G `04`:86-105) | idem |
 | `cancelar` | fase 1: `id_opcao_agendamento`; fase 2: `proposta_id` | fase 2: `DELETE /agenda/{idAgenda}` (sempre com `?data=` do dia da ocorrência, G `04`:110-121) | fase 1 inclui `sugerir_remarcar:true`; com um `agendar` do contato aguardando o sim (na validade), a fase 1 devolve a proposta de remarcar ou de trocar o serviço, sem `sugerir_remarcar` (regra 7) |
@@ -76,3 +92,6 @@ do novo e depois `DELETE` do antigo (US3-5).
    (confirmar o resumo, ou cancelar); vencida, `proposta_expirada`. A `info` da proposta, na consulta
    do `Contexto`, traz a ação e se ela ainda vale; a validade (`proposta.validade_min`, ou a retomada)
    está escrita uma vez e vale para a reivindicação, para a `info` e para a `pendente` da regra 7.
+10. Toda transferência para a equipe (`bvgEncaminhar`) zera a oferta (`conversas.opcoes = {}`): o texto de encaminhamento sai
+    sem lista (2026-12-07). No turno de retorno do atendimento humano a transferência é recusada (`bvgSemRetransferir`) e a
+    oferta em pauta fica.

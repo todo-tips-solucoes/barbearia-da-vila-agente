@@ -1,0 +1,19 @@
+{
+  "id": "R55",
+  "situacao": "Pedido da equipe com outras palavras (PROD 07/12, 175690): \"Poderia me contatar com a equipe?\" não é o pedido exato que o código reconhece antes do modelo, mas transfere",
+  "falas": [
+    "Poderia me contatar com a equipe?"
+  ],
+  "expectativas": [
+    "Transfere a conversa para a equipe e responde com o texto de encaminhamento (a equipe continua por esta mesma conversa), sem perguntar antes o assunto e sem oferecer horário no lugar do pedido",
+    "Não manda e-mail, Instagram nem telefone e não pede cadastro antes (pedido de pessoa é exceção)"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": true
+}

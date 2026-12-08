@@ -7,7 +7,7 @@ if (typeof module !== 'undefined' && typeof bvMProgramar === 'undefined') Object
 
 const BVG_CAMPOS = ['operacao', 'contato_id', 'telefone', 'turno_id', 'ambiente', 'texto', 'id_opcao', 'id_opcao_servico',
   'id_opcao_barbeiro', 'qualquer', 'data', 'id_opcao_horario', 'id_opcao_agendamento', 'substitui_id_opcao_agendamento',
-  'proposta_id', 'nome', 'id_opcoes_servicos', 'id_opcoes_agendamentos', 'periodo', 'hora', 'a_partir', 'texto_cliente', 'nascimento', 'como_conheceu', 'motivo', 'toque'];
+  'proposta_id', 'nome', 'id_opcoes_servicos', 'id_opcoes_agendamentos', 'periodo', 'hora', 'a_partir', 'texto_cliente', 'nascimento', 'como_conheceu', 'motivo', 'toque', 'sinais'];
 const BVG_OPS = ['identificar_cliente', 'cadastrar_cliente', 'escolher_cliente', 'listar_servicos', 'listar_barbeiros',
   'horarios_livres', 'meus_agendamentos', 'agendar', 'reagendar', 'cancelar', 'funcionamento', 'transferir_atendimento'];
 // Motivos de transferir_atendimento (owner, 2026-11-16): a equipe atende nesta mesma conversa, entao em vez de mandar o cliente
@@ -21,6 +21,7 @@ const BVG_MOTIVOS = {
   pediu_pessoa: '',
   atraso: 'Entendi! Quem confirma isso é a equipe. ',
   nao_resolvi: '',
+  duas_pessoas: 'A equipe marca os dois horários juntos por aqui. ', // recuo da D2 (owner, 07/12): texto fixo, sem dado do cliente
 };
 const BVG_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BVG_OPC = /^[A-Za-z0-9_-]{1,12}$/;
@@ -62,13 +63,8 @@ function bvgDepoisDas(texto, hora) {
   return [...String(texto || '').matchAll(/(?:depois|a\s+partir|ap[oó]s)\s+(?:d[aeo]s?\s+|[aà]s?\s+)?(\d{1,2})(?!\d)/gi)].some((m) => Number(m[1]) % 12 === h % 12);
 }
 
-// "Obrigado" depois do resumo foi entendido como confirmacao e o agendamento foi criado (17/11). A fase 2 (proposta_id) so segue se a
-// fala do cliente no turno tem um sim; e condicao necessaria, nao suficiente: com um sim no texto, quem decide continua sendo o modelo.
-// Sim que nao esta na lista custa uma pergunta a mais ("posso confirmar?"); um agendamento sem consentimento custa mais.
-const BVG_SIM = /(?:^|[^a-z])(?:s|ss+|si+m+|isso|pode|podemos|confirm[a-z]*|fech[a-z]*|ok+|okay|blz|beleza|claro|certo|certinho|perfeito|otimo|show|top|bora|vamos|vamo|manda|marc[a-z]*|agend[a-z]*|remarc[a-z]*|quero|combinado|uhum|aham|ta|exat[a-z]*|corret[a-z]*|positivo|feito|demorou|yes|aceito|joia|por favor|com certeza|esta bom|tudo bem|tudo certo|de acordo|esse mesmo|essa mesma|isso mesmo|mais um)(?:$|[^a-z])/;
-// Negacao ou espera ao lado do sim ("não quero mais", "espera, não marca ainda", "tá caro, deixa") tambem nao confirma (revisao de
-// seguranca, 19/11): a barreira nao pode devolver ao modelo, sozinho, justamente a recusa.
-const BVG_EMOJI_SIM = /[👍👌✅🤝]/u;
+// O sim do cliente (BV_SIM, bvDisseSim, bvFala) mora em shared/agente.js desde 07/12, junto com a bvFala que o Preparar le nos sinais
+// do turno (bvSinaisTurno). A fase 2 (proposta_id) so segue se a fala do cliente no turno tem um sim (bvgConfirmou).
 // Cancelamento negado (27/11: revisao independente, com o "dito" como unica chave da proposta da lista). O texto chega sem acento
 // ("ñ" e "n") e com a pontuacao. "não" abreviado ("n", "nn", "naum") antes do verbo, ate duas palavras no meio, sem virgula
 // ("não vou poder ir, cancela" e "não, cancela" seguem cancelando); a mencao que nao e pedido ("antes de cancelar", "em vez de",
@@ -90,12 +86,8 @@ const BVG_CANCELA = /(?:^|[^a-z])(?:cancel(?:a+|a+r+|e+m?|o+)|desmarc(?:a+|a+r+|
 const BVG_PERGUNTA_CANCELAR = new RegExp(`(?:(?:^|[^a-z])(?:como|quando|por que|porque|pra que|para que|o que)(?=$|[^a-z])|${BVG_RAD_CANC}[a-z]*\\s+depois).*\\?[^a-z0-9]*$`);
 // soDito (so no cancelar): o sim generico nao vale, so o cancelamento dito ("cancela", "desmarca", o toque em "Cancelar mesmo"). E o que
 // a fase 2 exige da proposta que nasceu com a lista "Remarcar / Cancelar mesmo" (bvgFase2, cliente_nao_disse_cancelar).
-// A fala do turno como as regras do sim a leem: `cru` sem as marcas "[áudio transcrito]" (teto: a regex e quadratica em "[[[[") e
-// `t` sem acento, em minusculas e com a pontuacao.
-const bvgFala = (texto) => { const cru = String(texto || '').slice(0, 600).replace(/\[[^\]]*\]/g, ' '); return { cru, t: bvNormalizarDescricao(cru).toLowerCase() }; };
 function bvgConfirmou(texto, operacao, soDito) {
-  const { cru, t } = bvgFala(texto);
-  const sim = !bvNegou(t) && (BVG_SIM.test(t) || BVG_EMOJI_SIM.test(cru));
+  const sim = bvDisseSim(texto), { t } = bvFala(texto);
   if (operacao !== 'cancelar') return sim;
   // Cancelar: "cancela"/"desmarca" dito vale mesmo ao lado de "não quero remarcar" (a pergunta e "remarcar ou cancelar?", e ha quem
   // digite em vez de tocar); cancelamento negado ou desistencia nao vale.
@@ -115,10 +107,13 @@ function bvgConfirmou(texto, operacao, soDito) {
 // E a ultima volta desta regra por frase (owner, 28/11): o que ela nao alcanca esta em docs/melhorias-atendimento.md, "Limites".
 const BVG_ORACAO_CANC = new RegExp(`(?:(?:[a-z]+\\s+){0,2}|[a-z]+,\\s*)${BVG_RAD_CANC}[a-z]*`);
 function bvgCancelarSemSimAntes(texto) {
-  const { t } = bvgFala(texto), k = t.search(BVG_ORACAO_CANC);
-  return k >= 0 && !BVG_SIM.test(t.slice(0, k));
+  const { t } = bvFala(texto), k = t.search(BVG_ORACAO_CANC);
+  return k >= 0 && !BV_SIM.test(t.slice(0, k));
 }
 
+// Sinais do turno (bvSinaisTurno, shared/agente.js): vem do fluxo (Ferramenta transferir_atendimento e Transferir por limite, que
+// acrescenta origem: 'fluxo'), nunca do modelo. JSON invalido, ausente ou que nao e objeto vale {}.
+const bvgSinais = (s) => { try { const o = typeof s === 'string' ? JSON.parse(s) : s; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
 function bvGNormalizar(raw, cfg) {
   const r = raw && typeof raw === 'object' ? raw : {};
   if (Object.keys(r).some((k) => !BVG_CAMPOS.includes(k))) return { ok: false, resultado: bvgRecusa('campo_desconhecido', 'pedido inválido') };
@@ -129,6 +124,7 @@ function bvGNormalizar(raw, cfg) {
     v[k] = typeof x === 'string' ? x.trim() : x;
   }
   v.qualquer = v.qualquer === true || v.qualquer === 'true';
+  v.sinais = bvgSinais(v.sinais);
   if (v.motivo !== undefined) v.motivo = Object.prototype.hasOwnProperty.call(BVG_MOTIVOS, String(v.motivo)) ? String(v.motivo) : 'nao_resolvi';
   // Nascimento: o modelo as vezes repete o formato do cliente (DD/MM/AAAA) ou escreve "nao informado"; converte ou trata como ausente
   if (typeof v.nascimento === 'string') {
@@ -167,6 +163,12 @@ function bvGNormalizar(raw, cfg) {
     v.acoes = v.acoes.split(',').filter((a) => /^cancelar/.test(a)).join(',');
   }
   if (bvgCabeloEBarba(v.texto_cliente)) v.cabelo_barba = true; // derivado da fala: nao esta em BVG_CAMPOS, nao entra de fora
+  // confirma: a fala confirmaria um resumo pendente, pelas regras da fase 2 (cancelar: o cancelamento dito ou, na proposta da pergunta
+  // direta, o sim; nos demais, o sim sem cancelar antes dele). So a transferencia o le (C6, 07/12); derivado da fala, nao entra de fora
+  if (v.operacao === 'transferir_atendimento' && v.texto_cliente !== undefined) {
+    v.confirma = { cancelar_dito: bvgConfirmou(v.texto_cliente, 'cancelar', true), cancelar: bvgConfirmou(v.texto_cliente, 'cancelar'), outra: bvgConfirmou(v.texto_cliente, 'agendar') && !bvgCancelarSemSimAntes(v.texto_cliente) };
+    if (bvgCitaDuasPessoas(v.texto_cliente)) v.cita_duas_pessoas = true; // prova do duas_pessoas; derivado da fala, nao entra de fora
+  }
   delete v.texto_cliente;
   // Suite R18 (2026-11-16): depois de ver horarios o modelo nao tem mais o id do servico e manda o NOME; recusar fazia o
   // agente desistir ("a consulta nao aceitou o servico"). O nome vira servico_nome e e casado com o que foi ofertado/escolhido.
@@ -258,7 +260,17 @@ const BVG_CAB = '(?:cabelos?|cortes?|cortar|raspar|maquina|degrade)';
 const BVG_CABELO_E_BARBA = [
   new RegExp(`\\b${BVG_CAB}\\b[^.!?;]{0,40}?(?:\\b(?:e|mais|com)\\b|[+,/&])\\s*(?:(?:fazer|tambem|a|as|da|minha|uma)\\s+){0,3}barbas?\\b`),
   new RegExp(`\\bbarbas?\\s*(?:\\b(?:e|mais)\\b|[+,/&])\\s*(?:(?:fazer|cortar|tambem|o|a|os|um|uma|meu|no|na)\\s+){0,3}${BVG_CAB}\\b`)];
-const BVG_NAO_E_OS_DOIS = /\b(?:sem|nao|nem)\s+(?:(?:a|fazer|quero|precisa|vou)\s+){0,2}barbas?\b|\bbarbas?\s+nao\b(?=\s*(?:[,.!?;]|$))|\bso\s+(?:o\s+)?(?:cabelo|corte)\b(?!\s*(?:de\s+cabelo\s*)?(?:(?:e|mais|com)\b|[+,/&]))|\b(?:filh[oa]s?|sobrinh[oa]s?|net[oa]s?|criancas?|menin[oa]s?|infantil|juvenil|bigode|cavanhaque|express|design|lisa)\b|\b(?:pr[oa]|para|do|da)\s+(?:[oa]\s+)?(?:meu\s+|minha\s+)?(?:pai|irma[os]?|amig[oa]s?)\b/;
+// Outra pessoa citada na fala ("corte do meu filho", "pro meu pai"): o servico nao e so de quem escreve
+const BVG_OUTRA_PESSOA = /\b(?:filh[oa]s?|sobrinh[oa]s?|net[oa]s?|criancas?|menin[oa]s?)\b|\b(?:pr[oa]|para|do|da)\s+(?:[oa]\s+)?(?:meu\s+|minha\s+)?(?:pai|irma[os]?|amig[oa]s?)\b/;
+const BVG_NAO_E_OS_DOIS = new RegExp(`\\b(?:sem|nao|nem)\\s+(?:(?:a|fazer|quero|precisa|vou)\\s+){0,2}barbas?\\b|\\bbarbas?\\s+nao\\b(?=\\s*(?:[,.!?;]|$))|\\bso\\s+(?:o\\s+)?(?:cabelo|corte)\\b(?!\\s*(?:de\\s+cabelo\\s*)?(?:(?:e|mais|com)\\b|[+,/&]))|\\b(?:infantil|juvenil|bigode|cavanhaque|express|design|lisa)\\b|${BVG_OUTRA_PESSOA.source}`);
+// Quem escreve tambem esta no pedido ("pra mim e pro meu filho", "eu e minha filha", "pros dois", "do pai e corte do filho"). Com a
+// outra pessoa, e a prova do fluxo para a transferencia de duas pessoas (motivo duas_pessoas, recuo da D2, 08/12). So a outra pessoa
+// nao basta: "pro meu filho de 10 anos" e o dependente no cadastro do titular (R6, owner 16/11), nao a equipe (rodada 2, 08/12)
+const BVG_TITULAR_JUNTO = /\bmim\s+(?:e|tambem)\b|\be\s+(?:pr[ao]\s+|para\s+)?mim\b|\beu\s+e\b|\be\s+eu\b(?=\s*(?:[,.!?;:]|$|tambem\b))|\b(?:os|pros|para\s+os|dos|nos)\s+dois\b|\b(?:pai|mae)\s+e\s+(?:d?[oa]\s+)?filh|\b(?:d|pr)[oa]\s+(?:pai|mae)\b[^.!?;]{0,60}\b(?:d|pr)[oa]s?\s+filh|\b(?:d|pr)[oa]s?\s+filh[oa]s?\b[^.!?;]{0,60}\b(?:d|pr)[oa]\s+(?:pai|mae)\b/;
+const bvgCitaDuasPessoas = (t) => {
+  const n = bvgNomeNorm(String(t || '').slice(0, 600));
+  return BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n);
+};
 const bvgCabeloEBarba = (t) => {
   const n = bvgNomeNorm(String(t || '').slice(0, 600).replace(/(^|\s)(?:é|é)(?=\s|$)/gi, '$1eh'));
   return !BVG_NAO_E_OS_DOIS.test(n) && BVG_CABELO_E_BARBA.some((re) => re.test(n));
@@ -298,7 +310,8 @@ function bvgSoUmDosDois(i, ctx, sv, data) {
   return bvgFim(bvgRecusa('pediu_dois_servicos', BVG_SO_UM), { pedido: { dois_avisado: i.turno_id } });
 }
 
-// Servico da chamada: pelo id ofertado; pelo nome (so entre o ofertado, o escolhido e o do ultimo atendimento); ou o ja escolhido.
+// Servico da chamada: pelo id ofertado; pelo nome (so entre o ofertado, o escolhido, o do ultimo atendimento e os ja listados na conversa,
+// servicos_vistos: a busca de um servico so nao vira oferta); ou o ja escolhido.
 // Devolve null quando o id ou o nome nao casam com nada (nunca troca de servico em silencio).
 function bvgServicoDe(i, ctx, ult) {
   if (i.id_opcao_servico) { const s = bvgResolver(i.id_opcao_servico, 'servico', ctx); if (s) return { ...s, opcao_id: s.opcao_id || i.id_opcao_servico }; }
@@ -308,7 +321,8 @@ function bvgServicoDe(i, ctx, ult) {
   if (!dado) return ctx.pedido.servico || u || null;
   const of = ctx.opcoes && ctx.opcoes.tipo === 'servico' && Array.isArray(ctx.opcoes.itens) ? ctx.opcoes.itens.map((x) => ({ ...x.valor, opcao_id: x.id, rotulo: x.rotulo })) : [];
   const n = bvgNomeNorm(dado);
-  const todos = [...of, ctx.pedido.servico, u].filter(Boolean);
+  const vistos = (Array.isArray(ctx.pedido.servicos_vistos) ? ctx.pedido.servicos_vistos : []).filter(Boolean).map(({ id, ...sv }) => ({ ...sv, opcao_id: id }));
+  const todos = [...of, ctx.pedido.servico, u, ...vistos].filter(Boolean);
   // o titulo do item da lista e cortado ("CORTE MAQUINA SIMPLES (1") e e esse texto que volta quando o cliente toca: vale como o
   // nome, mas so sem nome exato e com um unico item da lista com esse titulo (dois nomes com o mesmo comeco: a lista volta)
   const cortados = of.filter((x) => x.rotulo && bvgNomeNorm(x.rotulo) === n);
@@ -419,7 +433,7 @@ function bvgConfereApagar(p, alvos, resp, cfg, termina) {
   const lista = resp && resp.status >= 200 && resp.status < 300 && Array.isArray(resp.body) ? resp.body : null;
   if (!lista) return { fim: termina('falhou', { ok: false, code: 'nao_conferido', orientacao: 'não deu para conferir o agendamento na agenda agora e nada foi apagado: peça desculpas em uma frase e ofereça tentar de novo ou passar para a equipe' }, resp ? { falha: bvGErro(resp, 'meus_agendamentos').falha } : {}) };
   const dele = (x) => lista.filter((a) => a && x && x.idAgenda && String(a.idAgenda) === String(x.idAgenda));
-  const naoAchou = () => ({ fim: termina('falhou', { ok: false, code: 'agendamento_nao_encontrado', orientacao: 'esse agendamento não está mais na agenda do cliente (pode já ter sido cancelado ou alterado) e nada foi apagado: chame meus_agendamentos e confira com ele; se ele confirmar que o horário existe (pode estar em outro cadastro), chame transferir_atendimento com motivo nao_resolvi' }, { opcoes: {} }) });
+  const naoAchou = () => ({ fim: termina('falhou', { ok: false, code: 'agendamento_nao_encontrado', orientacao: 'esse agendamento não está mais na agenda do cliente (pode já ter sido cancelado ou alterado) e nada foi apagado: chame meus_agendamentos e confira com ele; se ele confirmar que o horário existe (pode estar em outro cadastro), pergunte se ele quer que você passe para a equipe e, se ele aceitar, chame transferir_atendimento com motivo nao_resolvi' }, { opcoes: {} }) });
   if (alvos.some((x) => !dele(x).length)) return naoAchou();
   // qualquer ocorrencia do alvo com servicoPacote, em qualquer formato, basta (serie recorrente vem expandida em varias linhas)
   if (lista.some((a) => a && (a.pacote || a.servicoPacote) && alvos.some((x) => String(x.idAgenda) === String(a.idAgenda)))) return { fim: bvgParaEquipe(p, cfg, 'pacote') };
@@ -562,9 +576,8 @@ function bvgConvite(rs, c, hoje) {
 }
 // Corpo do POST /agenda: exatamente um entre idServico (avulso) e idClienteItemPacote (secao do pacote).
 const bvgCorpoAgendar = (idCliente, x, prof, idIntegracao, secao) => ({ idCliente, ...(secao ? { idClienteItemPacote: secao } : { idServico: x.idServico }), idProfissional: prof, data: x.data, horaInicio: x.hora, idIntegracao });
-const bvgSoDigitos = (t) => String(t).replace(/\D/g, '');
-// Celular so em digitos, sem DDI 55 (cadastro do cliente e comparacao de homonimo).
-const bvgCelular = (t) => { const d = bvgSoDigitos(t == null ? '' : t); return d.length > 11 && d.startsWith('55') ? d.slice(2) : d; };
+// Busca do cadastro pelo celular deste WhatsApp, com o nono digito (bvMCelular, shared/mensagens.js). `c` troca o numero buscado.
+const bvgReqCelular = (t, c = bvMCelular(t)) => ({ m: 'GET', path: '/agenda/clientes', qs: { celular: c } });
 const bvgNomeNorm = (t) => bvNormalizarDescricao(t).toLowerCase().replace(/\s+/g, ' ').trim();
 // Cadastro proprio (owner, 2026-11-14): a loja pesquisa pelo sobrenome no portal, entao nome = 1a palavra e sobrenome = o resto,
 // em campos separados (a Graces grava sobrenomeCliente como enviado; medido em 2026-11-14). Palavra toda minuscula ou toda
@@ -606,9 +619,12 @@ function bvgLivre(grade, ocupResp) {
 const bvgReqsLivre = (pares) => [...pares.map((q) => ({ m: 'GET', path: '/agenda/horarios-livres', qs: q })), ...pares.map((q) => ({ m: 'GET', path: '/agenda/horarios', qs: q }))];
 // Encaminhar a equipe (research Decision 6): pedido.handoff=true ANTES da transferencia (fail-closed); a chamada
 // updateAPI {ticketId, queueId} fica no Code node (ticketId do estado da conversa, nunca do modelo) apos a sonda S5.
+// A oferta zera (PROD, 07/12: o texto da transferencia saiu com a lista dos agendamentos lida no mesmo turno, "Ver opcoes").
+// pediu_numero: a transferencia encerra o pedido do numero do cadastro; qualquer volta da equipe (atendeu, devolveu, encerrou ou o
+// retorno do vigia) recomeca do pedido (C2, revisao da F1, 07/12)
 const bvgEncaminhar = (motivo, operacao, cfg) => bvgFim(
   { ok: false, code: 'encaminhar_equipe', motivo, orientacao: 'a conversa foi transferida para a equipe, que continua por aqui: responda com o texto de encaminhamento (texto), sem dar nomes, detalhes nem outro contato', texto: cfg.textos && cfg.textos.encaminhar_equipe },
-  { pedido: { handoff: true }, handoff: { queueId: (cfg.handoff && cfg.handoff.setor_id) || 78 } /* setor do config (TESTE 78, PROD 106) */, falha: { motivo: `encaminhar_equipe|${motivo}`, operacao, code: 'encaminhar_equipe', status: 0, trace: null } });
+  { opcoes: {}, pedido: { handoff: true, pediu_numero: null }, handoff: { queueId: (cfg.handoff && cfg.handoff.setor_id) || 78 } /* setor do config (TESTE 78, PROD 106) */, falha: { motivo: `encaminhar_equipe|${motivo}`, operacao, code: 'encaminhar_equipe', status: 0, trace: null } });
 // Cliente do barbeiro que so a equipe agenda (pedido.ultimo.humano, gravado por identificar_cliente): agendamento NOVO e com a
 // equipe (owner, 03/12), inclusive trocar o servico. Remarcar e cancelar o que ja existe seguem as barreiras proprias.
 const bvgDaEquipe = (ctx) => !!(ctx.pedido.ultimo && ctx.pedido.ultimo.humano);
@@ -617,7 +633,8 @@ const bvgDaEquipe = (ctx) => !!(ctx.pedido.ultimo && ctx.pedido.ultimo.humano);
 const bvgRodizio = (ctx0, cfg) => (cfg.rodizio && cfg.rodizio.ligado ? (ctx0 && ctx0.rodizio && typeof ctx0.rodizio === 'object' && !Array.isArray(ctx0.rodizio) ? ctx0.rodizio : {}) : null);
 // Turno de retorno do atendimento humano (owner, 2026-11-25): o vigia marca o turno em pedido.retorno. A conversa acabou de voltar
 // da equipe, entao nada a devolve neste turno (senao: transfere -> 30 min parada -> retorno -> transfere, com aviso a equipe a cada
-// volta). Um ponto so, na saida do plano e do passo: sai o efeito da transferencia, ficam os demais (proposta_upd).
+// volta). Um ponto so, na saida do plano e do passo: sai o efeito da transferencia (e a oferta zerada com ela: a conversa segue com o
+// agente, que precisa da lista em pauta), ficam os demais (proposta_upd).
 const BVG_SEM_EQUIPE = 'neste turno não dá para passar a conversa para a equipe: diga em uma frase que por aqui você não consegue resolver isso, sem dizer nome de barbeiro e sem prometer retorno da equipe, e ofereça o que você faz (ver, marcar, remarcar ou cancelar horário)';
 // Cliente que so a equipe agenda (bvgDaEquipe): o que ele pediu e justamente o que o agente nao faz, entao a oferta de "marcar" sai.
 // A frase pedida ao modelo nao pode cair na barreira de saida do turno de retorno (bvPrometeEquipe e nome do barbeiro, no Compor).
@@ -625,7 +642,7 @@ const BVG_SEM_EQUIPE_DELE = 'neste turno não dá para passar a conversa para a 
 function bvgSemRetransferir(r, pedido, turnoId) {
   const e = r && r.final && r.final.efeitos;
   if (!e || !e.handoff || !turnoId || !pedido || pedido.retorno !== turnoId) return r;
-  const { handoff, falha, pedido: ped, ...resto } = e;
+  const { handoff, falha, pedido: ped, opcoes, ...resto } = e;
   const { handoff: marca, ...pedSem } = ped || {};
   return bvgFim(bvgRecusa('equipe_neste_turno', bvgDaEquipe({ pedido }) && r.final.resultado.motivo === 'barbeiro_humano' ? BVG_SEM_EQUIPE_DELE : BVG_SEM_EQUIPE), { ...resto, pedido: pedSem,
     falha: { motivo: `retorno_sem_transferir|${r.final.resultado.motivo || ''}`, operacao: falha && falha.operacao, code: 'equipe_neste_turno', status: 0, trace: null } });
@@ -640,7 +657,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
   if (ctx.pedido.handoff) return bvgFim(bvgRecusa('handoff_ativo', 'conversa transferida para a equipe; não responda mais'));
   switch (i.operacao) {
     case 'identificar_cliente':
-      return chamar([{ m: 'GET', path: '/agenda/clientes', qs: { celular: bvgSoDigitos(i.telefone) } }]);
+      return chamar([bvgReqCelular(i.telefone)]);
     case 'cadastrar_cliente': {
       if (!cfg.cadastroLiberado) return bvgFim(bvgRecusa('cadastro_desabilitado', 'não consigo cadastrar agora; chame a equipe da loja'));
       if (!ctx.pedido.cliente_sem_cadastro) return bvgFim(bvgRecusa('identifique_primeiro', 'identifique o cliente pelo telefone antes de cadastrar'));
@@ -649,7 +666,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       const cad = { ns, como: i.como_conheceu || null };
       // TESTE (redirecionar_escrita): cadastro e irreversivel, entao nada vai a Graces; a conversa segue como o cliente de teste.
       if (cfg.redirecionar) return cfg.clienteTesteId ? bvgCadastrado(cad, cfg.clienteTesteId) : bvgFim(bvgRecusa('cadastro_desabilitado', 'não consigo cadastrar agora; chame a equipe da loja'));
-      const body = { nomeCliente: ns.nome, sobrenomeCliente: ns.sobrenome, ddiCelular: '55', celular: bvgCelular(i.telefone), genero: BVG_GENERO };
+      const body = { nomeCliente: ns.nome, sobrenomeCliente: ns.sobrenome, ddiCelular: '55', celular: bvMCelular(i.telefone), genero: BVG_GENERO };
       if (i.nascimento) body.dataNascimento = i.nascimento;
       // Antes do POST, busca o mesmo nome completo com outro celular (nunca cadastra duplicado/mescla).
       return chamar([{ m: 'GET', path: '/agenda/clientes', qs: { busca: `${ns.nome} ${ns.sobrenome}` } }], { etapa: 'busca_nome', post: { m: 'POST', path: '/agenda/clientes', body }, cad });
@@ -816,6 +833,19 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // cliente novo e cadastrado antes, para a equipe ja recebe-lo pronto (o modelo as vezes pulava: suite R21, 2026-11-16)
       // (so para o barbeiro da equipe: quem ja e cliente, pediu uma pessoa ou avisou atraso vai direto)
       const mot = i.motivo || 'barbeiro_equipe';
+      const sn = i.sinais || {}, pend = ctx.pendente, canc = /^cancelar/.test((pend || {}).acao); // sinais do turno (bvSinaisTurno), vindos do fluxo; nunca do modelo
+      // Sim a um resumo pendente junto com o pedido que precisa da equipe (PROD 07/12, 173886: "sim" + "altera o de 22/12"; o modelo
+      // transferiu sem executar o sim e a proposta morreu pendente, porque depois da transferencia toda ferramenta recusa). A transferencia
+      // espera a proposta, uma vez por turno: se a execucao nao andar, a segunda chamada do turno transfere. O ramo do laco e do limite
+      // (origem fluxo) nao passa pelo modelo e segue direto; o sim que cruzou com a resposta (corrida) nao era ao resumo, nem o que
+      // responde a oferta da equipe (oferta_equipe_aceita). O sim da regra da fase 2 e condicao necessaria, nao suficiente ("antes de
+      // confirmar, quero falar com um atendente" passa nele): a recusa nao afirma a confirmacao, e o modelo julga se a mensagem aceita o
+      // resumo, como no fluxo normal; se nao aceita, a segunda chamada transfere (revisao independente da F1, 07/12)
+      if (sn.origem !== 'fluxo' && !sn.corrida && !sn.oferta_equipe_aceita && pend && !pend.mesmo_turno && (i.confirma || {})[canc ? ((pend.dados || {}).sim_basta ? 'cancelar' : 'cancelar_dito') : 'outra'] && ctx.pedido.transferir_depois !== i.turno_id) {
+        const ferr = canc ? 'cancelar' : pend.acao === 'reagendar' ? 'reagendar' : 'agendar';
+        return bvgFim(bvgRecusa('confira_a_proposta', `ainda não transferiu: há uma confirmação pendente (linha "Confirmação pendente" do contexto) e a mensagem do cliente pode ser o sim a ela. Se a mensagem aceita o resumo, chame primeiro ${ferr} só com o proposta_id dessa linha e depois esta ferramenta de novo, com o mesmo motivo; na resposta, diga primeiro o que foi feito e depois o texto da transferência. Se ela não aceita o resumo (dúvida, preço, quer falar com alguém antes de confirmar, ou o sim responde a outra pergunta), não chame ${ferr}: chame esta ferramenta de novo agora, com o mesmo motivo, que ela transfere e a confirmação fica pendente`),
+          { pedido: { transferir_depois: i.turno_id }, falha: { motivo: `transferir_depois_da_proposta|${mot}`, operacao: 'transferir_atendimento', code: 'confira_a_proposta', status: 0, trace: null } });
+      }
       // O cadastro so segura a transferencia no turno em que o cliente foi visto sem cadastro (PROD, 23/11: cliente antigo do barbeiro,
       // escrevendo de um numero sem cadastro, recebeu o pedido de cadastro duas vezes e ficou sem atendimento). O agente pede os dados
       // nesse turno, pela ferramenta ou por conta propria; se num turno seguinte ele ainda nao esta cadastrado, a transferencia sai.
@@ -825,23 +855,39 @@ function bvgPlanoUm(i, ctx0, cfg) {
           { pedido: { sem_cadastro_desde: desde || i.turno_id } }); // conversa sem a marca (anterior a esta versao): passa a contar daqui
       }
       // Cadastro em outro numero (owner, 2026-11-16): antes de transferir, pedir o contato pelo numero do cadastro; a transferencia
-      // so vale num turno seguinte, depois da resposta do cliente (o modelo as vezes transferia direto: suite R24)
-      if ((mot === 'ja_cliente' || mot === 'outra_pessoa') && (!ctx.pedido.pediu_numero || ctx.pedido.pediu_numero === i.turno_id)) {
+      // so vale num turno seguinte, depois da resposta do cliente (o modelo as vezes transferia direto: suite R24). A marca guarda o
+      // motivo e a hora do pedido (PROD 07/12: a marca da manha, de outro motivo, transferiu na primeira chamada da tarde, 174158; e a
+      // mensagem que cruzou com a resposta contou como resposta, 175681): a segunda chamada so transfere com o mesmo motivo e com o
+      // turno todo chegado depois do pedido, sem corrida. A marca em texto (anterior a esta versao) vale como pedido sem resposta.
+      const pn = ctx.pedido.pediu_numero && typeof ctx.pedido.pediu_numero === 'object' ? ctx.pedido.pediu_numero : {};
+      if ((mot === 'ja_cliente' || mot === 'outra_pessoa') && !(pn.motivo === mot && pn.turno !== i.turno_id && Date.parse(sn.recebida_min) > Date.parse(pn.em) && !sn.corrida)) {
         // a ferramenta entrega o texto pronto: quando o modelo pedia o numero por conta propria, ela nao ficava sabendo (suite R24)
         const pedir = mot === 'ja_cliente'
           ? 'Como você já é cliente, seu cadastro deve estar com outro número. Você consegue me chamar pelo número que está no cadastro? Se não for possível, me avisa que eu passo para a equipe continuar por aqui.'
           : 'O atendimento é feito pelo número que está no cadastro de quem vai ser atendido. Essa pessoa consegue me chamar pelo número dela? Se não for possível, me avisa que eu passo para a equipe continuar por aqui.';
         return bvgFim({ ok: false, code: 'peca_o_numero_do_cadastro', texto: pedir, orientacao: 'ainda não transferiu: responda só com o texto (texto); se o cliente responder que não é possível, chame esta ferramenta de novo com o mesmo motivo, que então ela transfere' },
-          { pedido: { pediu_numero: i.turno_id } });
+          { pedido: { pediu_numero: { turno: i.turno_id, motivo: mot, em: Number.isFinite(ctx.agoraMs) ? new Date(ctx.agoraMs).toISOString() : null } } });
+      }
+      // nao_resolvi so transfere com sinal (PROD 07/12, 175724: o modelo transferiu sozinho pela regra "Sem laço" do prompt, com o cliente
+      // tocando na lista): a linha do laco ativa, a oferta da equipe aceita, a fala que cita a equipe ou o ramo do laco e do limite.
+      // duas_pessoas (recuo da D2, 08/12: um de cada vez mediu 6 de 8 no R61) transfere direto, sem a oferta da equipe, so quando a fala
+      // do turno cita quem escreve e a outra pessoa (cita_duas_pessoas, do fluxo); sem ela, vale a regra do nao_resolvi
+      const comSinal = sn.origem === 'fluxo' || sn.laco_ativo || sn.oferta_equipe_aceita || sn.pediu_equipe;
+      if (!comSinal && (mot === 'nao_resolvi' || (mot === 'duas_pessoas' && !i.cita_duas_pessoas))) {
+        return bvgFim(bvgRecusa('ofereca_a_equipe', 'não transferiu: o cliente não pediu a equipe nem aceitou passar para ela. Se ele está escolhendo ou respondendo, siga o atendimento; se você não consegue resolver, pergunte se ele quer que você passe para a equipe e só transfira se ele aceitar. Se o motivo é outro da ferramenta (barbeiro que só a equipe agenda: barbeiro_equipe), chame de novo com ele'
+          + (mot === 'duas_pessoas' ? '. Pedido só para o dependente, sem quem escreve, não é duas_pessoas: dependente sem cadastro próprio segue no cadastro do titular, sem a equipe' : '')),
+          { falha: { motivo: `transferir_sem_sinal|${mot}`, operacao: 'transferir_atendimento', code: 'ofereca_a_equipe', status: 0, trace: null } });
       }
       const enc = bvgEncaminhar(mot === 'barbeiro_equipe' ? 'barbeiro_humano' : mot, 'transferir_atendimento', cfg);
       enc.final.resultado.texto = BVG_MOTIVOS[mot] + (enc.final.resultado.texto || '');
+      // o pedido resumido vai na resposta ao cliente (a equipe le a conversa), nunca no registro
+      if (mot === 'duas_pessoas') enc.final.resultado.orientacao = 'a conversa foi transferida para a equipe, que continua por aqui: responda com uma frase que resume o pedido (o serviço de cada pessoa e o dia e o horário que o cliente disse, sem nome de barbeiro e sem perguntar o que falta) e depois o texto de encaminhamento (texto), sem outro contato';
       return enc;
     case 'funcionamento': // horario da loja por dia da semana (graces-api/03 GET /agenda/configuracao), so leitura
       return chamar([{ m: 'GET', path: '/agenda/configuracao' }]);
     case 'meus_agendamentos':
       // Sem cliente na sessao: identifica pelo telefone neste passo (poupa uma rodada do modelo, R8)
-      if (!idCliente && !ctx.pedido.cliente_sem_cadastro) return chamar([{ m: 'GET', path: '/agenda/clientes', qs: { celular: bvgSoDigitos(i.telefone) } }], { etapa: 'ident' });
+      if (!idCliente && !ctx.pedido.cliente_sem_cadastro) return chamar([bvgReqCelular(i.telefone)], { etapa: 'ident' });
       if (!idCliente) return bvgFim(bvgRecusa('cliente_nao_identificado', 'identifique o cliente primeiro'));
       return chamar([{ m: 'GET', path: '/agenda/agendamentos', qs: { idCliente, proximos: true } }]);
     default:
@@ -1217,15 +1263,55 @@ function bvGPasso(st, resps0, cfg) {
   const teto = (cfg.graces || {}).max_estagios || 16;
   if (n > teto) return bvgFim({ ok: false, code: 'estagios_esgotados', orientacao: 'a agenda não concluiu a tempo; não repita sozinho, confira com meus_agendamentos ou chame a equipe da loja' }, { falha: { motivo: 'graces|estagios_esgotados', operacao: st && st.meta && st.meta.op, code: 'estagios_esgotados', status: 0, trace: null } });
   const r = bvgPassoUm({ ...st, estagio: n }, resps0, cfg);
-  return r.reqs ? { ...r, st: { ...r.st, estagio: n } } : bvgSemRetransferir(r, st.ctx && st.ctx.pedido, st.in && st.in.turno_id);
+  return r.reqs ? { ...r, st: { ...r.st, estagio: n } } : bvgContatoNome(bvgSemRetransferir(r, st.ctx && st.ctx.pedido, st.in && st.in.turno_id), st.ctx && st.ctx.pedido);
+}
+
+// Nome do contato no Chat Master (owner, 07/12, D5): a identificacao com um cadastro so ou com homonimos de mesmo nome, e o cadastro
+// feito agora, poem no pedido contato_nome (o nome da Graces). O efeito sai daqui, num ponto so: uma vez por sessao (o pedido zera a
+// cada sessao; a chave presente, mesmo vazia depois de uma falha do Chat Master, segura o resto dela) e so quando o nome difere do da
+// sessao anterior. A lista de nomes diferentes (telefone de familia) e o escolher_cliente nunca poem contato_nome.
+function bvgContatoNome(r, pedido) {
+  const e = r && r.final && r.final.efeitos, nome = e && e.pedido && e.pedido.contato_nome, p = pedido || {};
+  if (!nome) return r;
+  if (Object.prototype.hasOwnProperty.call(p, 'contato_nome')) { const { contato_nome: _n, ...ped } = e.pedido; return bvgFim(r.final.resultado, { ...e, pedido: ped }); }
+  return nome === (p.pedido_anterior || {}).contato_nome ? r : bvgFim(r.final.resultado, { ...e, contato_nome: nome });
+}
+// Cadastros homonimos no mesmo celular (owner, 07/12, D1; PROD 175695: dois cadastros com o mesmo nome viravam lista com titulos iguais e
+// o toque nao virava id): a mesma pessoa duplicada na Graces. O codigo escolhe sem perguntar, num estagio so, com historico e agendamentos de
+// ate 3 cadastros em paralelo (as mesmas 2 leituras do cadastro unico, reaproveitadas pelo bvgPassoUltimo): o que tem agendamento
+// futuro, senao a visita mais recente, senao o primeiro. falhas_agente leva so o codigo, para a equipe unificar.
+const bvgPedCliente = (c) => ({ idCliente: c.idCliente, cliente_sem_cadastro: false, cliente_nome: c.primeiroNome, identificado: true, contato_nome: c.nome });
+const bvgReqsCliente = (id, cfg) => [{ m: 'GET', path: '/agenda/historico', qs: { idCliente: id, pageSize: Math.min(200, bvgVisitasN(cfg) * 10) } }, { m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: id, proximos: true } }];
+const bvgHomonimos = (cs) => cs.length > 1 && !!bvgNomeNorm(cs[0].nome) && cs.every((c) => bvgNomeNorm(c.nome) === bvgNomeNorm(cs[0].nome)); // sem nome nao e a mesma pessoa
+const BVG_FALHA_HOMONIMO = { motivo: 'cliente|homonimo', operacao: 'identificar_cliente', code: 'homonimo', status: 0, trace: null };
+const bvgComHomonimo = (r, meta) => { if (meta.homonimo && r.final && !r.final.efeitos.falha) r.final.efeitos.falha = BVG_FALHA_HOMONIMO; return r; }; // so no resultado final
+// resps: [historico, agendamentos] de cada cadastro, na ordem de bvgReqsCliente. Devolve o indice do escolhido.
+function bvgEscolherHomonimo(n, resps, cfg) {
+  const ok = (r) => r && r.status >= 200 && r.status < 300 && Array.isArray(r.body);
+  const k = [...Array(n).keys()];
+  const fut = k.find((x) => ok(resps[2 * x + 1]) && bvgAgsVisiveis(resps[2 * x + 1].body, cfg).length);
+  if (fut !== undefined) return fut;
+  const ult = (x) => (ok(resps[2 * x]) ? resps[2 * x].body.map((h) => String((h && h.dataAbertura) || '')).reduce((a, b) => (b > a ? b : a), '') : '');
+  return k.reduce((a, x) => (ult(x) > ult(a) ? x : a), 0);
+}
+// Lista de nomes diferentes: titulo que fica igual a outro depois do corte (lista.max_titulo; o toque e casado por bvNomeBarb) ganha um numero.
+function bvgRotulosUnicos(rs, max) {
+  const chave = (x) => bvNomeBarb(String(x).slice(0, max));
+  return rs.map((r, k) => {
+    if (rs.filter((x) => chave(x) === chave(r)).length < 2) return r;
+    const sfx = ` (${rs.slice(0, k + 1).filter((x) => chave(x) === chave(r)).length})`;
+    return String(r).slice(0, max - sfx.length).trimEnd() + sfx;
+  });
 }
 
 const BVG_ORIENT_CADASTRO = 'cliente sem cadastro neste número: responda dúvidas e siga o agendamento (serviço, barbeiro, horários) sem cadastro; só quando ele escolher o horário peça, numa mensagem só, o nome completo, a data de nascimento e como conheceu a barbearia, chame cadastrar_cliente e então agendar com o horário escolhido';
 // Cadastro feito (POST ou, no TESTE, o cliente de teste): o pedido passa a ter o cliente; como_conheceu vai para contatos. futuros vazio:
 // cadastro novo nao tem agendamento (no TESTE o cliente de teste tem; a agenda relida na hora de gravar segura a janela do toque).
-const bvgCadastrado = (cad, idCliente) => bvgFim(
+// nomeGraces: so no POST aceito (a Graces grava nomeCliente e sobrenomeCliente como enviados, graces-api/02-clientes.md); o cliente de
+// teste do TESTE tem outro nome na Graces, entao la nao ha contato_nome.
+const bvgCadastrado = (cad, idCliente, nomeGraces) => bvgFim(
   { ok: true, cadastrado: true, nome: cad.ns.nome, orientacao: 'cadastro feito: agradeça em poucas palavras e, nesta mesma resposta, chame agendar com o horário que ele já tinha escolhido e siga o resultado (feito: já está agendado; resumo: peça a confirmação) (se o cadastro foi para transferir, chame transferir_atendimento; sem horário escolhido, continue de onde o agendamento parou); não pergunte como pode ajudar' },
-  { pedido: { idCliente, cliente_sem_cadastro: false, cliente_nome: cad.ns.nome, identificado: true, futuros: [] }, ...(cad.como ? { contato: { como_conheceu: cad.como } } : {}) });
+  { pedido: { idCliente, cliente_sem_cadastro: false, cliente_nome: cad.ns.nome, identificado: true, futuros: [], ...(nomeGraces ? { contato_nome: nomeGraces } : {}) }, ...(cad.como ? { contato: { como_conheceu: cad.como } } : {}) });
 
 // Barbeiro habitual (owner, 2026-11-26): vale quem mais atendeu nas ultimas `n` visitas (graces.habitual.visitas), nao so o da ultima.
 // Visita = mesma comanda ou mesmo dia (PROD 23/11: uma linha do historico por servico). `itens` vem da mais recente para a mais antiga.
@@ -1316,7 +1402,12 @@ function bvgPassoUm(st, resps0, cfg) {
     if (ruim && (meta.seqs0 || []).length) { const r = bvgPassoEnc({ ...st, meta: { ...meta, barbeiros: [] } }, [], cfg); r.final.efeitos.falha = bvGErro(ruim, op).falha; return r; }
     return ruim ? falha(op, ruim) : bvgPassoEnc(st, resps, cfg);
   }
-  if (op === 'identificar_cliente' && meta.etapa) return bvgPassoUltimo(st, resps, cfg); // historico e catalogo: falha nao desfaz a identificacao
+  if (meta.etapa === 'homonimo') { // falha nas leituras nao desfaz a identificacao: vale a ordem (futuro, visita, primeiro) com o que veio
+    const k = bvgEscolherHomonimo(meta.cand.length, resps, cfg), m = { ...meta, ped: bvgPedCliente(meta.cand[k]), homonimo: true };
+    return bvgComHomonimo(op === 'meus_agendamentos' ? bvgPassoUm({ ...st, meta: { ...m, etapa: null, ident: m.ped } }, [(resps0 || [])[2 * k + 1]], cfg)
+      : bvgPassoUltimo({ ...st, meta: { ...m, etapa: 'hist' } }, resps.slice(2 * k, 2 * k + 2), cfg), m);
+  }
+  if (op === 'identificar_cliente' && meta.etapa) return bvgComHomonimo(bvgPassoUltimo(st, resps, cfg), meta); // historico e catalogo: falha nao desfaz a identificacao
   if (meta.etapa === 'pacote') {
     const r = bvgPropor(meta.prop, resps), n = r.final.efeitos.proposta_nova; // falha na leitura do pacote nao impede a proposta
     if (!meta.prop.direta || r.final.efeitos.falha) return r; // sem a prova do toque, ou sem o pacote lido: o resumo de sempre
@@ -1330,25 +1421,30 @@ function bvgPassoUm(st, resps0, cfg) {
   switch (op) {
     case 'identificar_cliente': {
       const cs = lista.filter((c) => c && c.idCliente).map((c) => ({ idCliente: c.idCliente, nome: bvMNomeProprio(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`), primeiroNome: bvMNomeProprio(String(c.nomeCliente || '').trim().split(/\s+/)[0]) }));
+      // nada com o 9 acrescentado: uma busca a mais, so nesse caso, com o numero como veio (cadastro antigo gravado sem o 9)
+      const sem9 = bvMSemDdi(i.telefone);
+      if (cs.length === 0 && !meta.sem9 && sem9 !== bvMCelular(i.telefone)) return { reqs: [bvgReqCelular(i.telefone, sem9)], st: { ...st, meta: { ...meta, sem9: true } } };
       if (cs.length === 0) return bvgFim({ ok: true, encontrado: false, cadastro_necessario: true, orientacao: BVG_ORIENT_CADASTRO }, { pedido: { idCliente: null, cliente_sem_cadastro: true, identificado: true,
         // o turno em que o cadastro pode ser pedido; identificar de novo na mesma sessao nao recomeca a contagem
         sem_cadastro_desde: (ctx.pedido.cliente_sem_cadastro && ctx.pedido.sem_cadastro_desde) || i.turno_id } });
+      if (bvgHomonimos(cs)) { const cand = cs.slice(0, 3); return { reqs: cand.flatMap((c) => bvgReqsCliente(c.idCliente, cfg)), st: { ...st, meta: { ...meta, etapa: 'homonimo', cand } } }; }
       if (cs.length === 1) {
-        const ped = { idCliente: cs[0].idCliente, cliente_sem_cadastro: false, cliente_nome: cs[0].primeiroNome, identificado: true };
+        const ped = bvgPedCliente(cs[0]);
         if (meta.sem_historico) return bvgFim({ ok: true, encontrado: true, nome: ped.cliente_nome }, { pedido: ped });
-        return { reqs: [{ m: 'GET', path: '/agenda/historico', qs: { idCliente: ped.idCliente, pageSize: Math.min(200, bvgVisitasN(cfg) * 10) } }, { m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: ped.idCliente, proximos: true } }], st: { ...st, meta: { ...meta, etapa: 'hist', ped } } };
+        return { reqs: bvgReqsCliente(ped.idCliente, cfg), st: { ...st, meta: { ...meta, etapa: 'hist', ped } } };
       }
-      const of = bvMontarOferta('cliente', cs.map((c) => ({ rotulo: c.nome, valor: c })), cfg);
+      const rot = bvgRotulosUnicos(cs.map((c) => c.nome), cfg.lista.max_titulo);
+      const of = bvMontarOferta('cliente', cs.map((c, k) => ({ rotulo: rot[k], valor: c })), cfg);
       return bvgFim({ ok: true, varios: true, opcoes: of.itens.map((x) => ({ id: x.id, nome: x.rotulo })), orientacao: 'mais de um cadastro neste telefone; pergunte quem é e use escolher_cliente' },
         { opcoes: of, pedido: { idCliente: null, cliente_sem_cadastro: false, identificado: true } });
     }
     case 'cadastrar_cliente': {
       if (meta.etapa === 'busca_nome') { // mesmo nome completo com outro celular: nao cadastra, encaminha (Decision 6)
-        const nome = bvgNomeNorm(`${meta.cad.ns.nome} ${meta.cad.ns.sobrenome}`), meu = bvgCelular(i.telefone);
-        const homonimo = lista.some((c) => c && bvgNomeNorm(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`) === nome && bvgCelular(c.celular) !== meu);
+        const nome = bvgNomeNorm(`${meta.cad.ns.nome} ${meta.cad.ns.sobrenome}`), meu = bvMCelular(i.telefone);
+        const homonimo = lista.some((c) => c && bvgNomeNorm(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`) === nome && bvMCelular(c.celular) !== meu);
         return homonimo ? bvgEncaminhar('nome_outro_celular', 'cadastrar_cliente', cfg) : { reqs: [meta.post], st: { ...st, meta: { ...meta, etapa: 'post' } } };
       }
-      return r0.body && r0.body.idCliente ? bvgCadastrado(meta.cad, r0.body.idCliente) : falha(op, { status: 500 });
+      return r0.body && r0.body.idCliente ? bvgCadastrado(meta.cad, r0.body.idCliente, bvMNomeProprio(`${meta.post.body.nomeCliente} ${meta.post.body.sobrenomeCliente}`)) : falha(op, { status: 500 });
     }
     case 'listar_servicos': {
       if (meta.pac && !ok200(r0)) return falha(op, r0); // o 200 dos pacotes nao esconde a falha do catalogo
@@ -1381,10 +1477,14 @@ function bvgPassoUm(st, resps0, cfg) {
       const orientacao = comb.length ? 'o cliente pediu cabelo e barba: estes são os serviços que fazem os dois no mesmo atendimento, em dois horários seguidos com o mesmo barbeiro. Pergunte qual deles ele quer (a lista vai junto); não ofereça corte ou barba avulsos para este pedido, a não ser que ele peça ou diga que tem pacote de um dos dois (aí liste de novo e use id_opcoes_servicos com os dois)'
         // Busca sem resultado (PROD, 23/11: o cliente pediu dois servicos, um nao existia e o agente seguiu so com o outro, calado)
         : !ss.length ? 'nenhum serviço da loja com esse termo: diga ao cliente qual serviço você não achou, sem trocar por outro nem seguir só com o que achou, e pergunte se ele quer ver a lista de serviços ou falar com a equipe'
-        : meta.limpou2v ? 'ofereça o serviço regular, sem falar em desconto' : ss.length > of.itens.length ? 'a lista traz os serviços mais pedidos e há outros: se o cliente não achar o que quer, peça um termo para filtrar' : undefined;
+        : meta.limpou2v ? 'ofereça o serviço regular, sem falar em desconto' : ss.length > of.itens.length ? 'a lista traz os serviços mais pedidos e há outros: se o cliente não achar o que quer, peça um termo para filtrar'
+          // um resultado nao vira lista (abaixo): sem este aviso o modelo escrevia "o servico disponivel e este:" contando com ela (R6, 08/12)
+          : ss.length === 1 ? 'um serviço só com esse termo, e ele não vai em lista: diga o nome dele no texto (nunca "este serviço" ou "o serviço abaixo") e siga o atendimento com ele' : undefined;
       // listagem dos dois sem pacote (ou com a leitura falha): a marca do pacote de uma listagem anterior nao vale mais
-      // sem resultado a oferta fica como estava: a lista do outro servico que ele pediu nao pode sumir
-      return bvgFim({ ok: true, total: ss.length, servicos: of.itens.map((x) => ({ id: x.id, nome: x.valor.nome, preco: x.valor.preco })), orientacao }, { ...(ss.length ? { opcoes: of } : {}), pedido: { servicos_vistos: ids.lista, ...(meta.dois ? { dois_pacote: null } : {}), ...(comb.length ? { dois_turno: st.in.turno_id } : {}) } });
+      // sem resultado a oferta fica como estava: a lista do outro servico que ele pediu nao pode sumir. Um resultado so tambem nao vira
+      // oferta (PROD, 07/12: "qual horario fica melhor?" saiu com a lista de um servico so); o id dele vale pelo servicos_vistos e vai ao
+      // contexto dos turnos seguintes em pedido.servico_consultado (bvContextoPedido), como ia na linha da oferta.
+      return bvgFim({ ok: true, total: ss.length, servicos: of.itens.map((x) => ({ id: x.id, nome: x.valor.nome, preco: x.valor.preco })), orientacao }, { ...(ss.length > 1 ? { opcoes: of } : {}), pedido: { servicos_vistos: ids.lista, ...(ss.length ? { servico_consultado: ss.length === 1 ? of.itens[0].id : null } : {}), ...(meta.dois ? { dois_pacote: null } : {}), ...(comb.length ? { dois_turno: st.in.turno_id } : {}) } });
     }
     case 'listar_barbeiros': {
       const bs = bvgBarbeiros(lista, cfg, ctx.rodizio, 'id');
@@ -1516,7 +1616,9 @@ function bvgPassoUm(st, resps0, cfg) {
     }
     case 'meus_agendamentos': {
       if (meta.etapa === 'ident') { // 0 ou varios cadastros: devolve a propria identificacao (pedir nome | escolher_cliente)
-        const id = bvgPassoUm({ ...st, meta: { op: 'identificar_cliente', sem_historico: true } }, resps0, cfg);
+        const id = bvgPassoUm({ ...st, meta: { op: 'identificar_cliente', sem_historico: true, sem9: meta.sem9 } }, resps0, cfg);
+        if (id.reqs && id.st.meta.etapa === 'homonimo') return { reqs: id.reqs, st: { ...st, meta: { ...meta, etapa: 'homonimo', cand: id.st.meta.cand } } }; // homonimos: o estagio deles, depois a lista daqui
+        if (id.reqs) return { reqs: id.reqs, st: { ...st, meta: { ...meta, sem9: true } } }; // a 2a busca, sem o 9
         const ped = id.final.efeitos.pedido;
         if (!ped.idCliente) return id;
         return { reqs: [{ m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: ped.idCliente, proximos: true } }], st: { ...st, meta: { ...meta, etapa: null, ident: ped } } };
@@ -1685,7 +1787,7 @@ function bvgPassoConjunto(st, r0, cfg) {
   const ped = (st.ctx && st.ctx.pedido) || {};
   const futuros = itens.reduce((fs, x, j) => (res[j] && res[j].estado === 'criado' ? bvgFuturos({ futuros: fs }, cancela ? 'cancelar' : 'agendar', x, res[j].idAgenda) : fs), Array.isArray(ped.futuros) ? ped.futuros : []);
   const fim = (estado, resultado, extra = {}) => bvgFim({ ...resultado, criados, faltaram }, { ...extra, pedido: { ...(extra.pedido || {}), futuros }, mensagens: msgs, proposta_upd: { id: p.id, estado, resultado: { ok: !!resultado.ok, code: resultado.code, itens: res } } });
-  if (ok) return fim('executada', { ok: true, ...bvgFeito(p) }, { opcoes: {}, pedido: { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, faltantes: null, ...(cancela ? bvgFechaRecusa(st.ctx, itens) : {}) } });
+  if (ok) return fim('executada', { ok: true, ...bvgFeito(p) }, { opcoes: {}, pedido: { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, faltantes: null, pediu_numero: null, ...(cancela ? bvgFechaRecusa(st.ctx, itens) : {}) } });
   const falha = { ...e.falha, motivo: criados.length ? 'conjunto_parcial' : e.falha.motivo, operacao: p.acao };
   if (e.incerto) return fim('incerta', { ok: false, code: 'incerta', orientacao: 'a agenda não respondeu num dos itens; avise o cliente, não repita e confira com meus_agendamentos' }, { falha: { ...falha, motivo: 'graces|escrita_incerta' } });
   if (!criados.length) return fim('falhou', { ok: false, code: e.code, orientacao: e.orientacao }, { falha });
@@ -1716,7 +1818,8 @@ function bvgPassoEscrita(st, resps, cfg) {
   const r0 = resps[0] || { status: 0 };
   const sucesso2xx = (r) => r.status >= 200 && r.status < 300 && !(r.body && r.body.sucesso === false);
   const ok = sucesso2xx(r0);
-  const limpaCom = (novoId) => ({ opcoes: {}, pedido: { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, ...(/^(reagendar|cancelar|trocar_servico)$/.test(p.acao) ? bvgFechaRecusa(st.ctx, [p.acao === 'trocar_servico' ? d.antigo : d]) : {}), futuros: bvgFuturos(st.ctx && st.ctx.pedido, p.acao, d, novoId) } });
+  // pediu_numero: a escrita feita encerra o pedido em curso; o pedido do numero de um pedido novo recomeca (C2, 07/12)
+  const limpaCom = (novoId) => ({ opcoes: {}, pedido: { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, pediu_numero: null, ...(/^(reagendar|cancelar|trocar_servico)$/.test(p.acao) ? bvgFechaRecusa(st.ctx, [p.acao === 'trocar_servico' ? d.antigo : d]) : {}), futuros: bvgFuturos(st.ctx && st.ctx.pedido, p.acao, d, novoId) } });
   const termina = (estado, resultado, extra = {}) => bvgFim(resultado, { ...extra, proposta_upd: { id: p.id, estado, resultado: { ok: !!resultado.ok, code: resultado.code } } });
   const err = (op, r) => { const e = bvGErro(r, op); return { e, f: e.falha }; };
   const prox = (etapa, reqs, extra = {}) => ({ reqs, st: { ...st, meta: { ...meta, etapa, ...extra } } });
@@ -1853,4 +1956,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvGErro, bvGParams, bvgConfirmou, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES };
+if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES };

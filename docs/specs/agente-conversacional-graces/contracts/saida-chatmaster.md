@@ -47,3 +47,18 @@ OPCOES:
 Chega pelo fluxo normal da recepção como mensagem de texto. A documentação diz só que "o título da
 opção é a resposta devolvida" (C `api-mensagem-de-lista-pro.md:15`); o formato no webhook QR Pro é
 `[A MEDIR — sonda S2]`. O agente casa título ou texto livre com `conversas.opcoes`.
+
+## Nome do contato (2026-12-07, decisão D5)
+
+Fora do envio de mensagens, o `bv-graces` grava no contato o nome cadastrado na Graces:
+`POST /api/contact/update` `{"id","name"}` (C `04-contatos/api-atualizar-contato.md`).
+
+- `id` = `contatos.chatmaster_contato_id`; `name` = `nomeCliente` + `sobrenomeCliente` por `bvMNomeProprio`, montado por
+  `bvMContatoNome` (`shared/mensagens.js`). Sem `number`: o update é parcial (medido no TESTE em 07/12, não apaga outros
+  campos) e nunca troca o telefone de ninguém.
+- Quando: cadastro único, homônimos (D1) ou `cadastrar_cliente` aceito; nunca depois de `escolher_cliente` numa lista de
+  nomes diferentes. No máximo uma vez por sessão e só quando difere de `conversas.pedido.contato_nome`.
+- Ramo linear `Nome do contato?` → `Atualizar contato` → `Registrar nome`, entre o `Persistir` e o `Handoff?`
+  (`neverError`, timeout `graces.timeout_ms`). Resposta não 2xx ou sem resposta: `falhas_agente`
+  (`chatmaster|contato_nome_falhou`, `status_http`) e `pedido.contato_nome` zerado, para tentar na sessão seguinte; o turno segue.
+- TESTE: só os ids de `teste.contato_nome_ids`.

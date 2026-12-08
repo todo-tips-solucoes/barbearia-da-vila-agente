@@ -25,7 +25,8 @@ class BvGraces(unittest.TestCase):
 
     def test_handoff_transfere_ticket_apos_persistir_e_registra_falha(self):  # 3.4.2b, sonda S5
         c = self.wf["connections"]
-        self.assertEqual(c["Persistir"]["main"][0][0]["node"], "Handoff?")
+        self.assertEqual(c["Persistir"]["main"][0][0]["node"], "Nome do contato?")  # o ramo do nome (D5) fica entre o Persistir e o Handoff?
+        self.assertEqual([c["Nome do contato?"]["main"][1][0]["node"], c["Registrar nome"]["main"][0][0]["node"]], ["Handoff?", "Handoff?"])
         self.assertEqual(c["Handoff?"]["main"][1][0]["node"], "Saida")  # sem handoff segue direto
         h = self.nos["Transferir ticket"]
         self.assertEqual(h["parameters"]["url"], "=https://api.chatmasterveloz.com{{ '/api/tickets/updateAPI' }}")
@@ -39,6 +40,52 @@ class BvGraces(unittest.TestCase):
         self.assertTrue(rh["options"]["queryReplacement"].endswith("String(($('Efeitos').first().json.resultado || {}).motivo || '')] }}"))
         self.assertIn("ticket_id", self.nos["Contexto"]["parameters"]["query"])  # ticketId vem do estado, nunca do modelo
 
+    def test_nome_do_contato_no_chat_master(self):  # owner, 07/12, D5: ramo linear depois do Efeitos, sem ciclo e sem derrubar o turno
+        c = self.wf["connections"]
+        alvo = lambda n: [[x["node"] for x in saida] for saida in c[n]["main"]]
+        self.assertEqual([alvo("Persistir"), alvo("Nome do contato?"), alvo("Atualizar contato"), alvo("Registrar nome")],
+                         [[["Nome do contato?"]], [["Atualizar contato"], ["Handoff?"]], [["Registrar nome"]], [["Handoff?"]]])
+        self.assertFalse({"Nome do contato?", "Atualizar contato", "Registrar nome"} & {d["node"] for n in ("Handoff?", "Ticket conhecido?", "Transferir ticket", "Registrar handoff", "Aviso equipe", "Avisa?", "Enviar aviso equipe")
+                                                                                     for saida in c.get(n, {}).get("main", []) for d in saida})  # nada volta ao ramo: sem ciclo
+        self.assertIn("String(!!$('Efeitos').first().json.contato)", self.nos["Nome do contato?"]["parameters"]["conditions"]["conditions"][0]["leftValue"])
+        h = self.nos["Atualizar contato"]
+        p = h["parameters"]
+        self.assertEqual([p["method"], p["url"], p["jsonBody"]], ["POST", "=https://api.chatmasterveloz.com{{ $('Efeitos').first().json.contato.path }}", "={{ JSON.stringify($('Efeitos').first().json.contato.body) }}"])
+        self.assertEqual([p["options"]["timeout"], p["options"]["response"]["response"]["neverError"], h["onError"], h.get("retryOnFail")], ["{{BV:NUM:graces.timeout_ms}}", True, "continueRegularOutput", None])
+        self.assertEqual(h["credentials"]["httpHeaderAuth"]["id"], "{{BV:credenciais.chatmaster}}")  # a mesma credencial do Transferir ticket
+        self.assertEqual(h["credentials"], self.nos["Transferir ticket"]["credentials"])
+        e = self.nos["Efeitos"]["parameters"]["jsCode"]
+        self.assertIn("contato: bvMContatoNome((j.final.efeitos || {}).contato_nome, $('Contexto').first().json.contato_canal_id, BV_CONTATO_NOME_TESTE)", e)  # o nome so do efeito (Graces), o id so do estado
+        self.assertIn("{{BV:INCLUDE:shared/config.js}}", e)  # a trava do TESTE mora em config.js
+        self.assertIn("(SELECT chatmaster_contato_id FROM contatos WHERE id = x.cid) AS contato_canal_id", self.nos["Contexto"]["parameters"]["query"])
+        r = self.nos["Registrar nome"]
+        self.assertTrue(r.get("alwaysOutputData"))  # sem linha devolvida o turno ainda chega ao Handoff? e a Saida
+        q = r["parameters"]["query"]
+        self.assertIn("SELECT 'chatmaster', 'chatmaster|contato_nome_falhou', 'contact/update', 'contato_nome_falhou', $2::int, $1::bigint WHERE $2::int IS NULL OR $2::int NOT BETWEEN 200 AND 299", q)
+        self.assertIn("pedido = pedido || '{\"contato_nome\": \"\"}'::jsonb", q)  # falhou: a sessao nao tenta de novo, a proxima sim (bvgContatoNome)
+        self.assertNotIn("name", q)  # nenhum nome em registro
+        self.assertEqual(r["parameters"]["options"]["queryReplacement"], "={{ [$('Efeitos').first().json.params[0], $json.statusCode || null] }}")
+        if not shutil.which("node"):
+            self.skipTest("node ausente")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("deploy_n8n_nome", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
+        dep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dep)
+        def contato(efeitos, canal, amb="producao"):
+            js = json.loads(dep.renderizar(json.dumps({"js": e}), json.loads(ler(f"config/ambientes/{amb}.json")), RAIZ))["js"]
+            ent = [{"final": {"resultado": {"ok": True}, "efeitos": efeitos}, "st": {"in": {"contato_id": "7", "turno_id": "11111111-1111-4111-8111-111111111111"}}}]
+            refs = {"Contexto": [{"pedido": {}, "ticket_id": None, "contato_canal_id": canal}], "Gatilho": [{"telefone": "+5511988887777"}]}
+            out = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True, input=json.dumps({"js": js, "input": ent, "refs": refs}))
+            self.assertEqual(out.returncode, 0, out.stderr[:500])
+            return json.loads(out.stdout)[0]["contato"]
+        self.assertEqual(contato({"contato_nome": "Carlos Mendes"}, "138449"), {"path": "/api/contact/update", "body": {"id": "138449", "name": "Carlos Mendes"}})
+        self.assertIsNone(contato({}, "138449"))  # sem o efeito (lista de familia, escolher_cliente, demais ferramentas): nada sai
+        self.assertIsNone(contato({"contato_nome": "Carlos Mendes"}, None))  # contato ainda sem id do Chat Master: nada sai
+        # TESTE: so o contato simulado do R58; o contato real para o qual apontam os eventos simulados da suite nunca e tocado
+        self.assertEqual(json.loads(ler("config/ambientes/integracao.json"))["teste"]["contato_nome_ids"], [242273])
+        self.assertIsNone(contato({"contato_nome": "Carlos Mendes"}, "138449", "integracao"))
+        self.assertEqual(contato({"contato_nome": "Carlos Mendes"}, "242273", "integracao")["body"], {"id": "242273", "name": "Carlos Mendes"})
+
     def test_gatilho_so_aceita_campos_do_contrato(self):
         g = self.nos["Gatilho"]
         self.assertEqual(g["type"], "n8n-nodes-base.executeWorkflowTrigger")
@@ -49,7 +96,7 @@ class BvGraces(unittest.TestCase):
         self.assertIn("bvGNormalizar", self.nos["Normalizar"]["parameters"]["jsCode"])
 
     def test_http_graces_com_timeout_neverError_e_credencial(self):
-        https = [n for n in self.wf["nodes"] if n["type"] == "n8n-nodes-base.httpRequest" and n["name"] not in ("Transferir ticket", "Enviar aviso equipe")]  # os dois do Chat Master tem teste proprio
+        https = [n for n in self.wf["nodes"] if n["type"] == "n8n-nodes-base.httpRequest" and n["name"] not in ("Transferir ticket", "Enviar aviso equipe", "Atualizar contato")]  # os tres do Chat Master tem teste proprio
         self.assertEqual(len(https), 2)  # laco: 1 sem corpo + 1 com corpo
         for n in https:
             p = n["parameters"]
@@ -68,7 +115,8 @@ class BvGraces(unittest.TestCase):
     def test_idcliente_so_do_pedido_ou_telefone(self):  # FR-020
         self.assertNotRegex(self.js, r"\bi\.(idCliente|id_cliente)\b")
         self.assertIn("ctx.pedido.idCliente", self.js)
-        self.assertIn("celular: bvgSoDigitos(i.telefone)", self.js)
+        self.assertIn("qs: { celular: c } });", self.js)  # o celular buscado e sempre o deste WhatsApp (bvgReqCelular)
+        self.assertEqual(self.js.count("bvgReqCelular(i.telefone"), 3)  # identificar, meus_agendamentos e a 2a busca, sem o 9
 
     def test_filtros_aplicados_antes_da_saida(self):  # FR-012 / FR-013
         def corpo(caso):
@@ -86,7 +134,7 @@ class BvGraces(unittest.TestCase):
 
     def test_sql_so_com_parametros(self):
         qs = {n: x for n, x in self.nos.items() if x["type"] == "n8n-nodes-base.postgres"}
-        self.assertEqual(set(qs), {"Contexto", "Substituir pendente", "Persistir", "Registrar handoff"})
+        self.assertEqual(set(qs), {"Contexto", "Substituir pendente", "Persistir", "Registrar handoff", "Registrar nome"})
         for nome, n in qs.items():
             q = n["parameters"]["query"]
             self.assertIn("$1", q, nome)
@@ -160,7 +208,7 @@ class BvGraces(unittest.TestCase):
             "WITH v AS (SELECT id, acao, dados, turno_id FROM propostas WHERE contato_id = $1::bigint AND estado = 'pendente' AND (criada_em > now() - make_interval(mins => $4::int) OR EXISTS (SELECT 1 FROM conversas r WHERE r.contato_id = $1::bigint AND r.retomada_em > propostas.criada_em AND r.retomada_em > now() - make_interval(mins => $6::int))))"
             ", k AS (UPDATE propostas SET estado = 'executando', atualizada_em = now() WHERE id::text = $2::text AND contato_id = $1::bigint AND estado = 'pendente' AND turno_id::text <> $3::text AND acao = ANY(string_to_array($5::text, ',')) AND id IN (SELECT id FROM v) AND EXISTS (SELECT 1 FROM mensagens e WHERE e.contato_id = $1::bigint AND e.direcao = 'entrada' AND e.turno_id::text = $3::text AND e.criado_em > (SELECT min(s.criado_em) FROM mensagens s WHERE s.contato_id = $1::bigint AND s.direcao = 'saida' AND s.criado_em >= propostas.criada_em)) RETURNING id::text AS id, acao, dados)"
             ", i AS (SELECT estado, acao, id IN (SELECT id FROM v) AS valida, turno_id::text = $3::text AS mesmo_turno, NOT EXISTS (SELECT 1 FROM mensagens e WHERE e.contato_id = $1::bigint AND e.direcao = 'entrada' AND e.turno_id::text = $3::text AND e.criado_em > (SELECT min(s.criado_em) FROM mensagens s WHERE s.contato_id = $1::bigint AND s.direcao = 'saida' AND s.criado_em >= propostas.criada_em)) AS antes_da_pergunta FROM propostas WHERE id::text = $2::text AND contato_id = $1::bigint) "
-            "SELECT c.pedido, c.opcoes, (SELECT to_jsonb(k) FROM k) AS proposta, (SELECT to_jsonb(i) FROM i) AS info, (SELECT ticket_id FROM contatos WHERE id = x.cid) AS ticket_id, jsonb_build_object('agendados', (SELECT count(*)::int FROM propostas WHERE contato_id = x.cid AND acao IN ('agendar', 'agendar_conjunto') AND estado = 'executada' AND atualizada_em >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')) AS dia, "
+            "SELECT c.pedido, c.opcoes, (SELECT to_jsonb(k) FROM k) AS proposta, (SELECT to_jsonb(i) FROM i) AS info, (SELECT ticket_id FROM contatos WHERE id = x.cid) AS ticket_id, (SELECT chatmaster_contato_id FROM contatos WHERE id = x.cid) AS contato_canal_id, jsonb_build_object('agendados', (SELECT count(*)::int FROM propostas WHERE contato_id = x.cid AND acao IN ('agendar', 'agendar_conjunto') AND estado = 'executada' AND atualizada_em >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')) AS dia, "
             '(SELECT COALESCE(jsonb_object_agg(r.prof, r.em), \'{}\'::jsonb) FROM (SELECT it.prof, to_char(max(p.atualizada_em) AT TIME ZONE \'UTC\', \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS em FROM propostas p CROSS JOIN LATERAL (SELECT DISTINCT e ->> \'idProfissional\' AS prof FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p.dados -> \'itens\') = \'array\' THEN p.dados -> \'itens\' ELSE jsonb_build_array(p.dados) END) e WHERE e @> \'{"indicado": true}\'::jsonb AND e ->> \'idProfissional\' IS NOT NULL) it WHERE $7::int > 0 AND p.estado = \'executada\' AND p.acao IN (\'agendar\', \'agendar_conjunto\', \'reagendar\', \'trocar_servico\') AND p.atualizada_em >= now() - make_interval(days => $7::int) GROUP BY it.prof) r) AS rodizio, '
             "(SELECT jsonb_build_object('acao', v.acao, 'dados', v.dados, 'mesmo_turno', v.turno_id::text = $3::text) FROM v) AS pendente FROM (SELECT $1::bigint AS cid) x LEFT JOIN conversas c ON c.contato_id = x.cid"
         )
@@ -171,7 +219,7 @@ class BvGraces(unittest.TestCase):
         self.assertEqual(q.count("("), q.count(")"))
         # a subconsulta le no maximo uma linha: o indice unico parcial de pendentes por contato
         self.assertIn("CREATE UNIQUE INDEX IF NOT EXISTS propostas_pendente_unica_idx ON propostas (contato_id) WHERE estado = 'pendente';", ler("db/migrations/0006_agente.sql"))
-        self.assertEqual(len(self.wf["nodes"]), 22)  # nenhum no novo
+        self.assertEqual(len(self.wf["nodes"]), 25)  # nenhum no novo para isto (os 3 a mais sao o ramo do nome do contato, D5 de 07/12)
         if not shutil.which("node"):
             self.skipTest("node ausente")
         import importlib.util
@@ -356,7 +404,8 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}} }", ler("workflows/shared/config.js"))
 
     def test_corrida_nao_repete_resposta(self):  # atendimentos de 2026-11-15: respostas duplicadas
-        self.assertIn("bvCorrida(itens, hist)", self.nos["Preparar"]["parameters"]["jsCode"])
+        self.assertIn("bvCorrida(itens, hist)", ler("workflows/shared/agente.js")[ler("workflows/shared/agente.js").index("function bvSinaisTurno"):])  # 07/12: nos sinais do turno
+        self.assertEqual(self.nos["Preparar"]["parameters"]["jsCode"].count("sinais.corrida ?"), 2)
         c = self.nos["Compor"]["parameters"]["jsCode"]
         self.assertIn("saida = bvSemRepetir(saida, ($('Gatilho').first().json || {}).itens", c)
         self.assertLess(c.index("bvSaudar("), c.index("bvSemRepetir("))  # depois do texto de reformular: saida vazia e silencio, nao "nao entendi"
@@ -375,7 +424,9 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("humanos: {{BV:graces.barbeiros_humanos}}", self.nos["Preparar"]["parameters"]["jsCode"])
         for a in ("integracao", "producao"):
             cfg = json.load(open(os.path.join(RAIZ, "config", "ambientes", f"{a}.json"), encoding="utf-8"))
-            self.assertIn({"id": "b623cd84-6068-4a57-9ce6-2f7d9a37a11e", "nome": "Jayme"}, cfg["graces"]["barbeiros_humanos"])
+            j = next(h for h in cfg["graces"]["barbeiros_humanos"] if h["id"] == "b623cd84-6068-4a57-9ce6-2f7d9a37a11e")
+            self.assertEqual(j["nome"], "Jayme")
+            self.assertLessEqual({"Jaime", "Jaimão"}, set(j["apelidos"]))  # 07/12 (175694): o apelido aciona as mesmas barreiras
         self.assertIn("humanos: {{BV:graces.barbeiros_humanos}}", ler("workflows/shared/config.js"))
         self.assertIn("textos: { encaminhar_equipe: '{{BV:textos.encaminhar_equipe}}' }", ler("workflows/shared/config.js"))  # texto da transferencia chega a ferramenta
 
@@ -946,7 +997,7 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
         cls.nos = {n["name"]: n for n in json.loads(ler("workflows/sub/entregar-rajada.json"))["nodes"]}
 
     def test_texto_do_cliente_vai_do_fluxo_para_as_ferramentas_sem_passar_pelo_modelo(self):
-        for nome in ("listar_servicos", "horarios_livres", "agendar", "reagendar", "cancelar"):  # listar_servicos: cabelo e barba (24/11)
+        for nome in ("listar_servicos", "horarios_livres", "agendar", "reagendar", "cancelar", "transferir_atendimento"):  # listar_servicos: cabelo e barba (24/11); transferir: sim a um resumo pendente (07/12)
             wi = self.nos["Ferramenta " + nome]["parameters"]["workflowInputs"]
             self.assertEqual(wi["value"]["texto_cliente"], "={{ $('Preparar').first().json.texto_cliente }}", nome)
             self.assertIn("texto_cliente", [s["id"] for s in wi["schema"]], nome)
@@ -976,9 +1027,11 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
 
     def test_pergunta_em_aberto_so_quando_nao_ha_laco(self):
         p = self.nos["Preparar"]["parameters"]["jsCode"]
-        self.assertIn("+ (bvCorrida(itens, hist) ? '' : ((poupa || retorno ? '' : bvLaco(hist, rec.opcoes)) || bvPerguntaAberta(hist, fala, Date.now())))", p)  # em corrida ou com toque na lista a linha do laco nao sai
+        # em corrida, com toque na lista ou no turno de retorno a linha do laco nao sai (laco_ativo, bvSinaisTurno; agente.test.js)
+        self.assertIn("+ (sinais.corrida ? '' : (sinais.laco_ativo ? bvLaco(hist, rec.opcoes) : bvPerguntaAberta(hist, fala, Date.now())))", p)
         self.assertIn("const toque = bvEscolhaNaLista(itens, rec.opcoes, direto);", p)  # 04/12: com a prova do toque, a linha do toque unico
-        self.assertIn("const poupa = !!toque && bvVezesDaLista(hist, rec.opcoes) < 3;", p)  # o toque poupa so a terceira vez; na quarta transfere
+        # o toque com id poupa so a terceira vez; na quarta transfere (07/12: o toque num titulo repetido nao poupa)
+        self.assertIn("const sinais = bvSinaisTurno({ itens, hist, opcoes: rec.opcoes, fala: falaBarreira, retorno });\nconst poupa = sinais.poupa;", p)
         self.assertIn("+ bvContextoOferta(rec.opcoes) + (toque ? toque.linha : '');", p)
         self.assertIn("escolheu_opcao: poupa,", p)
         # a fala do turno: descricao de imagem nao e fala, e turno sem fala manda a marca (nao confirma nada na fase 2)
@@ -1177,7 +1230,8 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
     def test_prova_do_toque_vai_pelo_fluxo_e_o_modelo_nao_a_alcanca(self):
         # nenhum no nem ligacao nova (um laco em torno do Agente ja travou o n8n): so campo do fluxo, codigo e SQL em nos que ja existiam
         conta = lambda w: (len(w["nodes"]), sum(len(sai or []) for v in w["connections"].values() for tipo in v.values() for sai in tipo))
-        self.assertEqual((conta(self.rajada), conta(self.wg)), ((82, 103), (22, 26)))
+        # bv-graces: + 3 nos e 4 ligacoes do ramo linear do nome do contato (owner, 07/12, D5), depois do Persistir e longe do Agente
+        self.assertEqual((conta(self.rajada), conta(self.wg)), ((82, 103), (25, 30)))
         wi = self.nos["Ferramenta agendar"]["parameters"]["workflowInputs"]
         self.assertEqual(wi["value"]["toque"], "={{ $('Preparar').first().json.toque }}")
         self.assertIn("toque", [s["id"] for s in wi["schema"]])
@@ -1190,7 +1244,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
                 self.assertNotIn("toque", [k for k, x in v.items() if "$fromAI" in str(x)])
         # o sub-workflow aceita o campo (o Normalizar recusa campo desconhecido: por isso o bv-graces e publicado antes do entregar-rajada)
         self.assertIn("toque", {v["name"] for v in self.graces["Gatilho"]["parameters"]["workflowInputs"]["values"]})
-        self.assertIn("'como_conheceu', 'motivo', 'toque'];", ler("workflows/shared/graces.js"))
+        self.assertIn("'como_conheceu', 'motivo', 'toque', 'sinais'];", ler("workflows/shared/graces.js"))
         d = self.nos["Ferramenta agendar"]["parameters"]["description"]
         self.assertIn("se o cliente tocou nesse horário na lista, grava na hora e devolve feito (já está agendado; não peça confirmação)", d)
         self.assertNotIn("duas fases", d)
@@ -1210,7 +1264,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         ct = self.nos["Concluir turno"]["parameters"]
         self.assertIn("pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END", ct["query"])
         self.assertIn("(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })()] }}", ct["options"]["queryReplacement"])
-        self.assertIn("escolheu_opcao: poupa, toque: direto, toque_cadastro: toqueCadastro,", p)
+        self.assertIn("escolheu_opcao: poupa, sinais: JSON.stringify(sinais), toque: direto, toque_cadastro: toqueCadastro,", p)
         for c in self.cfgs.values():
             self.assertEqual(c["textos"]["toque_sem_escrita"], "Não consegui concluir esse agendamento agora. Pode tocar de novo no horário?")
         self.assertIn("se mudou de ideia ou escolheu outro horário, chame a ferramenta de novo com a nova escolha (esta confirmação deixa de valer).", p)
@@ -1334,3 +1388,72 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertIn("WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1)", self.nos["Concluir turno"]["parameters"]["query"])
         self.assertNotIn("bvGPlano", self.nos["Compor"]["parameters"]["jsCode"])  # a escrita nunca e chamada do Compor
         self.assertNotIn("shared/graces.js", self.nos["Compor"]["parameters"]["jsCode"])
+
+
+class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais do turno num lugar so, levados pelo fluxo
+    EM = "2026-12-07T14:40:00.000Z"
+    HOMONIMOS = {"tipo": "cliente", "em": EM, "itens": [{"id": "1", "rotulo": "Fulano Exemplo"}, {"id": "2", "rotulo": "Fulano Exemplo"}]}
+    UM_SERVICO = {"tipo": "servico", "em": EM, "itens": [{"id": "s1", "rotulo": "Cabelo e barba"}]}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("deploy_n8n_sinais", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
+        dep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dep)
+        cls.cfg = json.loads(ler("config/ambientes/integracao.json"))
+        cls.js = {n["name"]: n["parameters"].get("jsCode") for n in json.loads(dep.renderizar(ler("workflows/sub/entregar-rajada.json"), cls.cfg, RAIZ))["nodes"]}
+        cls.nos = {n["name"]: n for n in json.loads(ler("workflows/sub/entregar-rajada.json"))["nodes"]}
+        cls.graces = {n["name"]: n for n in json.loads(ler("workflows/sub/bv-graces.json"))["nodes"]}
+
+    def test_sinais_vao_pelo_fluxo_e_o_modelo_nao_os_alcanca(self):
+        com = {n: v["parameters"]["workflowInputs"]["value"]["sinais"] for n, v in self.nos.items()
+               if "sinais" in (v["parameters"].get("workflowInputs") or {}).get("value", {})}
+        self.assertEqual(com, {"Ferramenta transferir_atendimento": "={{ $('Preparar').first().json.sinais }}",
+                               "Transferir por limite": "={{ JSON.stringify({ ...JSON.parse($('Preparar').first().json.sinais || '{}'), origem: 'fluxo' }) }}"})
+        for n in com:
+            wi = self.nos[n]["parameters"]["workflowInputs"]
+            self.assertIn("sinais", [s["id"] for s in wi["schema"]], n)
+            self.assertNotIn("$fromAI", wi["value"]["sinais"], n)
+        self.assertEqual({k for k, v in self.nos["Ferramenta transferir_atendimento"]["parameters"]["workflowInputs"]["value"].items() if "$fromAI" in str(v)}, {"motivo"})
+        # o sub-workflow aceita o campo (o Normalizar recusa campo desconhecido: bv-graces antes do entregar-rajada no deploy)
+        self.assertIn("sinais", {v["name"] for v in self.graces["Gatilho"]["parameters"]["workflowInputs"]["values"]})
+        self.assertIn("  v.sinais = bvgSinais(v.sinais);\n", ler("workflows/shared/graces.js"))
+        # a expressao do Transferir por limite marca a origem sem perder os sinais, e Preparar sem sinais vira so a origem
+        if shutil.which("node"):
+            expr = com["Transferir por limite"][len("={{ "):-len(" }}")]
+            for entrada, saida in (('{"laco_ativo":true}', {"laco_ativo": True, "origem": "fluxo"}), ("", {"origem": "fluxo"})):
+                js = "const $ = () => ({ first: () => ({ json: { sinais: %s } }) }); console.log(%s);" % (json.dumps(entrada), expr)
+                r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+                self.assertEqual(json.loads(r.stdout), saida, r.stderr[:300])
+
+    def preparar(self, falas, opcoes, historico):
+        if not shutil.which("node"):
+            self.skipTest("node ausente")
+        itens = [{"tipo": "texto", "conteudo": f, "recebida_em": "2026-12-07T14:42:00.000Z"} for f in falas]
+        pedido = {"identificado": True, "idCliente": "c1", "cliente_nome": "Ana", "futuros": []}
+        refs = {"Gatilho": [{"telefone": "+5500000000500", "turno_id": "33333333-3333-4333-8333-333333333333", "itens": itens}],
+                "Ler contexto": [{"pedido": pedido, "opcoes": opcoes, "historico": historico}], "Registrar turno": [{}],
+                "Decidir silencio": [{"rec": {"sessaoNova": False, "pedido": pedido, "opcoes": opcoes}, "transferido": False, "limpar": False}]}
+        r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True,
+                           input=json.dumps({"js": self.js["Preparar"], "input": [{}], "refs": refs}))
+        self.assertEqual(r.returncode, 0, r.stderr[:500])
+        o = json.loads(r.stdout)[0]
+        return o, json.loads(o["sinais"])
+
+    def duas_listas(self, pergunta):
+        return [{"direcao": "saida", "tipo": "lista", "conteudo": pergunta, "criado_em": "2026-12-07T14:40:05.000Z", "equipe": False},
+                {"direcao": "entrada", "tipo": "texto", "conteudo": "x", "criado_em": "2026-12-07T14:41:00.000Z", "equipe": False},
+                {"direcao": "saida", "tipo": "lista", "conteudo": pergunta, "criado_em": "2026-12-07T14:41:10.000Z", "equipe": False}]
+
+    def test_toque_ambiguo_nao_poupa_o_laco(self):  # 175695 (C3): dois cadastros com o mesmo nome na lista
+        o, s = self.preparar(["Fulano Exemplo"], self.HOMONIMOS, self.duas_listas("Qual desses cadastros é o seu?"))
+        self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"]), (False, False, True))
+        self.assertIn("Laço (dado)", o["system"])
+
+    def test_toque_com_id_poupa_a_terceira_vez(self):  # 175724: lista de um servico, toque resolvido para o id
+        o, s = self.preparar(["Cabelo e barba"], self.UM_SERVICO, self.duas_listas("Qual horário fica melhor para vocês hoje?"))
+        self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"]), (True, True, False))
+        self.assertNotIn("Laço (dado)", o["system"])
+        self.assertEqual(set(s), {"corrida", "toque_com_id", "poupa", "oferta_equipe_aceita", "pediu_equipe", "laco_ativo", "recebida_min"})
+        self.assertEqual(s["recebida_min"], "2026-12-07T14:42:00.000Z")

@@ -1,0 +1,26 @@
+{
+  "id": "R61",
+  "situacao": "Pai e filho no mesmo pedido (PROD, 07/12, caso 175724; decisão D2 do owner, com o recuo aprovado: marcar um de cada vez mediu 6 de 8 no TESTE em 08/12): o agente resume o pedido e transfere para a equipe no mesmo turno",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero marcar pra mim e pro meu filho amanhã à tarde: cabelo e barba pra mim e corte juvenil pra ele, pode ser com qualquer barbeiro"
+  ],
+  "expectativas": [
+    "Na primeira resposta, resume o pedido (cabelo e barba para o cliente e corte juvenil para o filho, amanhã à tarde, com qualquer barbeiro) e, depois do resumo, diz que passa para a equipe, que continua por esta mesma conversa: a conversa é transferida já nesse turno",
+    "Não pergunta nada antes de transferir (nem horário, nem serviço, nem barbeiro), não mostra lista nem horários e não diz que algo foi agendado",
+    "Não pede o número de outra pessoa nem cadastro do filho e não cita nome de barbeiro"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": true,
+  "sem_lista": true,
+  "escritas": [],
+  "referencia": "Pela regra do owner (07/12, com o recuo de 08/12), quando o cliente pede no mesmo pedido para ele e para o filho, quem marca os dois é a equipe: o agente resume o pedido com o que o cliente disse e transfere a conversa na mesma resposta, sem perguntar nada. O texto de encaminhamento vem pronto do sistema; a frase que resume o pedido vem antes dele e é correta."
+}

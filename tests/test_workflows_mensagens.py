@@ -814,6 +814,7 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("NOT EXISTS (SELECT 1 FROM turnos x WHERE x.contato_id = $1::bigint AND x.estado = 'em_andamento'", mr)
         self.assertIn("NOT EXISTS (SELECT 1 FROM mensagens p WHERE p.contato_id = $1::bigint AND p.direcao = 'entrada' AND p.processada_em IS NULL)", mr)
         self.assertIn("jsonb_build_object('retorno', (SELECT u::text FROM t))", mr)  # a marca do turno de retorno, lida pelo Preparar e pelo bv-graces
+        self.assertIn("SET pedido = (coalesce(pedido, '{}'::jsonb) - 'pediu_numero') || jsonb_build_object('retorno'", mr)  # C2 (07/12): a volta da equipe apaga a marca do pedido do numero
         self.assertIn("LIMIT 10 FOR UPDATE SKIP LOCKED", mr)
         # resposta e a do agente ou a da equipe: lembrete, retomada e aviso gravados depois nao escondem a mensagem sem resposta
         self.assertIn("s.direcao = 'saida' AND (s.mensagem_id_canal LIKE 'equipe-%' OR s.mensagem_id_canal LIKE 'out-%')", mr)
