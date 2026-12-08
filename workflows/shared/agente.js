@@ -95,8 +95,8 @@ function bvSepararOpcoes(texto, oferta) {
 // liga qual/quais/que a dia, horario, hora ou data (ou diz "quando"), senao ''. Uma tabela so (barbeiro x horario), a unica observada.
 function bvAssuntoPergunta(texto) {
   const qs = bvFrases(String(texto || '')).filter((f) => f.includes('?')).map((f) => bvNormalizarDescricao(f).toLowerCase());
-  if (qs.some((q) => /barbeir|profission|(?:^|[^a-z])(?:quem|com qual|qual deles)(?:$|[^a-z])/.test(q))) return 'barbeiro';
-  return qs.some((q) => /(?:^|[^a-z])(?:qual|quais|que)\s+(?:[a-z]+\s+){0,2}(?:dia|horario|hora|data)s?(?:$|[^a-z])|(?:^|[^a-z])quando(?:$|[^a-z])|que horas/.test(q)) ? 'horario' : '';
+  if (qs.some((q) => /barbeir|profission|(?:^|[^a-z])(?:quem(?! sabe)|com qual|qual deles)(?:$|[^a-z])/.test(q))) return 'barbeiro';
+  return qs.some((q) => /(?:^|[^a-z])(?:(?:qual|quais)\s+(?:[a-z]+\s+){0,4}|que\s+(?:[a-z]+\s+){0,2})(?:dia|horario|hora|data)s?(?:$|[^a-z])|(?:^|[^a-z])quando(?:$|[^a-z])|que horas/.test(q)) ? 'horario' : '';
 }
 // A lista cabe sob esse texto? So a de barbeiro cai, e so sob pergunta de dia ou horario.
 const bvListaCabe = (tipo, texto) => tipo !== 'barbeiro' || bvAssuntoPergunta(texto) !== 'horario';

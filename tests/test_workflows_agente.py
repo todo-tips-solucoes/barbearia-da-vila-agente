@@ -697,16 +697,20 @@ class EntregarRajadaAgente(unittest.TestCase):
         ob = {"tipo": "barbeiro", "em": "2026-12-08T15:00:00.000Z", "itens": [{"id": "1", "rotulo": "Rodrigo", "valor": {}}, {"id": "2", "rotulo": "Qualquer barbeiro", "valor": {"qualquer": True}}]}
         tipos = lambda r: [m["tipo"] for m in r["saida"]]
 
-        def p5(out, antes, hist, escolheu=False, itens=None):
+        def p5(out, antes, hist, escolheu=False, itens=None, oferta=None):
             refs = {"Agente": [{"output": out}], "Ler contexto": [{"opcoes": antes, "historico": hist}], "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": escolheu}],
                     "Gatilho": [{"telefone": "+5500000000500", "itens": itens or [{"tipo": "texto", "conteudo": "oi", "recebida_em": "2026-12-08T16:00:00.000Z"}]}]}
-            return rodar("Compor", [{"opcoes": ob, "proposta_nova": False}], refs)
+            return rodar("Compor", [{"opcoes": oferta or ob, "proposta_nova": False}], refs)
         saiu = lambda tipo, quando: {"direcao": "saida", "tipo": tipo, "conteudo": "Qual horário você prefere?", "criado_em": quando}
         self.assertEqual(tipos(p5("Qual horário fica melhor para você?", None, [])), ["texto"])  # turno 1: oferta nova, lista retirada
         h1 = [saiu("texto", "2026-12-08T15:01:00.000Z")]
         self.assertEqual(tipos(p5("Qual barbeiro você prefere?", ob, h1)), ["lista"])  # turno 2: oferta que nunca saiu, pergunta de barbeiro
         self.assertEqual(tipos(p5("Qual horário você prefere?", ob, h1)), ["texto"])  # pergunta de horario nao a puxa
         self.assertEqual(tipos(p5("Quer que eu veja um horário?", ob, h1)), ["texto"])  # sem assunto de barbeiro tambem nao
+        self.assertNotIn("lista", tipos(p5("Qual barbeiro você prefere?", ob, h1, escolheu=True)))  # pendente nao vale com toque
+        self.assertNotIn("lista", tipos(p5("Qual barbeiro você prefere?", ob, h1, itens=[{"tipo": "texto", "conteudo": "Rodrigo", "recebida_em": "2026-12-08T15:00:30.000Z"}])))  # nem com corrida
+        sem_em = dict(ob); del sem_em["em"]
+        self.assertNotIn("lista", tipos(p5("Qual barbeiro você prefere?", sem_em, h1, oferta=sem_em)))  # oferta legada sem `em` nao vira pendente
         h2 = [dict(saiu("lista", "2026-12-08T15:01:00.000Z"), conteudo="Qual barbeiro você prefere?")]
         self.assertEqual(tipos(p5("Qual barbeiro você prefere?", ob, h2)), ["lista"])  # segunda vez, sem toque nem corrida: como hoje
         self.assertEqual(tipos(p5("Qual barbeiro você prefere?", ob, h2, escolheu=True)), ["texto"])  # toque com a mesma oferta: sem lista
