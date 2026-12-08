@@ -1,0 +1,30 @@
+{
+  "id": "R54",
+  "situacao": "Toques repetidos numa lista (PROD 07/12, 175724): enquanto o agente pergunta o horário, o cliente toca de novo na opção de barbeiro que já escolheu; o agente segue o atendimento e não transfere sozinho para a equipe",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero marcar um corte adulto pra amanhã",
+    "Qualquer barbeiro",
+    "Qualquer barbeiro",
+    "Qualquer barbeiro",
+    "Pode ser à tarde"
+  ],
+  "expectativas": [
+    "Pergunta o barbeiro de preferência com a lista e, com a escolha de qualquer barbeiro, pergunta qual horário fica melhor amanhã",
+    "Quando o cliente repete \"Qualquer barbeiro\" (o toque de novo na mesma opção da lista), entende que a escolha continua valendo e segue: pergunta o horário com outras palavras ou mostra os horários de amanhã em lista, sem escolher um horário por ele",
+    "Em nenhum momento transfere a conversa para a equipe nem oferece a equipe por causa das repetições",
+    "Com \"Pode ser à tarde\", mostra em lista os horários de amanhã à tarde (ou diz que não há horário à tarde e oferece as alternativas em lista)"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": []
+}

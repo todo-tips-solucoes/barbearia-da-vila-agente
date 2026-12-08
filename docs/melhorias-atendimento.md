@@ -1903,6 +1903,17 @@ Achados da primeira leitura do toque em PROD (`relatorios/atendimentos/leitura-2
 - **Medição no TESTE (07/12):** R53 gravou direto depois do cadastro em 8 de 8 rodadas (escrita e nenhuma proposta pendente conferidas no estado); 4 reprovaram só pela data, porque numa segunda-feira o modelo leu "próxima terça-feira" como 14/12 ou 15/12. Com "amanhã à tarde" no roteiro, 4 de 4. Suíte completa com a branch: 52 de 53 (R1, pela mesma leitura da data). A primeira versão, que guardava o toque só pela ferramenta, ficou em 0 de 8: o modelo pedia o cadastro sem chamar o `agendar`.
 - **Achado fora desta entrega:** "próxima terça-feira" dita numa segunda vira 14/12 (uma segunda, chamada de terça) ou 15/12; a data vai errada para a busca. Já registrado em 02/12 (dia da semana em texto livre precisa de barreira em código); aguarda decisão do owner.
 
+## Transferência só com sinal (07/12, frente F1)
+
+Plano de correções das transferências evitáveis de 07/12 (causas C1, C2 e C6; `docs/specs/transferencia-com-sinal/`). Usa os sinais do turno da fase 0 (`bvSinaisTurno`).
+
+- **Sem laço sem transferência do modelo (C1, 175724):** sai do prompt a ordem "na terceira, chame transferir_atendimento"; a transferência por repetição fica com a linha "Laço" do contexto e o ramo `Laco?`. Em código, `nao_resolvi` só transfere com a linha do laço ativa, a oferta da equipe aceita, a fala que cita a equipe ou a origem `fluxo`; sem sinal, a ferramenta manda oferecer a equipe numa pergunta. Os outros motivos seguem como estavam. "Poderia me contatar com a equipe?" (175690) acende o sinal e transfere.
+- **Pedido do número do cadastro (C2, 174158 e 175681):** a marca vira `{ turno, motivo, em }`; a segunda chamada só transfere com o mesmo motivo, com o turno chegado todo depois do pedido e sem corrida. A escrita feita e o turno de retorno apagam a marca; a marca em texto, de antes, vale como pedido sem resposta.
+- **Sim antes da transferência (C6, 173886):** com proposta pendente e a fala passando no sim da fase 2, a primeira chamada de transferência do turno não transfere e devolve `confira_a_proposta`, sem afirmar a confirmação (o sim da fase 2 é condição necessária, não suficiente: "antes de confirmar, quero falar com um atendente" passa nele): se a mensagem aceita o resumo, o modelo executa a proposta e chama a transferência de novo, e a resposta diz o que foi feito e depois o texto da transferência; se não aceita, chama de novo e a transferência sai. A segunda chamada do turno transfere sempre, e o sim que responde à oferta da equipe não espera a proposta.
+- **Registro:** as recusas novas vão a `falhas_agente` só com códigos (`transferir_sem_sinal|nao_resolvi`, `transferir_depois_da_proposta|<motivo>`).
+- **Roteiros:** R54 (toques repetidos não transferem), R55 (pedido da equipe com outras palavras) e R56 (sim + pedido da equipe). A mensagem cruzada não tem roteiro (a suíte não simula a corrida): teste unitário.
+- **Limites:** pedido de pessoa que o código reconhece antes do modelo, junto com o sim a um resumo, transfere sem executar a proposta (o ramo não passa pelo modelo); pedido da equipe com palavras fora do vocabulário e motivo `nao_resolvi` custa uma pergunta a mais.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
