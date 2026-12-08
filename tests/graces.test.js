@@ -961,6 +961,19 @@ console.log('graces.test.js ultimo atendimento ok');
 }
 console.log('graces.test.js jayme ok');
 
+// Apelidos do config (PROD 07/12, 175694): as barreiras que ja existem pegam o barbeiro da equipe escrito pelo apelido, sem o id dele
+{
+  const S = '046519b1-e111-44b4-8779-3e64366f9d8f';
+  const ca = { ...cfg, humanos: require('../config/ambientes/integracao.json').graces.barbeiros_humanos, testeLiberado: true };
+  const pj = g.bvGPlano(entrada({ operacao: 'listar_barbeiros', id_opcao_servico: '1' }), { opcoes: { tipo: 'servico', itens: [{ id: '1', rotulo: 'corte', valor: { idServico: S, nome: 'corte adulto' } }] }, pedido: {} }, ca);
+  const rj = g.bvGPasso(pj.st, [ok([{ idProfissional: 'b1', apelido: 'Pedro' }, { idProfissional: 'bn', apelido: 'Jaimão ' }, { idProfissional: 'bm', apelido: 'Jaimeson' }])], ca).final;
+  assert.deepEqual(rj.resultado.barbeiros.map((b) => b.nome), ['Pedro', 'Jaimeson', 'Qualquer barbeiro']); // palavra inteira: Jaimeson segue
+  const agN = { opcao_id: '1', idAgenda: 'a1', horaInicio: '2026-10-23T10:00:00', idServico: S, servico: 'corte adulto', idProfissional: 'bn', profissional: 'Jaime ' };
+  assert.equal(g.bvGPlano(entrada({ operacao: 'reagendar', id_opcao_agendamento: '1', id_opcao_horario: '1' }), { opcoes: { tipo: 'horario', itens: [] }, pedido: { idCliente: 'c1', agendamentos: [agN] } }, ca).final.resultado.code, 'encaminhar_equipe');
+  assert.equal(g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_agendamento: '1', data: '2026-10-24' }), { opcoes: {}, pedido: { idCliente: 'c1', agendamentos: [agN] } }, ca).final.resultado.code, 'encaminhar_equipe');
+}
+console.log('graces.test.js apelidos do barbeiro da equipe ok');
+
 // Agenda real em PROD (owner, 2026-11-15): todos os barbeiros, nunca o de teste nem os so da equipe; TESTE segue redirecionado.
 {
   const S = '046519b1-e111-44b4-8779-3e64366f9d8f', JAY = 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e';

@@ -320,6 +320,38 @@ console.log('agente.test.js convite K5 ok');
 }
 console.log('agente.test.js jayme ok');
 
+// Apelidos do barbeiro que so a equipe agenda (PROD 07/12, 175694: o cliente pediu "Jaime" e ouviu "Não encontrei o Jaime na lista de
+// barbeiros"). Os apelidos vem do config e valem nas barreiras que ja existem; a fala do cliente nao transfere sozinha (175066).
+{
+  const a = require('../workflows/shared/agente.js');
+  for (const amb of ['producao', 'integracao']) {
+    const j = require(`../config/ambientes/${amb}.json`).graces.barbeiros_humanos.find((h) => h.id === 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e');
+    assert.equal(j.nome, 'Jayme', amb);
+    assert.ok(['Jaime', 'Jaimão'].every((x) => j.apelidos.includes(x)), amb);
+  }
+  const H = require('../config/ambientes/producao.json').graces.barbeiros_humanos;
+  for (const b of [{ apelido: 'Jaime' }, { apelido: 'JAIMÃO ' }, { nome: 'jaimao' }, { profissional: 'Jaime Souza' }, { idProfissional: 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e', apelido: 'x' }]) {
+    assert.equal((a.bvBarbeiroHumano(b, H) || {}).nome, 'Jayme', JSON.stringify(b));
+  }
+  for (const b of [{ apelido: 'Jaimeson' }, { apelido: 'Kiel' }, { apelido: 'Pedro Henrique' }, { nome: '' }]) assert.equal(a.bvBarbeiroHumano(b, H), null, JSON.stringify(b));
+  assert.equal(a.bvBarbeiroHumano({ apelido: 'Kiel' }, [{ id: 'j', nome: 'Jayme', apelidos: ['', ' ', null] }]), null); // apelido vazio nao casa com tudo
+  assert.ok(a.bvBarbeiroHumano({ apelido: 'Jayme' }, [{ id: 'j', nome: 'Jayme' }])); // config sem apelidos segue valendo
+  assert.deepEqual(a.bvFiltrarBarbeiros([{ id: 'k', apelido: 'Kiel' }, { id: 'n', apelido: 'Jaime ' }], 'zz', true, H).map((b) => b.id), ['k']);
+  // turno de retorno (Compor): a resposta do 175694 citava o apelido e e trocada pelo texto fixo, como a que cita o nome
+  assert.ok(a.bvBarbeiroHumano({ nome: 'Não encontrei o Jaime na lista de barbeiros. Quer ver outro barbeiro?' }, H));
+  // regra do prompt: cita os apelidos do config (nenhum nome no codigo), pede para nao dizer que nao achou e separa o chamamento
+  const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: { humanos: H } });
+  assert.match(p, /Barbeiros que só a equipe agenda \(dado\): Jayme \(apelidos: Jaime, Jaimão, Jaimao\)\. Nunca os mostre/);
+  assert.match(p, /nunca diga que não o encontrou nem ofereça outro barbeiro no lugar/);
+  assert.match(p, /O nome dito só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário com ele\./);
+  assert.doesNotMatch(a.bvBarbeiroHumano.toString() + a.bvRegraBarbeiros.toString(), /jaim|jaym/i);
+  // 175066: o chamamento de quem confirma presenca nao e pedido de equipe nem de pessoa (nenhum atalho pela fala do cliente)
+  const voc = 'Jaimão, bom dia, confirma meu horário';
+  assert.equal(a.bvPediuPessoa(voc), false);
+  assert.equal(a.bvSinaisTurno({ fala: voc, retorno: false }).pediu_equipe, false);
+}
+console.log('agente.test.js apelidos do barbeiro da equipe ok');
+
 // Esta conversa e o WhatsApp oficial (owner, 2026-11-15): o agente nao passa numero da loja
 {
   const a = require('../workflows/shared/agente.js');

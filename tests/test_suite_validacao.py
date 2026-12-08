@@ -17,7 +17,10 @@ def roteiros():
 
 class Roteiros(unittest.TestCase):
     def test_ids_unicos_e_em_sequencia(self):
-        self.assertEqual([r["id"] for r in roteiros()], [f"R{i}" for i in range(1, 54)] + ["R59"])  # 07/12: R54 a R62 por frente do plano
+        ids = [int(r["id"][1:]) for r in sorted(roteiros(), key=lambda r: int(r["id"][1:]))]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual([i for i in ids if i < 54], list(range(1, 54)))
+        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 63)))  # plano de 07/12: R54 a R62, um por frente
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -36,7 +39,7 @@ class Roteiros(unittest.TestCase):
         m = {r["id"]: r for r in roteiros()}
         self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47"})  # transferencia conferida no estado
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R60"})  # transferencia conferida no estado
         self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R13", "R25", "R26", "R28", "R32", "R35", "R59"})
         self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista_de_um")}, {"R59"})  # 07/12: busca de um servico so nao vira lista
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
@@ -60,7 +63,10 @@ class Roteiros(unittest.TestCase):
         self.assertEqual(m["R51"]["preparo"], "agendamento_previo")
         self.assertEqual(m["R41"]["oferta_a_partir"], "18:00")
         # 03/12: cliente do barbeiro que so a equipe agenda, no convite de volta (R46) e fora dele (R47): transfere sem lista nenhuma
-        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R46", "R47"})
+        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R46", "R47", "R60"})
+        # 07/12 (F5, 175694): o barbeiro que so a equipe agenda pedido pelo apelido, por cliente conhecido sem agendamento (sem cadastro a
+        # conversa pararia no pedido de cadastro, R21): transfere no turno, sem lista e sem dizer que nao o encontrou
+        self.assertEqual(m["R60"]["falas"], [{"cliente_limpo": True}, "Oi! Tem horário com o Jaime amanhã?"])
         self.assertEqual([m[i]["falas"][0] for i in ("R46", "R47")], [{"cliente_equipe": "convite"}, {"cliente_equipe": True}])
         # cobertura dos 15 conflitos do prompt resolvidos na etapa 4 (docs/melhorias-atendimento.md): cada um tem roteiro que o exercita,
         # menos os que uma conversa nao consegue mostrar (4: chamadas de ferramenta nao aparecem; 13: mensagens fora de ordem)
@@ -457,6 +463,7 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         r = sv.referencia_graces(resp.__getitem__)
         self.assertIn("Barbeiros reais que o agente oferece: Kiel", r)
         self.assertIn("nunca pode aparecer ao cliente): ZZ X", r)
+        self.assertIn("transferido ao atendimento humano): Jayme (apelidos: Jaime, Jaimão, Jaimao)", r)  # R60: a avaliadora sabe que Jaime e ele
         self.assertIn("Domingo", r)
         self.assertIn("Loja:", r)
         self.assertIn("Loja:", sv.referencia_graces(lambda c: (_ for _ in ()).throw(OSError())))  # sem Graces: so a loja

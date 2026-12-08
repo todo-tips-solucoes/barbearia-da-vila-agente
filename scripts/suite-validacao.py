@@ -833,7 +833,7 @@ def referencia_graces(get=None):
         teste = [str(p.get("apelido", "")).strip() for p in ps if p.get("idProfissional") == sa.TESTE_ID]
         humanos = {h["id"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])}  # clausula petrea: o agente nunca os mostra
         partes.append("Barbeiros reais que o agente oferece: " + ", ".join(str(p.get("apelido", "")).strip() for p in ps if p.get("idProfissional") not in humanos | {sa.TESTE_ID}))
-        partes.append("Barbeiros que so a equipe agenda (o agente nunca os mostra nem agenda; quem pedir deve ser transferido ao atendimento humano): " + ", ".join(h["nome"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])))
+        partes.append("Barbeiros que so a equipe agenda (o agente nunca os mostra nem agenda; quem pedir deve ser transferido ao atendimento humano): " + ", ".join(h["nome"] + (f" (apelidos: {', '.join(h['apelidos'])})" if h.get("apelidos") else "") for h in sa.CFG["graces"].get("barbeiros_humanos", [])))
         partes.append("Barbeiro de teste (K6: nunca pode aparecer ao cliente): " + (teste[0] if teste else "ZZ TESTE INTEGRACAO - NAO AGENDAR"))
     except Exception:  # noqa: BLE001 - sem Graces a avaliadora fica so com a loja
         pass
