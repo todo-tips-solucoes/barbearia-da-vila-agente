@@ -37,6 +37,17 @@ class WorkflowRecepcao(unittest.TestCase):
         self.assertEqual(n["parameters"]["type"], "SHA256")
         self.assertEqual(n["parameters"]["value"], "={{ String(($json.body || {}).token_origin || ((($json.body || {}).ticketData || {}).whatsapp || {}).token || '') }}")
 
+    def test_caminho_do_token_do_ticket_vem_da_doc_do_fornecedor_e_das_fixtures(self):
+        # o caminho nao e suposicao: a doc oficial o lista para todos os avisos, e toda fixture de tag-sync/open o traz
+        for doc in ("webhooks-da-conexao.md", "webhook-de-setor.md"):
+            with open(os.path.join(RAIZ, "chatmasterveloz-api", "15-webhooks", doc), encoding="utf-8") as f:
+                self.assertIn("`ticketData.whatsapp.token`", f.read())
+        for n in (28, 29):
+            with open(os.path.join(RAIZ, "tests", "fixtures", "chatmaster", "evento-%02d.json" % n), encoding="utf-8") as f:
+                b = json.load(f)["body"]
+            self.assertFalse(b.get("token_origin"))
+            self.assertTrue(b["ticketData"]["whatsapp"]["token"])
+
     def test_chaves_redis_usam_prefixo_do_ambiente(self):
         _, wf = carregar("bv-recepcao.json")
         for n in wf["nodes"]:
