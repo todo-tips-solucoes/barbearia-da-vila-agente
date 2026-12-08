@@ -917,7 +917,8 @@ function bvgTocaHumano(i, ctx, cfg, hp) { // hp: o horario da proposta pendente 
 // Cliente sem cadastro (owner, 07/12): o fluxo guarda a prova do toque em pedido.toque_cadastro (Concluir turno do entregar-rajada); ela
 // vale para o agendar depois do cadastro, na mesma opcao e oferta.
 const bvgProvaToque = (t, i, ctx) => !!t && !!ctx.opcoes.em && t === `${i.id_opcao_horario}@${ctx.opcoes.em}` && ['horario', 'sequencia'].includes(ctx.opcoes.tipo);
-const bvgTocou = (i, ctx, cfg, data) => (bvgProvaToque(i.toque, i, ctx) || bvgProvaToque(ctx.pedido.toque_cadastro, i, ctx))
+// Turno de retorno (08/12): a prova guardada e de antes da equipe; so vale a do turno (i.toque, que o Preparar ja zera no retorno).
+const bvgTocou = (i, ctx, cfg, data) => (bvgProvaToque(i.toque, i, ctx) || (ctx.pedido.retorno !== i.turno_id && bvgProvaToque(ctx.pedido.toque_cadastro, i, ctx)))
   && Array.isArray(ctx.pedido.futuros) && !bvgNaJanela(ctx.pedido.futuros, data, cfg) && ctx.pedido.direta !== i.turno_id;
 // Janela da confirmacao (owner, 05/12; reve a de 28/11 so para o toque): o toque nao grava direto quando o cliente ja tem agendamento
 // no dia do novo ou nos N dias seguintes (graces.confirma_ate_dias, 3); fora dela grava, sem aviso (quem tem serie semanal nunca
