@@ -1,0 +1,31 @@
+{
+  "headers": {
+    "x-conexao-origem": "celular",
+    "content-type": "xxxxxxxxxxxx"
+  },
+  "params": {},
+  "query": {},
+  "body": {
+    "acao": "tag-sync",
+    "sender": "xxxxxxxxxxxx",
+    "chamadoId": 900001,
+    "companyId": 1,
+    "defaultWhatsapp_x": 145,
+    "queueId": 78,
+    "isGroup": false,
+    "ticketData": {
+      "id": 900001,
+      "status": "open",
+      "whatsapp": {
+        "id": 145,
+        "token": "TOKEN_ANONIMIZADO"
+      }
+    },
+    "action": "tag-sync",
+    "tags": [
+      {
+        "id": 1
+      }
+    ]
+  }
+}

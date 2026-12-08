@@ -30,6 +30,13 @@ class WorkflowRecepcao(unittest.TestCase):
         self.assertIn("bvEncerradoSemToken(ev.body) ? { resultado: 'descartada', motivo: 'nao_mensagem' } : { resultado: 'nao_autenticada' }", texto)
         self.assertEqual(json.loads(texto)["settings"]["saveDataSuccessExecution"], "none")
 
+    def test_hash_do_token_le_token_origin_e_o_token_do_ticket(self):
+        # tag-sync e open vem sem token_origin, com o token em ticketData.whatsapp.token (F7, 08/12); mesmo hash, mesma comparacao
+        _, wf = carregar("bv-recepcao.json")
+        n = next(x for x in wf["nodes"] if x["name"] == "Hash do token")
+        self.assertEqual(n["parameters"]["type"], "SHA256")
+        self.assertEqual(n["parameters"]["value"], "={{ String(($json.body || {}).token_origin || ((($json.body || {}).ticketData || {}).whatsapp || {}).token || '') }}")
+
     def test_chaves_redis_usam_prefixo_do_ambiente(self):
         _, wf = carregar("bv-recepcao.json")
         for n in wf["nodes"]:

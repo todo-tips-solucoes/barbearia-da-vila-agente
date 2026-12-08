@@ -13,7 +13,7 @@ contrato; cada um cita o fixture de origem em `tests/fixtures/chatmaster/`. O qu
 
 Respostas: `200` sem corpo para todo evento autenticado (aceito ou descartado, FR-006); `401` sem
 corpo para credencial ausente ou inválida (FR-005); `400` sem corpo para payload malformado (FR-007).
-Autenticação: research D4.
+Autenticação: research D4. Os avisos `tag-sync` e `open` autenticados pelo token do `ticketData` saem como `descartada/nao_mensagem`, com `200` (fixtures 28 e 29, montadas à mão com valores fictícios).
 
 Limite de tamanho: payload acima de `payload.max_kb` (config, `[PROPOSTA]`) é rejeitado com `400`
 sem log de conteúdo (FR-022). A captura mede o tamanho real dos eventos de mídia para calibrar o valor.
@@ -31,6 +31,7 @@ Corpo em `body` do evento do n8n. Valores textuais livres foram anonimizados nos
 | `body.chamadoId` | número | id do ticket | 02 |
 | `body.queueId`, `body.companyId`, `body.defaultWhatsapp_x` | número | fila, empresa, conexão (145) | 02 |
 | `body.token_origin` | string | credencial da conexão (nunca logar) | 02 |
+| `ticketData.whatsapp.token` | string | mesma credencial, presente também nos avisos `tag-sync`/`open`, que vêm sem `token_origin` (08/12). O nó "Hash do token" lê `token_origin` primeiro e, ausente, este campo; o `closed` da API vem sem token nenhum e é tratado por `bvEncerradoSemToken` | 02, 28, 29, 30 |
 | `body.mensagem` (acao `start`) | array | `[0].type` (`text`, `image`), `[0].text`; mídia: `[0].fileUrl`, `[0].fileMimeType`, `[0].originalData` | 02, 13 |
 | `body.mensagem` (acao `from_internal`) | objeto | `id`, `wid`, `body`, `mediaType` (`conversation`, `image`), `fromMe`, `ticketId`, `contactId`, `createdAt` | 01, 12 |
 | `body.ticketData` | objeto | ticket, contato, fila, tags, `whatsapp.token` (segredo) | 02 |

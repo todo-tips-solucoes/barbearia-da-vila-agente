@@ -22,7 +22,7 @@
       "parameters": {
         "action": "hash",
         "type": "SHA256",
-        "value": "={{ String(($json.body || {}).token_origin || '') }}",
+        "value": "={{ String(($json.body || {}).token_origin || ((($json.body || {}).ticketData || {}).whatsapp || {}).token || '') }}",
         "dataPropertyName": "tokenHash",
         "encoding": "hex"
       },

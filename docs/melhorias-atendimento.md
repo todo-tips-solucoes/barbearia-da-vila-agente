@@ -2018,6 +2018,10 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 - **Apelido igual ao nome do cliente:** no turno de retorno, o cliente chamado Jaime que é cumprimentado pelo nome recebe o texto genérico (`shortcut` no código). Se a loja contratar um barbeiro com esse nome, é preciso tirar o apelido do config.
 - **Fora do escopo:** 172763 (hipótese de horário que vagou depois da busca) e os achados de 07/12 que não são transferência.
 
+## 08/12: aviso de etiqueta autenticado (`docs/specs/recepcao-aviso-etiqueta/`)
+
+O `tag-sync` (etiqueta mudou) e o `open` do Chat Master trazem o token só em `ticketData.whatsapp.token`, sem `token_origin`. A recepção lia apenas `token_origin` e respondia 401, e o painel gravava a nota "HTTP 401" no chamado (em 08/12, das 09:00 às 16:21: 11 `tag-sync` e 31 `open`). Correção: o nó "Hash do token" lê `token_origin` e, se vazio, `ticketData.whatsapp.token`; mesmo SHA-256, mesma comparação. O aviso autenticado sai como `descartada/nao_mensagem` com 200. Sem token ou com token errado segue 401; o `closed` da API (sem token nenhum) segue pela exceção `bvEncerradoSemToken`. Resolve a pendência 11 abaixo. Prova no TESTE (5 POSTs, sem modelo) e conferência das entregas em PROD depois do deploy ficam com a sessão principal.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
@@ -2032,7 +2036,7 @@ O owner pediu para guardar a lista do que não entra agora. Números de PROD lid
 8. **Tolerância do lembrete de 24 h atrasado** (mais de 30 minutos de atraso não sai): decisão do owner. Em 14 dias, nenhuma lista foi perdida por atraso.
 9. **Status "Não Confirmado" no painel da Graces depois de recusar e remarcar:** só a Graces resolve (o `PUT` mantém o 10 e a API não tem saída dele).
 10. **Sem alerta:** lembrete de 1 hora parado e n8n inteiro fora do ar.
-11. **Nota interna "HTTP 401" nos chamados** (5 a 10 por dia): é o aviso de mudança de etiqueta do Chat Master, sem token, respondido com 401 pela recepção; nenhuma mensagem de cliente se perde. A correção depende de capturar o aviso real no TESTE, e a conexão 145 não existe mais na conta de TESTE (há uma 160 com o mesmo nome; falta o owner confirmar).
+11. **(Corrigido em 08/12, ver acima.) Nota interna "HTTP 401" nos chamados** (5 a 10 por dia): é o aviso de mudança de etiqueta do Chat Master, sem token, respondido com 401 pela recepção; nenhuma mensagem de cliente se perde. A correção depende de capturar o aviso real no TESTE, e a conexão 145 não existe mais na conta de TESTE (há uma 160 com o mesmo nome; falta o owner confirmar).
 12. **Workflow `release` falhando na `main`** (`EGITNOPERMISSION`): o segredo `TOKEN_AUTOMACAO` guarda um token sem escrita em Contents. O arquivo é gerado pelo cockpit; o caminho é dar a permissão ao token.
 14. **A marca do horário decidir qual agendamento remarcar** (também na remarcação comum, sem recusa, convertendo o `agendar` num horário de busca de remarcação): desenvolvido e revisado três vezes em 27/11, guardado na branch `guardado/agenda-marca-do-horario` e não publicado. A medição mostrou que não era necessário (o modelo informa o id do agendamento escolhido em 6 de 6) e cada revisão ainda achava um caso de borda com listas guardadas (sequência de cabelo e barba). Só retomar com medição que mostre o modelo errando.
 13. **Dependem do owner:** chave da OpenAI de teste com saldo separado (aí roda a suíte de 45 roteiros), série recorrente de teste na Graces e sincronizar `chatmasterveloz-api/`.
