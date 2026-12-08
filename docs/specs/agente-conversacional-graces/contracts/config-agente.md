@@ -20,12 +20,14 @@
 | `graces.host` | `api.gracesonline.com.br` | idem | `graces-api/README.md:8` (a chave só vale em produção) |
 | `graces.timeout_ms` | 15000 | idem | `[PROPOSTA]` |
 | `graces.barbeiro_teste_id` | `1cee0bb9-e58b-4428-9e9b-1db184db7943` | idem (para filtrar) | `graces-api/06-dados-da-loja.md:65` |
+| `graces.barbeiros_humanos` | `[{id, nome, apelidos}]`: o Jayme, com os apelidos "Jaime", "Jaimão" e "Jaimao" desde 2026-12-07 | idem | cláusula pétrea do owner (2026-11-14); apelidos: `docs/specs/apelidos-barbeiro-equipe/` |
 | `credenciais.openai` / `graces` / `chatmaster` | id criado por `criar-credenciais-n8n.py` | `""` até o owner | já existem vazias no config |
 | `workflows_sub.bv_graces` | id criado por `deploy-n8n.sh --criar bv-graces` | `""` | |
 | `teste.redirecionar_escrita` | `true` | ausente (= false) | research Decision 10 |
 | `teste.contatos_escrita` | contato real indicado pelo owner (P2) | ausente | pendência P2 |
 | `teste.contatos_simulados` | os `teste.contatos_sinteticos` existentes | ausente | GOLD `workflows/README.md:65` |
 | `teste.cliente_teste_id` | `idCliente` autorizado pelo owner (P1) | ausente | pendência P1 |
+| `teste.contato_nome_ids` | ids dos contatos do Chat Master que podem ter o nome trocado (o simulado do R58) | `[]`, ignorada: fora do TESTE não há trava (`BV_CONTATO_NOME_TESTE` nulo) | D5, 2026-12-07: `docs/specs/cadastro-homonimo-e-nome/` |
 | `textos.contingencia` / `midia` / `humano` / `reformular` / `lista_botao` / `lista_topo` | redação `[PROPOSTA]` | idem | ajustável pelo owner |
 | `loja.endereco` / `loja.contatos` | copiados de `informacaoes_barbearia.txt` | idem | só para perguntas de endereço/contato |
 
