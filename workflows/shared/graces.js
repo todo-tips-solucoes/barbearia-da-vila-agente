@@ -670,8 +670,8 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // TESTE (redirecionar_escrita): cadastro e irreversivel, entao nada vai a Graces; a conversa segue como o cliente de teste.
       if (cfg.redirecionar) return cfg.clienteTesteId ? bvgCadastrado(cad, cfg.clienteTesteId) : bvgFim(bvgRecusa('cadastro_desabilitado', 'não consigo cadastrar agora; chame a equipe da loja'));
       // O cadastro grava DDI 55 fixo: numero sem o 55 (estrangeiro) vai para a equipe (D11). O telefone e so digitos aqui, entao o
-      // contato <id>@lid que chegar sem numero real tambem cai nesta barreira; o alcance dele fica para a contagem da D11.
-      if (!/^55/.test(bvMDig(i.telefone))) return bvgEncaminhar('ddi_fora_do_brasil', 'cadastrar_cliente', cfg);
+      // contato <id>@lid (15 digitos, inclusive o que comeca com 55) tambem cai nesta barreira: so 55 + 10 ou 11 digitos cadastra.
+      if (!/^55\d{10,11}$/.test(bvMDig(i.telefone))) return bvgEncaminhar('ddi_fora_do_brasil', 'cadastrar_cliente', cfg);
       const body = { nomeCliente: ns.nome, sobrenomeCliente: ns.sobrenome, ddiCelular: '55', celular: bvMCelular(i.telefone), genero: BVG_GENERO };
       if (i.nascimento) body.dataNascimento = i.nascimento;
       // Antes do POST, busca o mesmo nome completo com outro celular (nunca cadastra duplicado/mescla).

@@ -774,6 +774,8 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   assert.equal(cadP('+551188887777').reqs[0].m, 'GET');
   assert.equal(cadP('+5500000000001').reqs[0].m, 'GET'); // simulado da suite (55 + DDD 00): cadastra como hoje
   assert.equal(cadP('123456789012345').final.resultado.motivo, 'ddi_fora_do_brasil'); // id do @lid sem numero real (so digitos, sem 55): mesma barreira; a D11 decide o alcance depois da contagem
+  assert.equal(cadP('551234567890123').final.resultado.motivo, 'ddi_fora_do_brasil'); // id de @lid de 15 digitos que comeca com 55 tambem vai para a equipe
+  assert.equal(cadP('555512345678901').final.resultado.motivo, 'ddi_fora_do_brasil');
   assert.equal(cadP('+14155550100', testeCad).final.efeitos.pedido.idCliente, testeCad.clienteTesteId); // redirecionar retorna antes da barreira
 }
 console.log('graces.test.js ok');
