@@ -1393,6 +1393,51 @@ console.log('graces.test.js motivos de transferencia ok');
   const n = entrada({ operacao: 'transferir_atendimento', texto_cliente: fSim });
   assert.deepEqual([n.texto_cliente, n.confirma], [undefined, { cancelar_dito: false, cancelar: true, outra: true }]);
   assert.equal(entrada({ operacao: 'agendar', id_opcao_horario: '1', texto_cliente: fSim }).confirma, undefined);
+  // P8a (regra do sim num lugar so, 08/12): a trava confira_a_proposta segura a transferencia exatamente quando a fase 2 aceitaria a fala
+  // pela ferramenta que a trava manda chamar (cancelar na proposta de cancelar; reagendar na de reagendar; agendar nas demais). Aqui a
+  // fase 2 e a real: bvGNormalizar da ferramenta, a reivindicacao pelas acoes (como o no Contexto) e o plano com a proposta. Aceitou =
+  // chegou a pedir a agenda (reqs). Fala vazia fica de fora: sem texto_cliente a chamada e direta (toque), outro caminho.
+  const PPX = '55555555-5555-4555-8555-555555555555', dX = { idCliente: 'c1', idServico: 'S1', servico: 'corte adulto', idProfissional: 'b1', barbeiro: 'Pedro', data: '2026-12-20', hora: '10:00' };
+  const cX = { idAgenda: 'a1', horaInicio: '2026-12-18T10:00:00', servico: 'corte adulto', idCliente: 'c1' };
+  const TIPOS_SIM = [['agendar', dX], ['agendar_conjunto', { idCliente: 'c1', itens: [{ ...dX, ordem: 1 }, { ...dX, ordem: 2, hora: '10:40' }] }], ['trocar_servico', { ...dX, antigo: cX }],
+    ['reagendar', { ...dX, idAgenda: 'a1', horaInicio: '2026-12-18T10:00:00' }], ['cancelar', cX], ['cancelar', { ...cX, sim_basta: true }], ['cancelar_conjunto', { itens: [cX, { ...cX, idAgenda: 'a2' }] }],
+    ['cancelar_conjunto', { itens: [cX], sim_basta: true }]];
+  const aceitaNaFase2 = (acao, dados, fala) => {
+    const ferr = /^cancelar/.test(acao) ? 'cancelar' : acao === 'reagendar' ? 'reagendar' : 'agendar';
+    const n = g.bvGNormalizar({ ...base, operacao: ferr, proposta_id: PPX, texto_cliente: fala }, pc);
+    if (!n.ok || !n.in.acoes.split(',').includes(acao)) return false; // recusada pela fala, ou proposta nao reivindicada (fica pendente)
+    return !!g.bvGPlano(n.in, { pedido: { idCliente: 'c1' }, proposta: { id: PPX, acao, dados } }, pc).reqs;
+  };
+  const NUCLEOS = ['sim', 'pode', 'ok', 'isso', '👍', 'confirma', 'pode confirmar', 'pode ser', 'cancela', 'pode cancelar', 'desmarca', 'Cancelar mesmo', 'não quero cancelar', 'não', 'remarcar', 'quero remarcar',
+    'marca', 'pode marcar', 'agenda outro', 'ok, segunda então', 'pode ser às 20', '20:00', 'tá caro', 'espera', 'como faço pra cancelar?', 'cancelou?', 'cancela o de quinta', 'o outro já foi cancelado', 'quero falar com a equipe', 'obrigado', '(sem texto)'];
+  const FALAS = [...NUCLEOS];
+  for (const a of NUCLEOS) for (const b of NUCLEOS) for (const j of [' ', ', ', ' e ', ', mas ']) FALAS.push(a + j + b);
+  let segura = 0, divergencias = [];
+  for (const [acao, dados] of TIPOS_SIM) {
+    for (const fala of FALAS) {
+      const trava = tr({ texto_cliente: fala }, { pendente: { acao, dados, mesmo_turno: false } }).resultado.code === 'confira_a_proposta';
+      if (trava) segura++;
+      if (trava !== aceitaNaFase2(acao, dados, fala)) divergencias.push(`${acao}${dados.sim_basta ? '+sim_basta' : ''}: ${fala}`);
+    }
+  }
+  assert.deepEqual(divergencias, []);
+  assert.ok(segura > 500, 'o conjunto tem de exercer a trava dos dois lados'); // nao vale uma paridade vazia
+  // Diferencial (P8a): as expressoes de antes da extracao, copiadas como estavam, contra a regra unica, nas mesmas falas e propostas
+  const antes = {
+    confirma: (t) => ({ cancelar_dito: g.bvgConfirmou(t, 'cancelar', true), cancelar: g.bvgConfirmou(t, 'cancelar'), outra: g.bvgConfirmou(t, 'agendar') && !g.bvgCancelarSemSimAntes(t) }),
+    soSim: (t) => !g.bvgConfirmou(t, 'cancelar', true),
+    chave: (pend, canc) => (canc ? ((pend.dados || {}).sim_basta ? 'cancelar' : 'cancelar_dito') : 'outra'),
+  };
+  for (const fala of FALAS) {
+    const n = g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', texto_cliente: fala }, pc), c = g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PPX, texto_cliente: fala }, pc);
+    assert.deepEqual(n.in.confirma, antes.confirma(fala), fala);
+    for (const t of ['cancelar_dito', 'cancelar', 'outra']) assert.equal(g.bvgFalaConfirma(fala, t), n.in.confirma[t], `${t}: ${fala}`);
+    if (c.ok) assert.equal(c.in.confirma.cancelar_dito === false, antes.soSim(fala), fala); // so_sim de antes
+  }
+  for (const [acao, dados] of [...TIPOS_SIM, ['cancelar', undefined], ['agendar', undefined], ['reagendar', {}], ['cancelar_conjunto', {}]]) {
+    assert.equal(g.bvgChaveConfirma({ acao, dados }), antes.chave({ acao, dados }, /^cancelar/.test(acao)), acao);
+  }
+  assert.equal(g.bvgChaveConfirma(null), 'outra');
   console.log('graces.test.js transferencia com sinal ok');
 
   // Duas pessoas (recuo da D2, 08/12: um de cada vez mediu 6 de 8 no R61). 175724 e R61: pai e filho no mesmo pedido transferem direto,
@@ -3206,11 +3251,13 @@ console.log('graces.test.js segunda analise ok');
   for (const t of DITO) assert.deepEqual([g.bvgConfirmou(t, 'cancelar'), g.bvgConfirmou(t, 'cancelar', true)], [true, true], t);
   for (const t of NAO) assert.deepEqual([g.bvgConfirmou(t, 'cancelar'), g.bvgConfirmou(t, 'cancelar', true)], [false, false], t);
   assert.equal(g.bvgConfirmou('sim', 'agendar', true), true); // soDito so muda o cancelar
-  // so_sim e derivado da fala: nao entra de fora, e so existe na fase 2 do cancelar
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, so_sim: false }, cfg).resultado.code, 'campo_desconhecido');
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.so_sim, true);
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'Cancelar mesmo' }, cfg).in.so_sim, undefined);
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'reagendar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.so_sim, undefined);
+  // confirma e derivado da fala: nao entra de fora, e a fase 2 do cancelar o le (o cancelamento dito na proposta da lista)
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, confirma: { cancelar_dito: true } }, cfg).resultado.code, 'campo_desconhecido');
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, so_sim: true }, cfg).resultado.code, 'campo_desconhecido');
+  assert.deepEqual(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.confirma, { cancelar_dito: false, cancelar: true, outra: true });
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC, texto_cliente: 'Cancelar mesmo' }, cfg).in.confirma.cancelar_dito, true);
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'cancelar', proposta_id: PC }, cfg).in.confirma, undefined); // toque direto: sem fala, sem barreira
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'reagendar', proposta_id: PC, texto_cliente: 'sim' }, cfg).in.confirma, undefined);
 
   // as quatro propostas que nascem com a lista de decisao (ou sem marca nenhuma): so o cancelamento dito executa
   const daLista = fase1(pedido());

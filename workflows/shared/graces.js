@@ -111,6 +111,19 @@ function bvgCancelarSemSimAntes(texto) {
   return k >= 0 && !BV_SIM.test(t.slice(0, k));
 }
 
+// A regra do sim, num lugar so (P8a, 08/12): "esta fala confirma esta proposta?". tipo: 'cancelar_dito' (proposta de cancelar da lista
+// "Remarcar / Cancelar mesmo": so o cancelamento dito), 'cancelar' (a da pergunta direta, sim_basta: o sim basta) e 'outra' (agendar,
+// sequencia, troca e remarcar: o sim sem cancelar antes dele). A fase 2 das ferramentas agendar e reagendar chega ao mesmo 'outra' por
+// duas barreiras do bvGNormalizar (bvgConfirmou e sim_no_cancelar); a trava confira_a_proposta e o bvgFase2 do cancelar leem daqui.
+const BVG_TIPOS_SIM = ['cancelar_dito', 'cancelar', 'outra'];
+function bvgFalaConfirma(texto, tipo) {
+  if (tipo === 'cancelar_dito') return bvgConfirmou(texto, 'cancelar', true);
+  if (tipo === 'cancelar') return bvgConfirmou(texto, 'cancelar');
+  return bvgConfirmou(texto, 'agendar') && !bvgCancelarSemSimAntes(texto);
+}
+// Qual tipo vale para a proposta pendente (so a de cancelar da pergunta direta aceita o sim generico)
+const bvgChaveConfirma = (prop) => (/^cancelar/.test((prop || {}).acao) ? (((prop.dados || {}).sim_basta) ? 'cancelar' : 'cancelar_dito') : 'outra');
+
 // Sinais do turno (bvSinaisTurno, shared/agente.js): vem do fluxo (Ferramenta transferir_atendimento e Transferir por limite, que
 // acrescenta origem: 'fluxo'), nunca do modelo. JSON invalido, ausente ou que nao e objeto vale {}.
 const bvgSinais = (s) => { try { const o = typeof s === 'string' ? JSON.parse(s) : s; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
@@ -150,23 +163,23 @@ function bvGNormalizar(raw, cfg) {
   }
   // acoes: as acoes de proposta que esta ferramenta reivindica na fase 2 (o Contexto do bv-graces le daqui; derivado, nao entra de fora)
   if (v.proposta_id !== undefined) v.acoes = BVG_ACOES[v.operacao] || '';
-  // so_sim: a fala confirma so por um sim generico, sem dizer cancelar (derivado da fala, como cabelo_barba: nao entra de fora)
-  if (v.operacao === 'cancelar' && v.proposta_id !== undefined && v.texto_cliente !== undefined && !bvgConfirmou(v.texto_cliente, 'cancelar', true)) v.so_sim = true;
+  // confirma: o que a fala confirmaria, por tipo de proposta (bvgFalaConfirma); derivado da fala, nao entra de fora. A transferencia o le
+  // (trava confira_a_proposta, C6, 07/12) e a fase 2 do cancelar tambem (so o cancelamento dito executa a proposta da lista)
+  if (v.texto_cliente !== undefined && (v.operacao === 'transferir_atendimento' || (v.operacao === 'cancelar' && v.proposta_id !== undefined))) {
+    v.confirma = Object.fromEntries(BVG_TIPOS_SIM.map((k) => [k, bvgFalaConfirma(v.texto_cliente, k)]));
+  }
   // sim_geral: a fala e um sim a um resumo de remarcar ou de trocar (a regra dessas propostas, a mesma do reagendar). So a fase 2 do
   // cancelar a le, quando a proposta reivindicada nao e de cancelar (bvgFase2); derivado da fala, nao entra de fora
   if (v.operacao === 'cancelar' && v.proposta_id !== undefined && v.texto_cliente !== undefined && bvgConfirmou(v.texto_cliente, 'reagendar')) v.sim_geral = true;
   // sim_no_cancelar: a fala cita cancelar e o sim, se existe, nao vem antes (bvgCancelarSemSimAntes). A ferramenta so reivindica
   // proposta de cancelar; a de agendar, de sequencia, de remarcar e de trocar seguem pendentes, e a recusa (pergunta fechada) sai no
-  // bvgFase2. A proposta de cancelar segue com a regra dela (o cancelamento dito, so_sim).
+  // bvgFase2. A proposta de cancelar segue com a regra dela (o cancelamento dito, confirma.cancelar_dito).
   if (v.proposta_id !== undefined && bvgCancelarSemSimAntes(v.texto_cliente)) {
     v.sim_no_cancelar = true;
     v.acoes = v.acoes.split(',').filter((a) => /^cancelar/.test(a)).join(',');
   }
   if (bvgCabeloEBarba(v.texto_cliente)) v.cabelo_barba = true; // derivado da fala: nao esta em BVG_CAMPOS, nao entra de fora
-  // confirma: a fala confirmaria um resumo pendente, pelas regras da fase 2 (cancelar: o cancelamento dito ou, na proposta da pergunta
-  // direta, o sim; nos demais, o sim sem cancelar antes dele). So a transferencia o le (C6, 07/12); derivado da fala, nao entra de fora
   if (v.operacao === 'transferir_atendimento' && v.texto_cliente !== undefined) {
-    v.confirma = { cancelar_dito: bvgConfirmou(v.texto_cliente, 'cancelar', true), cancelar: bvgConfirmou(v.texto_cliente, 'cancelar'), outra: bvgConfirmou(v.texto_cliente, 'agendar') && !bvgCancelarSemSimAntes(v.texto_cliente) };
     if (bvgCitaDuasPessoas(v.texto_cliente)) v.cita_duas_pessoas = true; // prova do duas_pessoas; derivado da fala, nao entra de fora
   }
   delete v.texto_cliente;
@@ -847,7 +860,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // responde a oferta da equipe (oferta_equipe_aceita). O sim da regra da fase 2 e condicao necessaria, nao suficiente ("antes de
       // confirmar, quero falar com um atendente" passa nele): a recusa nao afirma a confirmacao, e o modelo julga se a mensagem aceita o
       // resumo, como no fluxo normal; se nao aceita, a segunda chamada transfere (revisao independente da F1, 07/12)
-      if (sn.origem !== 'fluxo' && !sn.corrida && !sn.oferta_equipe_aceita && pend && !pend.mesmo_turno && (i.confirma || {})[canc ? ((pend.dados || {}).sim_basta ? 'cancelar' : 'cancelar_dito') : 'outra'] && ctx.pedido.transferir_depois !== i.turno_id) {
+      if (sn.origem !== 'fluxo' && !sn.corrida && !sn.oferta_equipe_aceita && pend && !pend.mesmo_turno && (i.confirma || {})[bvgChaveConfirma(pend)] && ctx.pedido.transferir_depois !== i.turno_id) {
         const ferr = canc ? 'cancelar' : pend.acao === 'reagendar' ? 'reagendar' : 'agendar';
         return bvgFim(bvgRecusa('confira_a_proposta', `ainda não transferiu: há uma confirmação pendente (linha "Confirmação pendente" do contexto) e a mensagem do cliente pode ser o sim a ela. Se a mensagem aceita o resumo, chame primeiro ${ferr} só com o proposta_id dessa linha e depois esta ferramenta de novo, com o mesmo motivo; na resposta, diga primeiro o que foi feito e depois o texto da transferência. Se ela não aceita o resumo (dúvida, preço, quer falar com alguém antes de confirmar, ou o sim responde a outra pergunta), não chame ${ferr}: chame esta ferramenta de novo agora, com o mesmo motivo, que ela transfere e a confirmação fica pendente`),
           { pedido: { transferir_depois: i.turno_id }, falha: { motivo: `transferir_depois_da_proposta|${mot}`, operacao: 'transferir_atendimento', code: 'confira_a_proposta', status: 0, trace: null } });
@@ -1162,7 +1175,7 @@ function bvgFase2(i, ctx, cfg, chamar) {
   // "ok, segunda então" ou "pode ser às 20" passavam na barreira do sim; se o modelo chamasse cancelar, o horario era apagado no meio
   // da remarcacao (27/11). So o cancelamento dito a executa. A recusa encerra a proposta e marca os agendamentos (decisao_vista): a
   // fase 1 seguinte deles sai pela pergunta direta, em que o sim basta, e a lista de decisao nao volta.
-  if (/^cancelar/.test(p.acao) && !d.sim_basta && i.so_sim) {
+  if (/^cancelar/.test(p.acao) && i.confirma && !i.confirma[bvgChaveConfirma(p)]) {
     return bvgFim(bvgRecusa('cliente_nao_disse_cancelar', 'o cliente não disse que quer cancelar (um sim, um dia ou um horário não respondem a "remarcar ou cancelar?"): nada foi apagado e esta confirmação deixou de valer. Se ele falou de dia ou horário, ou quer remarcar, siga a remarcação. Se ele quer cancelar, ou não dá para saber, chame cancelar de novo com o agendamento (id_opcao_agendamento, ou id_opcoes_agendamentos se eram vários), sem proposta_id, e peça só a confirmação do cancelamento, sem mandar a lista de novo: o sim a essa pergunta cancela'),
       { ...((ctx.opcoes || {}).tipo === 'decisao_cancelamento' ? { opcoes: {} } : {}), pedido: { decisao_vista: (Array.isArray(d.itens) ? d.itens : [d]).filter((x) => x && x.idAgenda && x.horaInicio).map(bvgMarcaRec) },
         proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'cliente_nao_disse_cancelar' } }, falha: { motivo: 'graces|cancelar_sem_dizer', operacao: 'cancelar', code: 'cliente_nao_disse_cancelar', status: 0, trace: null } });
@@ -1963,4 +1976,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO };
+if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO };
