@@ -11,20 +11,24 @@ function bvAlertaConexao(resp, whatsappId) {
 }
 
 // falhas: contagem da janela (null = consulta ao Postgres falhou); conexao: bvAlertaConexao (ausente/null = nao avaliada).
+// envios: { total, escrita } das respostas nao entregues na janela de repetir_min (envio_falhou); alerta ja com cfg.envio_limiar (1)
+// delas (owner, 2026-12-08, D9) e o texto diz quantas eram de turno que gravou na agenda (D10). Ausente = nao avaliado.
 // lembretes: listas do lembrete de 24 h que nao sairam na janela de repetir_min (contagem do Checar banco; ausente = nao avaliado).
 // Com a conexao da loja fora o tipo `lembrete` nao sai: as listas falham por causa dela e o alerta `whatsapp` e um por queda (owner,
 // 2026-11-22); sem isso, 12 horas fora davam 12 alertas de lembrete. Quando a conexao volta, as listas perdidas na janela ainda contam.
 // -> [{tipo, texto, reserva}]. reserva: a conexao da loja esta fora, entao TODO alerta desta rodada sai pela conexao reserva.
-function bvAlertaDecidir(falhas, cfg, conexao, lembretes) {
+function bvAlertaDecidir(falhas, cfg, conexao, lembretes, envios) {
   const fora = conexao != null && conexao !== 'CONNECTED';
   const out = [];
   if (fora) out.push({ tipo: 'whatsapp', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: o WhatsApp da loja está fora do ar no Chat Master (estado: ${conexao}). Os clientes ficam sem resposta até reconectar.` });
   if (falhas === null) out.push({ tipo: 'postgres', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: o Postgres não respondeu. O atendimento pode estar parado.` });
   else if (Number(falhas) >= cfg.limiar) out.push({ tipo: 'agente', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${falhas} falhas do agente nos últimos ${cfg.janela_min} min. Pode ser cota ou gasto da OpenAI.` });
   if (!fora && Number(lembretes) >= 1) out.push({ tipo: 'lembrete', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(lembretes)} lembrete(s) de 24 h não saíram nos últimos ${cfg.repetir_min} min. Confira o n8n (bv-mensagens) e o Chat Master.` });
+  if (!fora && envios && Number(envios.total) >= cfg.envio_limiar) out.push({ tipo: 'envio', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(envios.total)} resposta(s) do agente não chegaram ao cliente nos últimos ${cfg.repetir_min} min, ${Number(envios.escrita)} em turno com escrita na agenda. Confira o Chat Master e os atendimentos.` });
   return out.map((a) => ({ ...a, reserva: fora }));
 }
 
+// envio: 1 min de folga na repeticao, para o atraso de milissegundos de uma rodada nao empurrar a falha para fora da janela de leitura (repetir_min).
 // estado: staticData do workflow ({ultimo: {tipo: ms}, whatsappVoltou}). Repete o mesmo tipo so depois de repetir_min.
 // WhatsApp fora do ar: um alerta por queda (owner, 2026-11-22: a conexao pode ficar fora por decisao dele); so volta a
 // alertar depois de a conexao ser vista no ar de novo (conexao: bvAlertaConexao desta rodada).
@@ -33,7 +37,7 @@ function bvAlertaFiltrar(alertas, estado, agoraMs, cfg, conexao) {
   if (conexao === 'CONNECTED') estado.whatsappVoltou = true;
   return alertas.filter((a) => {
     const t = estado.ultimo[a.tipo];
-    if (t && (agoraMs - t < cfg.repetir_min * 60000 || (a.tipo === 'whatsapp' && !estado.whatsappVoltou))) return false;
+    if (t && (agoraMs - t < cfg.repetir_min * 60000 - (a.tipo === 'envio' ? 60000 : 0) || (a.tipo === 'whatsapp' && !estado.whatsappVoltou))) return false;
     estado.ultimo[a.tipo] = agoraMs;
     if (a.tipo === 'whatsapp') estado.whatsappVoltou = false;
     return true;

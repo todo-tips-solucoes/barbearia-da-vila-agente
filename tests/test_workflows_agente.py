@@ -397,10 +397,10 @@ class EntregarRajadaAgente(unittest.TestCase):
             self.assertNotIn("queueId: '0'", t, f)
             self.assertNotRegex(t, r"whatsappId: '1[0-9]{2}'", f)
         prod = json.load(open(os.path.join(RAIZ, "config", "ambientes", "producao.json"), encoding="utf-8"))
-        self.assertEqual((prod["chatmaster"], prod["handoff"]["setor_id"], prod["handoff"]["whatsapp_id"]), ({"whatsapp_id": "159", "queue_id": "107", "user_id": "234", "etiquetas": {"confirmado": 534, "cancelado": 535}}, 106, "159"))  # owner, 2026-11-15: 106 Atendimento (humano), 107 Atendimento Agente
+        self.assertEqual((prod["chatmaster"], prod["handoff"]["setor_id"], prod["handoff"]["whatsapp_id"]), ({"whatsapp_id": "159", "timeout_ms": 20000, "queue_id": "107", "user_id": "234", "etiquetas": {"confirmado": 534, "cancelado": 535}}, 106, "159"))  # owner, 2026-11-15: 106 Atendimento (humano), 107 Atendimento Agente
         self.assertNotEqual(prod["credenciais"]["chatmaster"], integ_cred := json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))["credenciais"]["chatmaster"])  # 159 e de outra conta
         integ = json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))
-        self.assertEqual((integ["chatmaster"], integ["handoff"]["setor_id"]), ({"whatsapp_id": "145", "queue_id": "0", "user_id": "100", "etiquetas": {"confirmado": 0, "cancelado": 0}}, 78))
+        self.assertEqual((integ["chatmaster"], integ["handoff"]["setor_id"]), ({"whatsapp_id": "145", "timeout_ms": 20000, "queue_id": "0", "user_id": "100", "etiquetas": {"confirmado": 0, "cancelado": 0}}, 78))
         self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}} }", ler("workflows/shared/config.js"))
 
     def test_corrida_nao_repete_resposta(self):  # atendimentos de 2026-11-15: respostas duplicadas
@@ -721,7 +721,12 @@ class EntregarRajadaAgente(unittest.TestCase):
         alerta = json.loads(ler("workflows/bv-alerta.json"))
         qa = next(n for n in alerta["nodes"] if n["name"] == "Checar banco")["parameters"]["query"]
         self.assertTrue(qa.endswith("FROM falhas_agente WHERE motivo = 'agente_falhou' AND criado_em > now() - make_interval(mins => $1::int)"))
-        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 1)  # a unica leitura da tabela no alerta
+        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 2)  # leituras da tabela no alerta: agente_falhou e (P3) envio_falhou, esta numa subconsulta so
+        self.assertIn("motivo = 'envio_falhou'", qa)
+        self.assertIn("operacao LIKE '%com_escrita'", qa)
+        self.assertIn("{{BV:alerta.envio_falhou_limiar}}", json.dumps(alerta))
+        for amb in ("producao", "integracao"):
+            self.assertEqual(json.loads(ler(f"config/ambientes/{amb}.json"))["alerta"]["envio_falhou_limiar"], 1)
         self.assertEqual(self.texto.count("agente|sem_lastro"), 1)
         # e os smokes do TESTE que contam falhas por contato nao contam o registro (nao e falha): um ajudante so, e a consulta solta
         sm = ler("scripts/smoke-agente.py")
@@ -731,6 +736,7 @@ class EntregarRajadaAgente(unittest.TestCase):
 
     def test_envio_por_posicao(self):  # 5.2.1 / 5.2.3
         self.assertIn("const lista = m.tipo === 'lista' ? JSON.stringify((m.opcoes || []).map((o) => ({ id: o.id, rotulo: o.rotulo }))) : null;", self.nos["Saidas"]["parameters"]["jsCode"])
+        exprs = []
         for n in range(1, 5):
             self.assertIn("ON CONFLICT (mensagem_id_canal) DO NOTHING", self.nos[f"Gravar saida {n}"]["parameters"]["query"])
             # item 26: os itens da lista enviada ficam em mensagens.lista
@@ -741,6 +747,22 @@ class EntregarRajadaAgente(unittest.TestCase):
                 self.assertIn(b, self._destinos(a)[0], (a, b))
             self.assertIn(f"Falha envio {n}", self._destinos(f"Enviado {n}?")[1])
             self.assertEqual(self._destinos(f"Falha envio {n}")[0], ["Concluir falhou"])
+            # P3 (08/12): resposta nao entregue sai do historico e encerra a proposta do turno; as quatro consultas sao um molde so (muda so o N)
+            q = self.nos[f"Falha envio {n}"]["parameters"]["query"]
+            self.assertEqual(q, self.nos["Falha envio 1"]["parameters"]["query"])
+            self.assertIn("UPDATE propostas SET estado = 'substituida', atualizada_em = now() WHERE contato_id = $1::bigint AND turno_id = $2::uuid AND estado = 'pendente'", q)
+            # 7.1: so a falha certa (HTTP fora de 2xx, $5 = status) apaga a saida; sem resposta ela pode ter chegado e fica
+            self.assertIn("DELETE FROM mensagens WHERE $5::text <> '' AND contato_id = $1::bigint AND mensagem_id_canal = 'out-' || $2::text || '-' || $3::text", q)
+            self.assertIn("estado IN ('executada', 'parcial', 'incerta') AND atualizada_em >= (SELECT iniciado_em FROM turnos WHERE turno_id = $2::uuid)", q)
+            self.assertIn("'|com_escrita'", q)
+            rep = self.nos[f"Falha envio {n}"]["parameters"]["options"]["queryReplacement"]
+            self.assertIn(f"$('Gatilho').first().json.turno_id, '{n}', ", rep)
+            self.assertIn(f"$('Enviar {n}')", rep)
+            self.assertNotIn("Enviar " + str(n % 4 + 1), rep)
+            # a causa gravada em falhas_agente.code: as quatro expressoes sao a mesma (muda so o N) e o corte e o do bvGErro
+            exprs.append(rep.replace(f"'{n}'", "'N'").replace(f"$('Enviar {n}')", "$('Enviar N')"))
+            self.assertEqual(self.nos[f"Enviar {n}"]["parameters"]["options"]["timeout"], "{{BV:NUM:chatmaster.timeout_ms}}")
+            self.assertEqual(self.nos[f"Digitando {n}"]["parameters"]["options"]["timeout"], "{{BV:NUM:graces.timeout_ms}}")
             for http in (f"Digitando {n}", f"Enviar {n}"):
                 p = self.nos[http]["parameters"]
                 self.assertIs(p["sendQuery"], False)
@@ -748,6 +770,15 @@ class EntregarRajadaAgente(unittest.TestCase):
                 self.assertEqual(self.nos[http]["credentials"]["httpHeaderAuth"]["id"], "{{BV:credenciais.chatmaster}}")
             # contato simulado nunca chega ao HTTP: so a saida "real" (0) de Simulado vai ao digitando
             self.assertNotIn(f"Enviar {n}", self._destinos(f"Simulado {n}?")[1])
+        self.assertEqual(len(set(exprs)), 1, exprs)
+        corte = ".replace(/[^\\w.-]/g, '').slice(0, 60)"
+        self.assertIn(corte, exprs[0])
+        self.assertIn(corte.replace("'", "'"), ler("workflows/shared/graces.js").split("function bvGErro")[1].split("\n")[3])
+        # a lista de estados de escrita e a mesma na falha de envio e no Reler opcoes (escrita do turno)
+        lista = lambda q: re.search(r"estado IN \(('executada'[^)]*'incerta')\)", q).group(1)
+        self.assertEqual(lista(self.nos["Falha envio 1"]["parameters"]["query"]), lista(self.nos["Reler opcoes"]["parameters"]["query"]))
+        for amb in ("producao", "integracao"):
+            self.assertEqual(json.loads(ler(f"config/ambientes/{amb}.json"))["chatmaster"]["timeout_ms"], 20000)
         js = self.nos["Saidas"]["parameters"]["jsCode"]
         # texto e lista saem dos montadores de shared/mensagens.js (um lugar so decide endpoint, numero e ticket); aqui so o "digitando"
         self.assertEqual(js.count("whatsappId: cm.wid"), 1)
@@ -759,6 +790,17 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertNotIn("openTicket", js)  # a decisao sobre o ticket mora no montador
         self.assertIn("const simulado = bvSimulado(g.telefone);", js)  # so contato de escrita recebe de verdade (shared/config.js)
         self.assertNotIn("1.", self.nos["Compor"]["parameters"]["jsCode"].split("OPCOES")[0])  # sem lista numerada em texto
+
+    def test_concluir_falhou_atualiza_o_relogio_da_sessao(self):  # P3: sem isso o turno seguinte podia cair em sessao nova
+        clausula = "ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now()"
+        qf = self.nos["Concluir falhou"]["parameters"]["query"]
+        self.assertIn(clausula, qf)
+        self.assertIn(clausula, self.nos["Concluir turno"]["parameters"]["query"])
+        self.assertIn("estado = 'falhou'", qf)
+        self.assertIn("INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now())", qf)
+        # turno que falhou, reentregue com o mesmo turno_id, nao roda de novo: Registrar turno -> novo = 0 -> Responder repetido, qualquer estado
+        self.assertIn("ON CONFLICT (turno_id) DO NOTHING", self.nos["Registrar turno"]["parameters"]["query"])
+        self.assertEqual(self._destinos("Ja tratado?")[0], ["Responder repetido"])
 
     def test_node_syntax_dos_code_nodes(self):
         if not shutil.which("node"):

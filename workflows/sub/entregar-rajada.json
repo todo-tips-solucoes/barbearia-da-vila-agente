@@ -1550,7 +1550,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE turnos SET estado = 'falhou', concluido_em = now() WHERE turno_id = $1::uuid AND estado = 'em_andamento'",
+        "query": "WITH t AS (UPDATE turnos SET estado = 'falhou', concluido_em = now() WHERE turno_id = $1::uuid AND estado = 'em_andamento' RETURNING 1) INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now() RETURNING 1",
         "options": {
           "queryReplacement": "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id] }}"
         }
@@ -1770,7 +1770,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Saidas').first().json.reqs[0].envio.body) }}",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
@@ -1832,9 +1832,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO falhas_agente (tipo, motivo, operacao, status_http, contato_id) VALUES ('chatmaster', 'envio_falhou', $2::text, NULLIF($3::text, '')::int, $1::bigint)",
+        "query": "WITH p AS (UPDATE propostas SET estado = 'substituida', atualizada_em = now() WHERE contato_id = $1::bigint AND turno_id = $2::uuid AND estado = 'pendente' RETURNING 1), m AS (DELETE FROM mensagens WHERE $5::text <> '' AND contato_id = $1::bigint AND mensagem_id_canal = 'out-' || $2::text || '-' || $3::text RETURNING 1) INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'chatmaster', 'envio_falhou', 'enviar_' || $3::text || CASE WHEN EXISTS (SELECT 1 FROM propostas WHERE contato_id = $1::bigint AND estado IN ('executada', 'parcial', 'incerta') AND atualizada_em >= (SELECT iniciado_em FROM turnos WHERE turno_id = $2::uuid)) THEN '|com_escrita' ELSE '' END, NULLIF($4::text, ''), NULLIF($5::text, '')::int, $1::bigint",
         "options": {
-          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, 'enviar_1', String($('Enviar 1').first().json.statusCode || '')] }}"
+          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, $('Gatilho').first().json.turno_id, '1', (() => { const e = $('Enviar 1').first().json.error; return String(e && typeof e === 'object' ? (e.code || e.message || '') : (e || '')).replace(/[^\\w.-]/g, '').slice(0, 60); })(), String($('Enviar 1').first().json.statusCode || '')] }}"
         }
       },
       "id": "f4a2c300-ca34-5fba-a147-dcb5375fb386",
@@ -2039,7 +2039,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Saidas').first().json.reqs[1].envio.body) }}",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
@@ -2101,9 +2101,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO falhas_agente (tipo, motivo, operacao, status_http, contato_id) VALUES ('chatmaster', 'envio_falhou', $2::text, NULLIF($3::text, '')::int, $1::bigint)",
+        "query": "WITH p AS (UPDATE propostas SET estado = 'substituida', atualizada_em = now() WHERE contato_id = $1::bigint AND turno_id = $2::uuid AND estado = 'pendente' RETURNING 1), m AS (DELETE FROM mensagens WHERE $5::text <> '' AND contato_id = $1::bigint AND mensagem_id_canal = 'out-' || $2::text || '-' || $3::text RETURNING 1) INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'chatmaster', 'envio_falhou', 'enviar_' || $3::text || CASE WHEN EXISTS (SELECT 1 FROM propostas WHERE contato_id = $1::bigint AND estado IN ('executada', 'parcial', 'incerta') AND atualizada_em >= (SELECT iniciado_em FROM turnos WHERE turno_id = $2::uuid)) THEN '|com_escrita' ELSE '' END, NULLIF($4::text, ''), NULLIF($5::text, '')::int, $1::bigint",
         "options": {
-          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, 'enviar_2', String($('Enviar 2').first().json.statusCode || '')] }}"
+          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, $('Gatilho').first().json.turno_id, '2', (() => { const e = $('Enviar 2').first().json.error; return String(e && typeof e === 'object' ? (e.code || e.message || '') : (e || '')).replace(/[^\\w.-]/g, '').slice(0, 60); })(), String($('Enviar 2').first().json.statusCode || '')] }}"
         }
       },
       "id": "b39643ba-b20e-5739-9fbd-9e1c42e9805e",
@@ -2308,7 +2308,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Saidas').first().json.reqs[2].envio.body) }}",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
@@ -2370,9 +2370,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO falhas_agente (tipo, motivo, operacao, status_http, contato_id) VALUES ('chatmaster', 'envio_falhou', $2::text, NULLIF($3::text, '')::int, $1::bigint)",
+        "query": "WITH p AS (UPDATE propostas SET estado = 'substituida', atualizada_em = now() WHERE contato_id = $1::bigint AND turno_id = $2::uuid AND estado = 'pendente' RETURNING 1), m AS (DELETE FROM mensagens WHERE $5::text <> '' AND contato_id = $1::bigint AND mensagem_id_canal = 'out-' || $2::text || '-' || $3::text RETURNING 1) INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'chatmaster', 'envio_falhou', 'enviar_' || $3::text || CASE WHEN EXISTS (SELECT 1 FROM propostas WHERE contato_id = $1::bigint AND estado IN ('executada', 'parcial', 'incerta') AND atualizada_em >= (SELECT iniciado_em FROM turnos WHERE turno_id = $2::uuid)) THEN '|com_escrita' ELSE '' END, NULLIF($4::text, ''), NULLIF($5::text, '')::int, $1::bigint",
         "options": {
-          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, 'enviar_3', String($('Enviar 3').first().json.statusCode || '')] }}"
+          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, $('Gatilho').first().json.turno_id, '3', (() => { const e = $('Enviar 3').first().json.error; return String(e && typeof e === 'object' ? (e.code || e.message || '') : (e || '')).replace(/[^\\w.-]/g, '').slice(0, 60); })(), String($('Enviar 3').first().json.statusCode || '')] }}"
         }
       },
       "id": "07d9f78e-3a7b-5319-81a2-ecf1329f314b",
@@ -2577,7 +2577,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Saidas').first().json.reqs[3].envio.body) }}",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
@@ -2639,9 +2639,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO falhas_agente (tipo, motivo, operacao, status_http, contato_id) VALUES ('chatmaster', 'envio_falhou', $2::text, NULLIF($3::text, '')::int, $1::bigint)",
+        "query": "WITH p AS (UPDATE propostas SET estado = 'substituida', atualizada_em = now() WHERE contato_id = $1::bigint AND turno_id = $2::uuid AND estado = 'pendente' RETURNING 1), m AS (DELETE FROM mensagens WHERE $5::text <> '' AND contato_id = $1::bigint AND mensagem_id_canal = 'out-' || $2::text || '-' || $3::text RETURNING 1) INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'chatmaster', 'envio_falhou', 'enviar_' || $3::text || CASE WHEN EXISTS (SELECT 1 FROM propostas WHERE contato_id = $1::bigint AND estado IN ('executada', 'parcial', 'incerta') AND atualizada_em >= (SELECT iniciado_em FROM turnos WHERE turno_id = $2::uuid)) THEN '|com_escrita' ELSE '' END, NULLIF($4::text, ''), NULLIF($5::text, '')::int, $1::bigint",
         "options": {
-          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, 'enviar_4', String($('Enviar 4').first().json.statusCode || '')] }}"
+          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, $('Gatilho').first().json.turno_id, '4', (() => { const e = $('Enviar 4').first().json.error; return String(e && typeof e === 'object' ? (e.code || e.message || '') : (e || '')).replace(/[^\\w.-]/g, '').slice(0, 60); })(), String($('Enviar 4').first().json.statusCode || '')] }}"
         }
       },
       "id": "ee4febab-e4e3-586f-bb93-4666286138ad",
