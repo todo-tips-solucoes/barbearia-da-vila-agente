@@ -788,6 +788,7 @@ class FilaHumana(unittest.TestCase):
         p = nos["Filas paradas"]["parameters"]
         self.assertIn("(NOT $4::boolean OR c.fila_ultima_de = 'equipe')", p["query"])  # a chave so_respondido restringe a quem a equipe respondeu
         self.assertIn("coalesce(c.fila_ultima_de, '') AS ultima_de", p["query"])
+        self.assertIn("WHEN m.tipo = 'outro' THEN '[sem_leitura]' ELSE '?' END AS t", p["query"])  # 09/12: midia sem leitura tem marcador proprio; audio e imagem seguem '?'
         g = nos["Gravar encerramento"]["parameters"]
         # owner, 2026-11-17: encerra tambem com o cliente por ultimo, e so nesse caso o cliente e avisado (pela cadeia de aviso do vigia)
         self.assertIn("WHERE $2::int BETWEEN 200 AND 299 AND $3::text = 'cliente'", g["query"])

@@ -714,11 +714,16 @@ function bvMSoAgradeceu(textos, confirma) { // confirma: confirmacao tambem cont
 // agente retoma a conversa? (owner, 2026-11-25: o texto fixo "a equipe nao conseguiu te responder" saiu.) Encerra calado quando a
 // equipe respondeu e, depois dela, o cliente so agradeceu, se despediu ou confirmou. Na duvida retoma: equipe que nunca respondeu
 // (o pedido dele ficou sem atendimento), pergunta, pedido, numero, midia.
+const BVM_SEM_LEITURA = '[sem_leitura]'; // marcador do SQL do vigia (tipo 'outro': figurinha, video, documento); PROD 09/12, 7130: a figurinha de 1h antes reabriu a conversa
 function bvMRetomaFila(l) {
   if (!l) return false;
   if (l.equipe_respondeu !== true) return true;
   let d = l.depois;
   try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { return true; }
+  if (Array.isArray(d) && d.includes(BVM_SEM_LEITURA)) { // so mídia sem leitura (lista vazia depois do filtro): encerra calado
+    d = d.filter((t) => t !== BVM_SEM_LEITURA);
+    if (!d.length) return false;
+  }
   return !bvMSoAgradeceu(d, true);
 }
 

@@ -623,6 +623,13 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.equal(A({ equipe_respondeu: false, depois: '["Obrigado!"]' }), true); // a equipe nunca respondeu
   assert.equal(A({ equipe_respondeu: true, depois: '["Beleza","?"]' }), true); // midia, pergunta ou texto longo chegam como "?"
   assert.equal(A({ equipe_respondeu: true, depois: '[]' }), true);
+  // PROD, 09/12: figurinha, video ou documento (tipo outro) depois da equipe nao reabre a conversa; audio e imagem ('?') continuam retomando
+  assert.equal(A({ equipe_respondeu: true, depois: '["[sem_leitura]","[sem_leitura]"]' }), false);
+  assert.equal(A({ equipe_respondeu: true, depois: '["[sem_leitura]","Obrigado"]' }), false);
+  assert.equal(A({ equipe_respondeu: true, depois: '["[sem_leitura]","Tem horário amanhã"]' }), true);
+  assert.equal(A({ equipe_respondeu: true, depois: '["[sem_leitura]","?"]' }), true);
+  assert.equal(A({ equipe_respondeu: false, depois: '["[sem_leitura]"]' }), true); // a equipe nunca respondeu
+  assert.equal(A({ equipe_respondeu: true, depois: '["?"]' }), true);
   assert.equal(A({ equipe_respondeu: true, depois: 'x' }), true); // JSON invalido: avisa
   assert.equal(A({ equipe_respondeu: 'true', depois: '["ok"]' }), true); // so o booleano do banco vale
   console.log('mensagens.test.js encerramento da fila humana ok');
