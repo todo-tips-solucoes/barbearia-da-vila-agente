@@ -243,7 +243,7 @@
     "setor_id": 78,
     "whatsapp_id": "145",
     "encerrar_ativo": false,
-    "encerrar_apos_min": 30,
+    "encerrar_apos_min": 60,
     "encerrar_so_respondido": false,
     "silencio_por_fila": true,
     "segurar_lembretes": false,

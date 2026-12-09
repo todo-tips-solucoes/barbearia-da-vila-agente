@@ -3787,6 +3787,10 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual(resumo(plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ toque_cadastro: `1@${EM}` }) })), HOJE); // outra opcao
   assert.deepEqual(resumo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: `1@${EM}`, futuros: [{ idAgenda: 'x', horaInicio: `${D}T09:00:00` }] }) })), HOJE); // janela
 
+  // turno de retorno (08/12): a prova guardada antes da equipe nao vale; o agendamento sai pelo resumo
+  assert.deepEqual(resumo(plano({ toque: undefined, turno_id: T2 }, { pedido: ped({ toque_cadastro: `1@${EM}`, retorno: T2 }) })), HOJE);
+  assert.equal(passo(plano({ toque: undefined, turno_id: T2 }, { pedido: ped({ toque_cadastro: `1@${EM}`, retorno: 'T0' }) }), [ok([])]).reqs.length, 3); // retorno de outro turno: vale
+
   // 1) agendar: leitura do pacote -> revalidacao -> POST -> feito, tudo numa chamada; a proposta nasce ja executada
   let p = plano();
   assert.deepEqual(p.reqs.map((q) => q.path), ['/agenda/pacotes']);
