@@ -686,7 +686,7 @@ function bvgSemRetransferir(r, pedido, turnoId) {
 function bvGPlano(i, ctx0, cfg) { return bvgSemRetransferir(bvgPlanoUm(i, ctx0, cfg), ctx0 && ctx0.pedido, i && i.turno_id); }
 function bvgPlanoUm(i, ctx0, cfg) {
   const ctx = { pedido: (ctx0 && ctx0.pedido) || {}, opcoes: (ctx0 && ctx0.opcoes) || {}, proposta: ctx0 && ctx0.proposta, info: ctx0 && ctx0.info, pendente: ctx0 && ctx0.pendente, dia: (ctx0 && ctx0.dia) || {}, rodizio: bvgRodizio(ctx0, cfg),
-    agoraMs: Number(ctx0 && ctx0.agora_ms), recusaMin: cfg.recusaJanelaMin }; // relogio e janela so para a validade da recusa de presenca (bvgRecusado)
+    agoraMs: Number(ctx0 && ctx0.agora_ms), recusaMin: cfg.recusaJanelaMin }; // relogio (a recusa de presenca, bvgRecusado, e a renovacao da proposta vencida, bvgRenovar) e a janela da recusa
   const st = { in: i, ctx, meta: { op: i.operacao } };
   const chamar = (reqs, meta = {}) => ({ reqs, st: { ...st, meta: { ...st.meta, ...meta } } });
   const idCliente = ctx.pedido.idCliente;
@@ -1179,21 +1179,21 @@ function bvgFase1(i, ctx, cfg, chamar) {
 
 // P8c (09/12): o sim a uma proposta que so VENCEU POR TEMPO nunca executa: renova. Cria a proposta nova (o efeito proposta_nova da fase 1)
 // e devolve o resumo para ele confirmar de novo; nada e escrito. Fica na proposta_expirada (refaz a fase 1) quando: a fala nao a
-// executaria (a ferramenta nao a reivindica, ou o sim_geral falta), a equipe passou depois dela (info.equipe; sem ele, nao renova), o dia e a hora ja
-// passaram (ou nao da para saber: sem relogio ou sem horario, nao renova) ou nao ha resumo. Antes de renovar valem as barreiras da escrita
+// executaria (a ferramenta nao a reivindica, ou o sim_geral falta), a equipe passou depois dela (info.sem_equipe; sem ele, nao renova), o dia e a hora ja
+// passaram (ou nao da para saber: sem relogio, sem horario, horario fora do padrao ou conjunto vazio, nao renova) ou nao ha resumo. Antes de renovar valem as barreiras da escrita
 // (bvgBarreirasProposta: cancelar_dito, equipe, Jayme, segunda vez, barbeiro de teste); a que recusar sai no lugar do resumo.
-// shortcut: o relogio de Sao Paulo e UTC-3 fixo (sem horario de verao desde 2019), upgrade se o Brasil voltar a ter.
+// O horario passa pelo relogio de SP de shared/mensagens.js (bvMParseLocal + bvMLocalParaInstante): formato fora do padrao ("9:00") da NaN e fecha.
 const bvgInicioDe = (x) => (x && x.data && x.hora ? `${x.data}T${x.hora}` : String((x && x.horaInicio) || '').slice(0, 16));
+const bvgFuturo = (x, agoraMs) => { const n = bvMParseLocal(bvgInicioDe(x)); return Number.isFinite(n) && bvMLocalParaInstante(n) > agoraMs; };
 function bvgRenovar(i, ctx, cfg, f) {
   const d = f.dados, itens = d && Array.isArray(d.itens) ? d.itens : [d];
-  const agora = Number.isFinite(ctx.agoraMs) ? new Date(ctx.agoraMs - 3 * 3600000).toISOString().slice(0, 16) : null;
   const executaria = f.acao && String(i.acoes || '').split(',').includes(f.acao) && !(i.operacao === 'cancelar' && !/^cancelar/.test(f.acao) && !i.sim_geral);
-  if (!executaria || f.equipe !== false || !d || !d.resumo || !agora || !itens.every((x) => bvgInicioDe(x) > agora)) return null;
+  if (!executaria || f.sem_equipe !== true || !d || !d.resumo || !(ctx.agoraMs > 0) || !itens.length || !itens.every((x) => bvgFuturo(x, ctx.agoraMs))) return null;
   const p = { id: i.proposta_id, acao: f.acao, dados: d };
   const barra = bvgBarreirasProposta(i, ctx, cfg, p);
   if (barra) return barra;
   const falha = { motivo: 'graces|proposta_renovada', operacao: i.operacao, code: 'proposta_renovada', status: 0, trace: null };
-  const r = /^cancelar/.test(f.acao) ? bvgCancDireto(f.acao, d, d.resumo, d.pacote)
+  const r = /^cancelar/.test(f.acao) ? bvgCancDireto(f.acao, d, d.resumo, d.pacote || itens.some((x) => x && x.pacote))
     : bvgFim({ ok: true, aguardando_confirmacao: true, resumo: d.resumo, orientacao: `a confirmação anterior venceu e o sim dele não a executa: nada foi feito na agenda. Mande o resumo de novo, como veio, e peça a confirmação em uma frase; com o sim, chame ${i.operacao} só com o proposta_id` }, { proposta_nova: { acao: f.acao, dados: d, resumo: d.resumo } });
   return { final: { ...r.final, efeitos: { ...r.final.efeitos, falha } } };
 }
@@ -1225,7 +1225,7 @@ function bvgBarreirasProposta(i, ctx, cfg, p) {
   if (!/^cancelar/.test(p.acao) && ((/^(agendar|trocar_servico)/.test(p.acao) && bvgDaEquipe(ctx)) || [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => bvBarbeiroHumano(x && { idProfissional: x.idProfissional, apelido: x.barbeiro }, cfg.humanos)))) {
     return bvgFim(bvgRecusa('barbeiro_humano', 'esse agendamento só a equipe faz; chame transferir_atendimento'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_humano' } } });
   }
-  if (p.acao !== 'cancelar' && bvSegundaVez(d.servico)) return bvgFim(bvgNaoOferecido(), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'servico_nao_oferecido' } } });
+  if (!/^cancelar/.test(p.acao) && [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => x && bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido(), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'servico_nao_oferecido' } } });
   const real = cfg.ambiente === 'producao' && !!cfg.escritaLiberada;
   // PROD liberada: escreve no barbeiro da proposta e nunca no de teste; PROD fechada: defesa extra, a escrita so vai ao de teste
   if (real && !/^cancelar/.test(p.acao) && [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => x && x.idProfissional === cfg.testeId)) {
@@ -1277,7 +1277,6 @@ function bvgFase2(i, ctx, cfg, chamar) {
   // nome do cliente nos lembretes (owner, 2026-11-15)
   const meta = { fase2: true, proposta: p, prof, redir, nome: String(ctx.pedido.cliente_nome || '') };
   if (p.acao === 'agendar_conjunto') {
-    if ((d.itens || []).some((x) => bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido(), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'servico_nao_oferecido' } } });
     const svs = bvgServicosDe(d.itens.filter((x) => x.pacote));
     return chamar([...bvgReqsLivre(d.itens.map((x) => ({ idServico: x.idServico, idProfissional: bvgProfDe(x, meta), data: x.data }))), ...svs.map((sv) => bvgReqPacote(d.idCliente, sv))], { ...meta, etapa: 'reval_c', res: [], svs });
   }
