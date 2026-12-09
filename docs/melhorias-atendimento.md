@@ -2067,6 +2067,13 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 - **Ordem:** só entra na `develop` depois do P3; a renovação da proposta vencida é o P8c, sobre P8a e P8b.
 - **Resto não coberto:** conversa que foi para a fila humana sem transferência do agente e sem a equipe falar, devolvida pelo vigia; medido por `proposta_expirada` e pela leitura dos chamados. A ausência automática do aparelho da loja (`equipe-`) depois do resumo invalida a proposta (lado seguro; some com o P9).
 
+### P8c: o sim a uma proposta vencida renova o resumo (`docs/specs/proposta-vencida-renova/`)
+
+- **Causa:** o "sim" a um resumo vencido devolvia `proposta_expirada` e o modelo refazia a fase 1 por conta própria (D4 do plano pós-deploy: renovar).
+- **Correção:** `bvgRenovar` (`shared/graces.js`, chamada pelo `bvgFase2` no lugar do `proposta_expirada`): proposta vencida por tempo, da mesma ferramenta, com fala que a executaria, vira proposta nova (`proposta_nova`; no cancelar, pelo `bvgCancDireto`) e devolve o resumo; nada é escrito. Antes valem as barreiras da escrita, agora numa função só (`bvgBarreirasProposta`, a mesma da fase 2): `cancelar_dito`, equipe, Jayme, segunda vez e barbeiro de teste. Data e hora passadas, resumo ausente, falta do relógio e proposta invalidada pela equipe seguem no `proposta_expirada`. O `Contexto` ganhou duas colunas na `info` (`dados` e `sem_equipe`, esta com o mesmo critério da guarda do P8b). Registra `graces|proposta_renovada`. R72.
+- **Resto:** só renova a proposta que a retomada não manteve nem a equipe invalidou; a renovada vale 120 min como qualquer outra. A renovação só é alcançável com a sessão ainda viva (o cliente escreveu outra coisa depois do resumo, e a proposta passou de 120 min): sem isso a sessão (`conversa.janela_recencia_min`, 120) vence antes da proposta, o pedido é zerado e o modelo nem tem o `proposta_id`; o R72 usa uma pergunta neutra no meio.
+- **Rollback:** republicar `bv-graces`.
+
 ### Limites e o que ficou fora
 
 - **R57 não existe:** a mensagem cruzada depois do pedido do número não tem roteiro, porque a suíte não simula a corrida. Ela é coberta por teste unitário (175681).

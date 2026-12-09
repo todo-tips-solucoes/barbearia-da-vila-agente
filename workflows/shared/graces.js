@@ -686,7 +686,7 @@ function bvgSemRetransferir(r, pedido, turnoId) {
 function bvGPlano(i, ctx0, cfg) { return bvgSemRetransferir(bvgPlanoUm(i, ctx0, cfg), ctx0 && ctx0.pedido, i && i.turno_id); }
 function bvgPlanoUm(i, ctx0, cfg) {
   const ctx = { pedido: (ctx0 && ctx0.pedido) || {}, opcoes: (ctx0 && ctx0.opcoes) || {}, proposta: ctx0 && ctx0.proposta, info: ctx0 && ctx0.info, pendente: ctx0 && ctx0.pendente, dia: (ctx0 && ctx0.dia) || {}, rodizio: bvgRodizio(ctx0, cfg),
-    agoraMs: Number(ctx0 && ctx0.agora_ms), recusaMin: cfg.recusaJanelaMin }; // relogio e janela so para a validade da recusa de presenca (bvgRecusado)
+    agoraMs: Number(ctx0 && ctx0.agora_ms), recusaMin: cfg.recusaJanelaMin }; // relogio (a recusa de presenca, bvgRecusado, e a renovacao da proposta vencida, bvgRenovar) e a janela da recusa
   const st = { in: i, ctx, meta: { op: i.operacao } };
   const chamar = (reqs, meta = {}) => ({ reqs, st: { ...st, meta: { ...st.meta, ...meta } } });
   const idCliente = ctx.pedido.idCliente;
@@ -1177,6 +1177,63 @@ function bvgFase1(i, ctx, cfg, chamar) {
   return bvgDecisaoCanc({ ok: true, aguardando_confirmacao: true, sugerir_remarcar: true, resumo, ...(agAnt.pacote ? { pacote: BVG_ORIENT_PACOTE } : {}) }, { proposta_nova: { acao: 'cancelar', dados: { ...agAnt, servico: ag.servico, barbeiro: ag.profissional, resumo }, resumo } }, cfg);
 }
 
+// P8c (09/12): o sim a uma proposta que so VENCEU POR TEMPO nunca executa: renova. Cria a proposta nova (o efeito proposta_nova da fase 1)
+// e devolve o resumo para ele confirmar de novo; nada e escrito. Fica na proposta_expirada (refaz a fase 1) quando: a fala nao a
+// executaria (a ferramenta nao a reivindica, ou o sim_geral falta), a equipe passou depois dela (info.sem_equipe; sem ele, nao renova), o dia e a hora ja
+// passaram (ou nao da para saber: sem relogio, sem horario, horario fora do padrao ou conjunto vazio, nao renova) ou nao ha resumo. Antes de renovar valem as barreiras da escrita
+// (bvgBarreirasProposta: cancelar_dito, equipe, Jayme, segunda vez, barbeiro de teste); a que recusar sai no lugar do resumo.
+// O horario passa pelo relogio de SP de shared/mensagens.js (bvMParseLocal + bvMLocalParaInstante): formato fora do padrao ("9:00") da NaN e fecha.
+const bvgInicioDe = (x) => (x && x.data && x.hora ? `${x.data}T${x.hora}` : String((x && x.horaInicio) || '').slice(0, 16));
+const bvgFuturo = (x, agoraMs) => { const n = bvMParseLocal(bvgInicioDe(x)); return Number.isFinite(n) && bvMLocalParaInstante(n) > agoraMs; };
+function bvgRenovar(i, ctx, cfg, f) {
+  const d = f.dados, itens = d && Array.isArray(d.itens) ? d.itens : [d];
+  const executaria = f.acao && String(i.acoes || '').split(',').includes(f.acao) && !(i.operacao === 'cancelar' && !/^cancelar/.test(f.acao) && !i.sim_geral);
+  if (!executaria || f.sem_equipe !== true || !d || !d.resumo || !(ctx.agoraMs > 0) || !itens.length || !itens.every((x) => bvgFuturo(x, ctx.agoraMs))) return null;
+  const p = { id: i.proposta_id, acao: f.acao, dados: d };
+  const barra = bvgBarreirasProposta(i, ctx, cfg, p);
+  if (barra) return barra;
+  const falha = { motivo: 'graces|proposta_renovada', operacao: i.operacao, code: 'proposta_renovada', status: 0, trace: null };
+  const r = /^cancelar/.test(f.acao) ? bvgCancDireto(f.acao, d, d.resumo, d.pacote || itens.some((x) => x && x.pacote))
+    : bvgFim({ ok: true, aguardando_confirmacao: true, resumo: d.resumo, orientacao: `a confirmação anterior venceu e o sim dele não a executa: nada foi feito na agenda. Mande o resumo de novo, como veio, e peça a confirmação em uma frase; com o sim, chame ${i.operacao} só com o proposta_id` }, { proposta_nova: { acao: f.acao, dados: d, resumo: d.resumo } });
+  return { final: { ...r.final, efeitos: { ...r.final.efeitos, falha } } };
+}
+
+// As barreiras de escrita da proposta reivindicada (cancelar_dito, sim_geral, equipe e Jayme, segunda vez, barbeiro de teste): da fase 2
+// e da renovacao da proposta vencida (P8c), que passa pelas mesmas. -> recusa pronta, ou null quando nada barra.
+function bvgBarreirasProposta(i, ctx, cfg, p) {
+  const d = p.dados || {};
+  // Proposta de cancelar que nasceu com a lista "Remarcar / Cancelar mesmo" (cancelar comum, varios de uma vez, recusa do lembrete, e
+  // toda proposta anterior a esta versao: so a da pergunta direta leva sim_basta): ela fica pendente enquanto o cliente remarca, e
+  // "ok, segunda então" ou "pode ser às 20" passavam na barreira do sim; se o modelo chamasse cancelar, o horario era apagado no meio
+  // da remarcacao (27/11). So o cancelamento dito a executa. A recusa encerra a proposta e marca os agendamentos (decisao_vista): a
+  // fase 1 seguinte deles sai pela pergunta direta, em que o sim basta, e a lista de decisao nao volta.
+  if (/^cancelar/.test(p.acao) && i.confirma && !i.confirma[bvgChaveConfirma(p)]) {
+    return bvgFim(bvgRecusa('cliente_nao_disse_cancelar', 'o cliente não disse que quer cancelar (um sim, um dia ou um horário não respondem a "remarcar ou cancelar?"): nada foi apagado e esta confirmação deixou de valer. Se ele falou de dia ou horário, ou quer remarcar, siga a remarcação. Se ele quer cancelar, ou não dá para saber, chame cancelar de novo com o agendamento (id_opcao_agendamento, ou id_opcoes_agendamentos se eram vários), sem proposta_id, e peça só a confirmação do cancelamento, sem mandar a lista de novo: o sim a essa pergunta cancela'),
+      { ...((ctx.opcoes || {}).tipo === 'decisao_cancelamento' ? { opcoes: {} } : {}), pedido: { decisao_vista: (Array.isArray(d.itens) ? d.itens : [d]).filter((x) => x && x.idAgenda && x.horaInicio).map(bvgMarcaRec) },
+        proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'cliente_nao_disse_cancelar' } }, falha: { motivo: 'graces|cancelar_sem_dizer', operacao: 'cancelar', code: 'cliente_nao_disse_cancelar', status: 0, trace: null } });
+  }
+  // Proposta de remarcar ou de trocar reivindicada pelo cancelar (28/11: o modelo repete no sim a ferramenta que devolveu o resumo,
+  // bvgHorarioPendente; antes saia proposta_expirada e a fase 1 seguinte mandava a lista "Remarcar / Cancelar mesmo"). Decide a acao
+  // da proposta: o sim a ela e o sim generico, o mesmo do reagendar (sim_geral), e pode citar cancelar ("isso, cancela o do dia 03 e
+  // fica o de 28": tirar o antigo e o que o resumo diz). So o cancelamento dito, sem sim nenhum ("cancela", "Cancelar mesmo"), nao e
+  // sim a "posso remarcar?": nada e escrito e a proposta deixa de valer. A proposta de cancelar segue exigindo o cancelamento dito, acima.
+  if (i.operacao === 'cancelar' && !/^cancelar/.test(p.acao) && !i.sim_geral) {
+    return bvgFim(bvgRecusa('cliente_nao_confirmou', 'esta confirmação é de remarcar ou de trocar, não de cancelar, e a mensagem do cliente não é um sim a ela: nada foi feito na agenda e ela deixou de valer. Se ele quer só cancelar, chame cancelar com o id_opcao_agendamento, sem proposta_id, e siga a orientação; se quer outro horário, busque de novo'),
+      { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'cliente_nao_confirmou' } }, falha: { motivo: 'graces|cancelar_sem_confirmar', operacao: 'cancelar', code: 'cliente_nao_confirmou', status: 0, trace: null } });
+  }
+  // ... ou proposta de agendamento novo de cliente que so a equipe agenda, nascida antes da marca (deploy, ou identificacao no meio da sessao)
+  if (!/^cancelar/.test(p.acao) && ((/^(agendar|trocar_servico)/.test(p.acao) && bvgDaEquipe(ctx)) || [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => bvBarbeiroHumano(x && { idProfissional: x.idProfissional, apelido: x.barbeiro }, cfg.humanos)))) {
+    return bvgFim(bvgRecusa('barbeiro_humano', 'esse agendamento só a equipe faz; chame transferir_atendimento'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_humano' } } });
+  }
+  if (!/^cancelar/.test(p.acao) && [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => x && bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido(), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'servico_nao_oferecido' } } });
+  const real = cfg.ambiente === 'producao' && !!cfg.escritaLiberada;
+  // PROD liberada: escreve no barbeiro da proposta e nunca no de teste; PROD fechada: defesa extra, a escrita so vai ao de teste
+  if (real && !/^cancelar/.test(p.acao) && [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => x && x.idProfissional === cfg.testeId)) {
+    return bvgFim(bvgRecusa('barbeiro_de_teste', 'esse horário não está disponível; ofereça outro'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_de_teste' } } });
+  }
+  return null;
+}
+
 // Fase 2: a proposta ja vem reivindicada (UPDATE atomico no Contexto: pendente, mesmo contato, turno anterior, na validade).
 function bvgFase2(i, ctx, cfg, chamar) {
   const bloq = bvgEscritaPermitida(cfg);
@@ -1205,46 +1262,21 @@ function bvgFase2(i, ctx, cfg, chamar) {
     // Valida e da propria ferramenta (acao em i.acoes): outra chamada do mesmo turno a reivindicou antes (corrida); nao e "outra acao".
     if (f.valida && f.acao && String(i.acoes || '').split(',').includes(f.acao)) return bvgFim(bvgRecusa('proposta_nao_pendente', 'essa confirmação já está sendo executada por outra chamada; não refaça o resumo, siga o que a ferramenta devolver'));
     if (f.valida) return bvgFim(bvgRecusa('proposta_outra_ferramenta', `esta confirmação ainda vale, mas é de outra ação${f.acao ? ` (${f.acao})` : ''} e nada foi feito na agenda: só se o cliente confirmou esse resumo, chame a ferramenta que o devolveu, só com o proposta_id; senão, siga o que ele pediu agora`));
-    // Expirada (validade de 120 min, ou a conversa passou pela equipe depois dela): registrada para medir a D4 (renovacao, P8c). A pendente fica para o proximo "substituida".
+    // Vencida por tempo e que este sim executaria: renova (P8c). Senao e expirada (120 min, ou a conversa passou pela equipe depois dela).
+    const renovada = bvgRenovar(i, ctx, cfg, f);
+    if (renovada) return renovada;
     return bvgFim(bvgRecusa('proposta_expirada', 'a confirmação não vale mais (passou o prazo, ou a conversa passou pela equipe depois dela) e nada foi feito na agenda: refaça a fase 1 desta ferramenta com os dados do pedido, sem proposta_id, e peça a confirmação de novo'),
       { falha: { motivo: 'graces|proposta_expirada', operacao: i.operacao, code: 'proposta_expirada', status: 0, trace: null } });
   }
   const d = p.dados || {};
-  // Proposta de cancelar que nasceu com a lista "Remarcar / Cancelar mesmo" (cancelar comum, varios de uma vez, recusa do lembrete, e
-  // toda proposta anterior a esta versao: so a da pergunta direta leva sim_basta): ela fica pendente enquanto o cliente remarca, e
-  // "ok, segunda então" ou "pode ser às 20" passavam na barreira do sim; se o modelo chamasse cancelar, o horario era apagado no meio
-  // da remarcacao (27/11). So o cancelamento dito a executa. A recusa encerra a proposta e marca os agendamentos (decisao_vista): a
-  // fase 1 seguinte deles sai pela pergunta direta, em que o sim basta, e a lista de decisao nao volta.
-  if (/^cancelar/.test(p.acao) && i.confirma && !i.confirma[bvgChaveConfirma(p)]) {
-    return bvgFim(bvgRecusa('cliente_nao_disse_cancelar', 'o cliente não disse que quer cancelar (um sim, um dia ou um horário não respondem a "remarcar ou cancelar?"): nada foi apagado e esta confirmação deixou de valer. Se ele falou de dia ou horário, ou quer remarcar, siga a remarcação. Se ele quer cancelar, ou não dá para saber, chame cancelar de novo com o agendamento (id_opcao_agendamento, ou id_opcoes_agendamentos se eram vários), sem proposta_id, e peça só a confirmação do cancelamento, sem mandar a lista de novo: o sim a essa pergunta cancela'),
-      { ...((ctx.opcoes || {}).tipo === 'decisao_cancelamento' ? { opcoes: {} } : {}), pedido: { decisao_vista: (Array.isArray(d.itens) ? d.itens : [d]).filter((x) => x && x.idAgenda && x.horaInicio).map(bvgMarcaRec) },
-        proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'cliente_nao_disse_cancelar' } }, falha: { motivo: 'graces|cancelar_sem_dizer', operacao: 'cancelar', code: 'cliente_nao_disse_cancelar', status: 0, trace: null } });
-  }
-  // Proposta de remarcar ou de trocar reivindicada pelo cancelar (28/11: o modelo repete no sim a ferramenta que devolveu o resumo,
-  // bvgHorarioPendente; antes saia proposta_expirada e a fase 1 seguinte mandava a lista "Remarcar / Cancelar mesmo"). Decide a acao
-  // da proposta: o sim a ela e o sim generico, o mesmo do reagendar (sim_geral), e pode citar cancelar ("isso, cancela o do dia 03 e
-  // fica o de 28": tirar o antigo e o que o resumo diz). So o cancelamento dito, sem sim nenhum ("cancela", "Cancelar mesmo"), nao e
-  // sim a "posso remarcar?": nada e escrito e a proposta deixa de valer. A proposta de cancelar segue exigindo o cancelamento dito, acima.
-  if (i.operacao === 'cancelar' && !/^cancelar/.test(p.acao) && !i.sim_geral) {
-    return bvgFim(bvgRecusa('cliente_nao_confirmou', 'esta confirmação é de remarcar ou de trocar, não de cancelar, e a mensagem do cliente não é um sim a ela: nada foi feito na agenda e ela deixou de valer. Se ele quer só cancelar, chame cancelar com o id_opcao_agendamento, sem proposta_id, e siga a orientação; se quer outro horário, busque de novo'),
-      { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'cliente_nao_confirmou' } }, falha: { motivo: 'graces|cancelar_sem_confirmar', operacao: 'cancelar', code: 'cliente_nao_confirmou', status: 0, trace: null } });
-  }
-  // ... ou proposta de agendamento novo de cliente que so a equipe agenda, nascida antes da marca (deploy, ou identificacao no meio da sessao)
-  if (!/^cancelar/.test(p.acao) && ((/^(agendar|trocar_servico)/.test(p.acao) && bvgDaEquipe(ctx)) || [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => bvBarbeiroHumano(x && { idProfissional: x.idProfissional, apelido: x.barbeiro }, cfg.humanos)))) {
-    return bvgFim(bvgRecusa('barbeiro_humano', 'esse agendamento só a equipe faz; chame transferir_atendimento'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_humano' } } });
-  }
-  if (p.acao !== 'cancelar' && bvSegundaVez(d.servico)) return bvgFim(bvgNaoOferecido(), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'servico_nao_oferecido' } } });
+  const barra = bvgBarreirasProposta(i, ctx, cfg, p);
+  if (barra) return barra;
   const real = cfg.ambiente === 'producao' && !!cfg.escritaLiberada;
-  // PROD liberada: escreve no barbeiro da proposta e nunca no de teste; PROD fechada: defesa extra, a escrita so vai ao de teste
-  if (real && !/^cancelar/.test(p.acao) && [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => x && x.idProfissional === cfg.testeId)) {
-    return bvgFim(bvgRecusa('barbeiro_de_teste', 'esse horário não está disponível; ofereça outro'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_de_teste' } } });
-  }
   const redir = !!cfg.redirecionar || (cfg.ambiente === 'producao' && !real);
   const prof = redir ? cfg.testeId : d.idProfissional; // research Decision 10: toda escrita vai ao barbeiro de teste
   // nome do cliente nos lembretes (owner, 2026-11-15)
   const meta = { fase2: true, proposta: p, prof, redir, nome: String(ctx.pedido.cliente_nome || '') };
   if (p.acao === 'agendar_conjunto') {
-    if ((d.itens || []).some((x) => bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido(), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'servico_nao_oferecido' } } });
     const svs = bvgServicosDe(d.itens.filter((x) => x.pacote));
     return chamar([...bvgReqsLivre(d.itens.map((x) => ({ idServico: x.idServico, idProfissional: bvgProfDe(x, meta), data: x.data }))), ...svs.map((sv) => bvgReqPacote(d.idCliente, sv))], { ...meta, etapa: 'reval_c', res: [], svs });
   }

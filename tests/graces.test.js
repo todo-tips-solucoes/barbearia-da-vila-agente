@@ -3691,6 +3691,85 @@ console.log('graces.test.js segunda analise ok');
   assert.match(fase2('cancelar', 'Cancelar mesmo').final.resultado.orientacao, /faça isso direto, sem perguntar, só se a mensagem já diz com todas as letras que é só para cancelar \("só cancela", "cancelar mesmo"\)$/);
   // proposta vencida: a recusa nao diz que o resumo segue aguardando; manda refazer (D4 da revisao: a orientacao levava a lista)
   for (const op of ['reagendar', 'agendar', 'cancelar']) assert.deepEqual([fase2(op, 'pode cancelar mesmo', propR, false).final.resultado.code, fase2(op, 'pode cancelar mesmo', propR, false).final.efeitos], ['proposta_expirada', { falha: { motivo: 'graces|proposta_expirada', operacao: op, code: 'proposta_expirada', status: 0, trace: null } }], op);
+  // P8c (09/12): o sim a uma proposta VENCIDA POR TEMPO nunca executa: renova (proposta nova + resumo, nada na agenda). A info traz
+  // `sem_equipe` (a conversa passou pela equipe depois dela) e `dados`; o relogio e o agora_ms do fluxo (11/12 10:00 em SP = 13:00 UTC)
+  {
+    const AGORA = Date.parse('2026-12-11T13:00:00Z');
+    const dFut = { ...dPend, data: '2026-12-12', hora: '15:00', resumo: 'corte adulto com Rodrigo em sábado, 12/12 às 15:00 (R$ 90,00)' };
+    const dRem = { ...conv.final.efeitos.proposta_nova.dados, data: '2026-12-12', hora: '15:00', resumo: 'Remarcar corte adulto de 03/12 12:00 para sábado, 12/12 às 15:00 com Rodrigo' };
+    const dCanc = { idAgenda: 'ag03', recorrente: false, servico: 'corte adulto', barbeiro: 'Rodrigo', horaInicio: '2026-12-14T12:00:00', resumo: 'Cancelar corte adulto em segunda-feira, 14/12 às 12:00 com Rodrigo' };
+    const venc = (operacao, fala, acao, dados, info = {}, cf = c, ctx = {}) => g.bvGPlano(ent({ operacao, proposta_id: PP, ...(fala === undefined ? {} : { texto_cliente: fala }) }, cf),
+      { pedido: ped(), info: { estado: 'pendente', acao, dados, valida: false, sem_equipe: true, mesmo_turno: false, antes_da_pergunta: false, ...info }, agora_ms: AGORA, ...ctx }, cf);
+    const FALHA = (op) => ({ motivo: 'graces|proposta_renovada', operacao: op, code: 'proposta_renovada', status: 0, trace: null });
+    // renova: proposta nova (o efeito da fase 1) + o mesmo resumo, sem chamada a Graces nem escrita; a falha registra a medida
+    for (const [op, fala, acao, dados] of [['agendar', 'sim', 'agendar', dFut], ['agendar', 'Sim, pode confirmar', 'agendar', dFut], ['reagendar', 'sim', 'reagendar', dRem], ['cancelar', 'sim', 'reagendar', dRem], ['agendar', 'pode confirmar', 'trocar_servico', dFut],
+      ['agendar', 'sim', 'agendar_conjunto', { idCliente: 'c1', itens: [dFut, { ...dFut, hora: '15:40' }], resumo: 'sequência' }]]) {
+      const r = venc(op, fala, acao, dados);
+      assert.ok(!r.reqs, `${op}/${acao}: nada vai a Graces`);
+      assert.deepEqual([r.final.resultado.ok, r.final.resultado.aguardando_confirmacao, r.final.resultado.resumo], [true, true, dados.resumo], `${op}/${acao}`);
+      assert.deepEqual(r.final.efeitos, { proposta_nova: { acao, dados, resumo: dados.resumo }, falha: FALHA(op) }, `${op}/${acao}`);
+      assert.match(r.final.resultado.orientacao, new RegExp(`nada foi feito na agenda.*chame ${op} só com o proposta_id$`), `${op}/${acao}`);
+    }
+    // cancelar: pelo caminho do bvgCancDireto (so a confirmacao do cancelamento, o sim basta), com o sim generico da pergunta direta
+    const rc = venc('cancelar', 'sim', 'cancelar', { ...dCanc, sim_basta: true });
+    assert.ok(!rc.reqs);
+    assert.deepEqual(rc.final.efeitos, { opcoes: {}, proposta_nova: { acao: 'cancelar', dados: { ...dCanc, sim_basta: true }, resumo: dCanc.resumo }, falha: FALHA('cancelar') });
+    // guarda 3: a da lista "Remarcar / Cancelar mesmo" (sem sim_basta) so renova com o cancelamento dito; com o sim generico, nao disse
+    const rd = venc('cancelar', 'sim', 'cancelar', dCanc);
+    assert.deepEqual([rd.final.resultado.code, rd.final.efeitos.proposta_upd.estado, rd.final.efeitos.proposta_nova], ['cliente_nao_disse_cancelar', 'falhou', undefined]);
+    const rdito = venc('cancelar', 'cancelar mesmo', 'cancelar', dCanc);
+    assert.deepEqual([rdito.final.resultado.aguardando_confirmacao, rdito.final.efeitos.proposta_nova.dados.sim_basta, rdito.final.efeitos.falha.motivo], [true, true, 'graces|proposta_renovada']);
+    // guarda 1: as barreiras da escrita valem antes do resumo (a recusa sai no lugar dele; nunca proposta nova)
+    const barra = (r, code, rot) => { assert.ok(!r.reqs, rot); assert.deepEqual([r.final.resultado.code, r.final.efeitos.proposta_nova, (r.final.efeitos.proposta_upd || {}).estado], [code, undefined, 'falhou'], rot); };
+    barra(venc('agendar', 'sim', 'agendar', { ...dFut, idProfissional: JAY }), 'barbeiro_humano', 'Jayme');
+    barra(venc('agendar', 'sim', 'agendar_conjunto', { idCliente: 'c1', itens: [dFut, { ...dFut, idProfissional: JAY }], resumo: 'x' }), 'barbeiro_humano', 'Jayme no conjunto');
+    barra(venc('agendar', 'sim', 'agendar', { ...dFut, barbeiro: 'Jayme', idProfissional: 'x' }), 'barbeiro_humano', 'Jayme pelo apelido');
+    const sobre = (extra) => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: 'sim' }), { pedido: ped(extra), info: { estado: 'pendente', acao: 'agendar', dados: dFut, valida: false, sem_equipe: true, mesmo_turno: false }, agora_ms: AGORA }, c);
+    barra(sobre({ ultimo: { humano: true } }), 'barbeiro_humano', 'cliente so da equipe (bvgDaEquipe)');
+    barra(venc('agendar', 'sim', 'agendar', { ...dFut, servico: 'corte adulto 2ª vez' }), 'servico_nao_oferecido', 'segunda vez');
+    barra(venc('agendar', 'sim', 'agendar', { ...dFut, idProfissional: TESTE }), 'barbeiro_de_teste', 'barbeiro de teste');
+    assert.equal(venc('agendar', 'sim', 'agendar', dFut, {}, { ...c, escritaLiberada: false }).final.efeitos.proposta_nova, undefined, 'escrita fechada: a trava de sempre vem antes, sem proposta nova');
+    // guarda 2: data e hora ja passadas (ou sem como saber) seguem no proposta_expirada de sempre, sem proposta nova
+    const expirada = (r, rot) => assert.deepEqual([r.final.resultado.code, Object.keys(r.final.efeitos), r.final.efeitos.falha.motivo], ['proposta_expirada', ['falha'], 'graces|proposta_expirada'], rot);
+    expirada(venc('agendar', 'sim', 'agendar', { ...dFut, data: '2026-12-11', hora: '09:59' }), 'uma hora antes');
+    expirada(venc('agendar', 'sim', 'agendar', { ...dFut, data: '2026-12-10' }), 'ontem');
+    expirada(venc('agendar', 'sim', 'agendar_conjunto', { idCliente: 'c1', itens: [dFut, { ...dFut, data: '2026-12-01' }], resumo: 'x' }), 'um item passado');
+    expirada(venc('cancelar', 'sim', 'cancelar', { ...dCanc, horaInicio: '2026-12-11T09:00:00', sim_basta: true }), 'cancelar de horario passado');
+    expirada(venc('agendar', 'sim', 'agendar', dFut, {}, c, { agora_ms: undefined }), 'sem relogio');
+    expirada(venc('agendar', 'sim', 'agendar', { ...dFut, hora: undefined }), 'sem horario');
+    assert.ok(venc('agendar', 'sim', 'agendar', { ...dFut, data: '2026-12-11', hora: '10:01' }).final.efeitos.proposta_nova, 'um minuto a frente ainda renova');
+    // guarda do P8b: proposta invalidada pela equipe (transferencia ou fala da equipe depois dela) nunca renova; info sem `equipe` (contexto antigo) tambem nao
+    expirada(venc('agendar', 'sim', 'agendar', dFut, { sem_equipe: undefined }), 'info sem equipe');
+    expirada(venc('agendar', 'sim', 'agendar', dFut, { sem_equipe: false }), 'equipe');
+    expirada(venc('cancelar', 'sim', 'cancelar', { ...dCanc, sim_basta: true }, { sem_equipe: false }), 'equipe no cancelar');
+    // a fala que nao executaria a proposta segue no proposta_expirada: cancelamento sem sim antes, e o cancelar com proposta que nao e de cancelar sem o sim de remarcar
+    assert.ok(venc('agendar', 'sim, e pode cancelar o de quinta', 'agendar', dFut).final.efeitos.proposta_nova, 'com o sim antes do cancelar, a fala confirma (bvgFalaConfirma outra)');
+    expirada(venc('agendar', 'pode cancelar mesmo', 'agendar', dFut), 'cancelar sem sim');
+    expirada(venc('cancelar', 'cancelar mesmo', 'reagendar', dRem), 'cancelar tool, proposta de remarcar, sem sim_geral');
+    expirada(venc('reagendar', 'sim', 'cancelar', { ...dCanc, sim_basta: true }), 'a ferramenta nao reivindica cancelar');
+    expirada(venc('agendar', 'sim', 'agendar', { ...dFut, resumo: undefined }), 'sem resumo');
+    expirada(venc('agendar', 'sim', undefined, dFut), 'sem acao');
+    // valida e mesmo turno seguem como antes (a renovacao so existe para a vencida)
+    assert.equal(venc('agendar', 'sim', 'agendar', dFut, { valida: true }).final.resultado.code, 'proposta_nao_pendente');
+    assert.equal(venc('agendar', 'sim', 'agendar', dFut, { mesmo_turno: true }).final.resultado.code, 'confirmacao_no_mesmo_turno');
+    assert.equal(venc('agendar', 'sim', 'agendar', dFut, { estado: 'executada' }).final.resultado.code, 'proposta_nao_pendente');
+    // B1: a sequencia vencida com um item "2ª vez" recusa (a barreira do conjunto e a mesma da fase 2, dentro de bvgBarreirasProposta)
+    barra(venc('agendar', 'sim', 'agendar_conjunto', { idCliente: 'c1', itens: [dFut, { ...dFut, servico: 'barba 2ª vez' }], resumo: 'x' }), 'servico_nao_oferecido', 'segunda vez num item do conjunto');
+    // B2: a guarda de data passada fecha com relogio nulo, vazio ou zero, hora sem zero a esquerda e conjunto vazio
+    for (const ag of [null, '', 0, 'x']) expirada(venc('agendar', 'sim', 'agendar', dFut, {}, c, { agora_ms: ag }), `relogio ${JSON.stringify(ag)}`);
+    expirada(venc('agendar', 'sim', 'agendar', { ...dFut, hora: '9:00' }), 'hora sem zero a esquerda');
+    expirada(venc('agendar', 'sim', 'agendar_conjunto', { idCliente: 'c1', itens: [], resumo: 'x' }), 'conjunto vazio');
+    // B3: o cancelar de varios com um agendamento de pacote leva a orientacao de pacote, como a fase 1
+    const rp = venc('cancelar', 'sim', 'cancelar_conjunto', { itens: [{ ...dCanc, pacote: true }, { ...dCanc, idAgenda: 'ag04' }], resumo: 'Cancelar dois', sim_basta: true });
+    assert.ok(rp.final.resultado.pacote, 'orientacao de pacote no cancelar_conjunto renovado');
+    // B5: a renovacao liga ao que vai para o banco: o Persistir insere uma proposta nova pendente (neste turno) e o Substituir pendente encerra a antiga
+    const rn = venc('agendar', 'sim', 'agendar', dFut);
+    const ps = g.bvGParams(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: 'sim' }), rn.final.efeitos);
+    assert.deepEqual([ps[3], ps[4], ps[5] && JSON.parse(ps[5]).resumo, ps[6], ps[7], ps[9]], [base.turno_id, 'agendar', dFut.resumo, '', null, 'graces|proposta_renovada']);
+    // o sim a proposta nova (reivindicada no turno seguinte) executa pelo caminho de sempre: comeca pela releitura da agenda
+    const sim2 = g.bvGPlano(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: 'sim' }), { pedido: ped(), proposta: { id: PP, acao: 'agendar', dados: dFut } }, c);
+    assert.ok(sim2.reqs && sim2.reqs.every((q) => q.m === 'GET'), 'o sim a proposta nova comeca pela releitura da agenda');
+  }
   // Pelo cancelar, a proposta de remarcar reivindicada (ha palavra de sim antes da oracao do cancelar, ou nao ha a fala do turno) ainda
   // passa pela regra do sim dela (sim_geral): negacao e chamada sem fala nao executam; a proposta deixa de valer e fica contada
   for (const fala of ['não quero, pode cancelar', 'nem quero mais, pode cancelar', undefined]) {
