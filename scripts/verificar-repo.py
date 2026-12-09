@@ -218,6 +218,17 @@ def verificar(cfgs, infra):
         erros += regras_rodizio(amb, c)
         erros += regras_habitual(amb, c)
         erros += regras_convite(amb, c)
+    for a, c in cfgs.items():
+        # orcamento de envio do turno: o pior caso (max_mensagens x Digitando + espera + Enviar) cabe no timeout do turno.
+        # A espera de cada mensagem e ceil(digitando.max_ms / 1000) s (bvDigitacaoMs, tetada por digitando.max_ms)
+        d, ch, sa = c.get("digitando", {}), c.get("chatmaster", {}), c.get("saida", {})
+        tt = c.get("execucao", {}).get("turno_timeout_s")
+        if tt is not None and "digitando_timeout_ms" not in ch:
+            erros.append(f"{a}: chatmaster.digitando_timeout_ms ausente")
+        elif tt is not None:
+            pior = sa["max_mensagens"] * (ch["digitando_timeout_ms"] + 1000 * -(-d["max_ms"] // 1000) + ch["timeout_ms"])
+            if pior > 1000 * tt:
+                erros.append(f"{a}: saida.max_mensagens x (digitando_timeout_ms + espera + timeout_ms) = {pior} ms excede execucao.turno_timeout_s")
     lk = {a: c.get("lock", {}) for a, c in cfgs.items()}
     for a, l in lk.items():
         if l and l.get("espera_s", 0) * l.get("tentativas", 0) < l.get("ttl_s", 0):

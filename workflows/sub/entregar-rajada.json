@@ -1718,7 +1718,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Saidas').first().json.reqs[0].digitando) }}",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.digitando_timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
@@ -1987,7 +1987,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Saidas').first().json.reqs[1].digitando) }}",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.digitando_timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
@@ -2256,7 +2256,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Saidas').first().json.reqs[2].digitando) }}",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.digitando_timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
@@ -2525,7 +2525,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($('Saidas').first().json.reqs[3].digitando) }}",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.digitando_timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
