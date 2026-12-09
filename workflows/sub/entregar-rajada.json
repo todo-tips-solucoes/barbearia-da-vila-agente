@@ -1463,9 +1463,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO falhas_agente (tipo, motivo, operacao, contato_id) VALUES ('agente', 'agente_falhou', 'agente', $1::bigint)",
+        "query": "INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) VALUES ('agente', 'agente_falhou', 'agente', NULLIF($2::text, ''), $1::bigint)",
         "options": {
-          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id] }}"
+          "queryReplacement": "={{ [$('Gatilho').first().json.contato_id, (() => { const e = $json.error; return String(e && typeof e === 'object' ? (e.message || '') : (e || '')).slice(0, 300); })()] }}"
         }
       },
       "id": "f8e902bd-7d1d-57df-8a3e-740f63d6bd2a",

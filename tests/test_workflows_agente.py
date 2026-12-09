@@ -557,6 +557,13 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("{{BV:textos.contingencia}}", self.nos["Contingencia"]["parameters"]["jsCode"])
         self.assertIn("'agente_falhou'", self.nos["Registrar falha agente"]["parameters"]["query"])
         self.assertNotIn("conteudo", self.nos["Registrar falha agente"]["parameters"]["query"])  # sem PII
+        # a causa do erro vai em falhas_agente.code, por parametro (nunca no SQL), cortada em 300; nunca chega ao cliente
+        rf = self.nos["Registrar falha agente"]["parameters"]
+        self.assertIn("NULLIF($2::text, '')", rf["query"])
+        self.assertNotIn("{{", rf["query"])
+        self.assertIn("$json.error", rf["options"]["queryReplacement"])
+        self.assertIn(".slice(0, 300)", rf["options"]["queryReplacement"])
+        self.assertNotIn("$json.error", json.dumps(self.nos["Contingencia"]["parameters"]))
         self.assertIn("{{BV:agente.turnos_max_contato_hora}}", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertIn("{{BV:textos.humano}}", self.nos["Compor humano"]["parameters"]["jsCode"])
         # o fluxo do agente so escreve em handoffs para encerrar a transferencia no retorno (no Sessao); o inicio e do bv-graces.
