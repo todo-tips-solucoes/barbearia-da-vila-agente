@@ -126,3 +126,29 @@ console.log('rajada.test.js fila humana ok');
   for (const b of [semToken, fx('02').body, { acao: 'start' }, {}, null, 'closed']) assert.equal(bvEncerradoSemToken(b), false);
 }
 console.log('rajada.test.js encerrado sem token ok');
+
+// Aviso de etiqueta (tag-sync) e open: o Chat Master manda o token em ticketData.whatsapp.token, sem token_origin. O no "Hash do token" le
+// os dois campos (token_origin primeiro); a comparacao do hash e a mesma. Sem token ou com token errado segue 401 (fixtures 28 a 30, a mao).
+{
+  const { bvEquipe, bvEncerradoSemToken } = require('../workflows/shared/rajada.js');
+  const { bvMReconhecer } = require('../workflows/shared/mensagens.js');
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '../workflows/bv-recepcao.json'), 'utf8'));
+  const expr = wf.nodes.find((n) => n.name === 'Hash do token').parameters.value.replace(/^=\{\{\s*/, '').replace(/\s*\}\}$/, '');
+  const tokenDe = (body) => new Function('$json', `return ${expr};`)({ body });
+  assert.equal(tokenDe(fx('28').body), 'TOKEN_ANONIMIZADO');
+  assert.equal(tokenDe(fx('30').body), 'TOKEN_ANONIMIZADO');
+  assert.equal(tokenDe(fx('02').body), 'TOKEN_ANONIMIZADO');
+  assert.equal(tokenDe({ token_origin: 'A', ticketData: { whatsapp: { token: 'B' } } }), 'A'); // token_origin primeiro
+  assert.equal(tokenDe({ token_origin: '', ticketData: { whatsapp: { token: 'B' } } }), 'B');
+  for (const b of [{ acao: 'closed' }, {}, { ticketData: null }, { ticketData: { whatsapp: null } }, null, undefined]) assert.equal(tokenDe(b), ''); // sem token: string vazia (401)
+  for (const n of ['28', '29']) { // tag-sync e open: nao sao mensagem, nada e processado
+    const e = fx(n);
+    assert.deepEqual(bvNormalizar(e), { status: 'descartada', motivo: 'nao_mensagem' });
+    assert.equal(bvEquipe(e.body, 106, 'x', 234), null);
+    assert.equal(bvMReconhecer(e.body, { titulo_sim: 'Sim', titulo_nao: 'Nao' }), null);
+    assert.equal(bvEncerradoSemToken(e.body), false); // so o closed da API passa sem token
+  }
+  assert.equal(bvNormalizar(fx('30')).status, 'aceita'); // start so com o token no ticketData: aceito como qualquer mensagem
+  assert.equal(bvEncerradoSemToken(fx('24').body), true); // o closed da API segue pela excecao
+}
+console.log('rajada.test.js aviso de etiqueta ok');

@@ -16,9 +16,35 @@ assert.match(bvAlertaDecidir(0, cfg, null, 1)[0].texto, /PROD.*1 lembrete\(s\) d
 // conexao da loja fora: as listas falham por causa dela e o alerta e um por queda (owner, 22/11); o tipo lembrete nao sai junto
 assert.deepEqual(bvAlertaDecidir(5, cfg, 'DISCONNECTED', 3).map((a) => [a.tipo, a.reserva]), [['whatsapp', true], ['agente', true]]);
 assert.deepEqual(bvAlertaDecidir(0, cfg, 'AUSENTE', 3).map((a) => a.tipo), ['whatsapp']);
+// resposta nao entregue (P3, 08/12, D9): uma so ja avisa, com ou sem escrita; agente_falhou segue com limiar 3
+const cfgE = { ...cfg, envio_limiar: 1 };
+const t0 = 1_000_000_000_000;
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 2, escrita: 0 }).map((a) => a.tipo), ['envio']);
+assert.match(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 2, escrita: 0 })[0].texto, /2 resposta\(s\).*0 em turno com escrita/);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 1, escrita: 0 }).map((a) => a.tipo), ['envio']);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }), []);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, null), []);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0), []);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 2, escrita: 1 }).map((a) => [a.tipo, a.reserva]), [['envio', false]]);
+assert.match(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 2, escrita: 1 })[0].texto, /PROD.*2 resposta\(s\).*60 min, 1 em turno com escrita/);
+assert.deepEqual(bvAlertaDecidir(2, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }), []);
+assert.deepEqual(bvAlertaDecidir(3, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }).map((a) => a.tipo), ['agente']);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'DISCONNECTED', 0, { total: 5, escrita: 5 }).map((a) => a.tipo), ['whatsapp']); // queda da conexao: um alerta so
+// linha do tempo (rodada a cada 10 min, janela de contagem = repetir_min como o Checar banco): falha de envio que cai 10 a 60 min depois
+// de um alerta nao se perde; ela sai na primeira rodada em que o alerta anterior ja pode repetir
+{
+  const e2 = {};
+  const falhasEm = [2, 15]; // minutos
+  const atraso = { 10: 900 }; // o Decidir da 1a rodada atrasa 900 ms: sem a folga a falha dos 15 min nunca seria avisada
+  const alertasEm = [];
+  for (let m = 10; m <= 80; m += 10) {
+    const n = falhasEm.filter((f) => f <= m && f > m - cfgE.repetir_min).length;
+    if (bvAlertaFiltrar(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: n, escrita: n }), e2, t0 + m * 60000 + (atraso[m] || 0), cfgE, 'CONNECTED').length) alertasEm.push(m);
+  }
+  assert.deepEqual(alertasEm, [10, 70]);
+}
 // mesmo tipo so de hora em hora; tipos diferentes nao se bloqueiam
 const est = {};
-const t0 = 1_000_000_000_000;
 assert.equal(bvAlertaFiltrar(bvAlertaDecidir(null, cfg), est, t0, cfg).length, 1);
 assert.equal(bvAlertaFiltrar(bvAlertaDecidir(null, cfg), est, t0 + 59 * 60000, cfg).length, 0);
 assert.equal(bvAlertaFiltrar(bvAlertaDecidir(4, cfg), est, t0 + 60000, cfg).length, 1);

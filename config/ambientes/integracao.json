@@ -39,6 +39,8 @@
   },
   "chatmaster": {
     "whatsapp_id": "145",
+    "timeout_ms": 20000,
+    "digitando_timeout_ms": 10000,
     "queue_id": "0",
     "user_id": "100",
     "etiquetas": {
@@ -242,7 +244,7 @@
     "setor_id": 78,
     "whatsapp_id": "145",
     "encerrar_ativo": false,
-    "encerrar_apos_min": 30,
+    "encerrar_apos_min": 60,
     "encerrar_so_respondido": false,
     "silencio_por_fila": true,
     "segurar_lembretes": false,
@@ -292,6 +294,7 @@
   "alerta": {
     "contato": "5511967296849",
     "falhas_agente_limiar": 3,
+    "envio_falhou_limiar": 1,
     "janela_min": 10,
     "repetir_min": 60,
     "reserva": {

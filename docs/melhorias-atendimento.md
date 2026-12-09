@@ -1999,6 +1999,19 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
   - **Limites:** falas fora do vocabulário ("eu e meu pai", sem "pro" ou "do") custam uma pergunta a mais: a ferramenta manda oferecer a equipe, e o sim transfere.
   - **Rodada 2 (08/12, `docs/specs/ajuste-transferencias-r2/`):** o R6 ("Queria marcar pro meu filho de 10 anos") regrediu: a frase "Pedido só para o dependente, sem o titular, segue a regra \"Outra pessoa\"" levava o modelo ao motivo `outra_pessoa` e à resposta que pede o número do cadastro de quem vai ser atendido (5 de 8 na sonda direta; 0 de 8 antes do #321). A frase passa a dizer que o dependente sem cadastro próprio segue no cadastro do titular, sem citar a outra regra. Em código, a prova do `duas_pessoas` passa a exigir quem escreve e a outra pessoa na mesma fala (`cita_duas_pessoas`: "pra mim e pro meu filho", "eu e minha filha", "pros dois", "do pai e corte do filho"); só o dependente não transfere, e a recusa lembra o cadastro do titular.
 
+### F7: lista de barbeiros sob pergunta de dia ou horário (P5, `docs/specs/lista-barbeiros-pergunta-horario/`)
+
+- **Causa (C1 e C2, PROD 07 e 08/12, casos 175832, 175849 e 175871):**
+  - `bvCompor` anexava a lista da oferta de barbeiro a qualquer texto do modelo com `ofertaNova` ou `repetePergunta`, sem olhar o assunto: a pergunta "qual horário?" saía com a lista de barbeiros (6 de 14 listas observadas).
+  - A segunda lista fazia `bvVezesDaLista` chegar a 2 e ligava `laco_ativo`, e o `nao_resolvi` saía sem a oferta da equipe. No Compor, `repete` não olhava toque nem corrida.
+- **Correção:**
+  - `bvAssuntoPergunta` e `bvListaCabe` (`workflows/shared/agente.js`), no ponto único que monta os ids da lista: olha todas as perguntas do texto; a lista de barbeiro fica se alguma fala de barbeiro, profissional, "quem", "com qual" ou "qual deles", e só cai quando alguma liga qual, quais ou que a dia, horário, hora ou data (ou diz "quando"). Os outros tipos de oferta e o texto sem pergunta ficam como estavam.
+  - A lista retirada não se perde: no Compor, oferta de barbeiro nunca enviada (`bvVezesDaLista === 0`) com pergunta de barbeiro conta como nova (`pendente`), e a lista sai no turno em que cabe.
+  - `bvCorrida` vira a constante `corrida` do Compor, usada no `repete` e no `laco`; `repete` ganha `!corrida && !Preparar.escolheu_opcao`.
+  - `CONTATOS_LIVRES` da suíte ganha `470` a `479`: com o R69 os 30 contatos simulados acabaram.
+- **Limite:** regra por palavras sobre o texto do modelo; pergunta de barbeiro escrita sem as palavras previstas perde a lista naquele turno. Acompanhar depois do deploy. O cliente do padrão 175849 passa por um turno a mais (a oferta da equipe).
+- **Prova prevista no TESTE:** R69, 8 repetições (mínimo 7); R38 e o roteiro do laço (R30), 6 repetições cada.
+
 ### Validação no TESTE (07 e 08/12)
 
 - **Base (07/12, `develop` 849bc9c):** suíte completa com 52 de 53.
@@ -2011,12 +2024,35 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 - **Validação final (`develop` f8e85b3):** R6, R59 e R61 em 8 de 8 cada.
 - **PROD:** o deploy é do owner. O ponto de retorno é a `main` 329c229.
 
+### Médios da revisão de 08/12 (P2, `docs/specs/medios-revisao-0812/`)
+
+- **Serviço consultado:** a escrita feita (simples e em conjunto) zera `pedido.servico_consultado`, pela constante única `BVG_PEDIDO_FEITO` (`graces.js`); antes a linha "Serviço consultado" voltava ao contexto até o fim da sessão e o toque gravaria sem resumo uma instrução velha.
+- **Nono dígito:** `bvMCom9` separado; `bvMCelular` só acrescenta o 9 quando o 55 saiu. Número sem 55 (ex.: 4561230000) fica como veio, com uma busca só.
+- **D11:** `cadastrar_cliente` com telefone sem o 55 encaminha para a equipe (`ddi_fora_do_brasil`), depois do ramo do TESTE. O contato `@lid` sem número real cai na mesma barreira; o alcance dele espera a contagem da D11.
+
+### P3: resposta não entregue sai do histórico e encerra a proposta (08/12, `docs/specs/resposta-nao-entregue/`)
+
+- **Causa:** `Gravar saida N` grava a resposta em `mensagens` antes do envio. Quando o envio falhava (queda do Chat Master às 13:32 de 08/12), a linha ficava e o "sim" seguinte valia como resposta a um resumo que o cliente nunca viu. O `Concluir falhou` também não atualizava o relógio da sessão, e o `bv-alerta` só contava `agente_falhou`.
+- **Correção (D8, D9, D10):** `Falha envio 1` a `4` (uma consulta só) encerram a proposta pendente do turno (`substituida`, toda falha), apagam a saída `out-<turno>-N` só quando a falha é certa (HTTP fora de 2xx; sem resposta ela pode ter chegado, como no 175794) e gravam a causa em `falhas_agente.code`, com `|com_escrita` na `operacao` quando o turno gravou na agenda. `Concluir falhou` grava `ultima_entrada_em`. O `Enviar N` tem limite próprio (`chatmaster.timeout_ms` = 20000; os `Digitando N`, só o indicador, têm `chatmaster.digitando_timeout_ms` = 10000). O `bv-alerta` avisa com 1 `envio_falhou` na janela de `repetir_min` (`alerta.envio_falhou_limiar` = 1), dizendo quantas tinham escrita.
+- **Limites:** o texto perdido não é guardado nem reenviado (P10). Se o Chat Master entregou e só a resposta HTTP se perdeu, o resumo é refeito (lado seguro). O alerta sai pelo Chat Master e falha junto com ele.
+
+### Correções da leitura pós-deploy de 08/12: retorno, retomada e prazo do vigia (P4, `docs/specs/retorno-retomada-vigia/`)
+
+- **Toque no turno de retorno:** `direto` e `toqueCadastro` do `Preparar` ficam vazios quando o turno é de retorno. O toque antigo numa lista velha cai no resumo com pedido de confirmação, em vez de gravar direto (constituição 5.0.0 e 5.1.0; a regra de 04/12 segue igual fora do retorno).
+- **Retomada:** `Reivindicar retomadas` ignora a conversa cuja última saída é da equipe (`mensagem_id_canal` `equipe-%`).
+- **Prazo do vigia (D12, owner, 08/12):** `handoff.encerrar_apos_min` de 30 para 60 nos dois ambientes; a janela de `Montar retorno` (110 min) segue maior. Rollback por config e deploy do `bv-vigia`.
+- **Prova no TESTE:** SQL em transação desfeita (45 min não sai, 65 sai; retomada com a última saída da equipe não reivindica) e 8 chamadas diretas ao modelo com o contexto de retorno. Sem prova de ponta a ponta: `handoff.encerrar_ativo` é false no TESTE.
+
 ### Limites e o que ficou fora
 
 - **R57 não existe:** a mensagem cruzada depois do pedido do número não tem roteiro, porque a suíte não simula a corrida. Ela é coberta por teste unitário (175681).
 - **Convite de volta e conciliação:** o `Pedir cliente` do `bv-mensagens` e a conciliação dos lembretes continuam usando o número cru. Por isso, o contato de 12 dígitos fica sem convite, e a conciliação pode criar um contato gêmeo (pendência 6 de 27/11). O `bvMCelular` é a regra a reaproveitar, mas corrigir aumenta os envios ativos em PROD: a decisão é do owner.
 - **Apelido igual ao nome do cliente:** no turno de retorno, o cliente chamado Jaime que é cumprimentado pelo nome recebe o texto genérico (`shortcut` no código). Se a loja contratar um barbeiro com esse nome, é preciso tirar o apelido do config.
 - **Fora do escopo:** 172763 (hipótese de horário que vagou depois da busca) e os achados de 07/12 que não são transferência.
+
+## 08/12: aviso de etiqueta autenticado (`docs/specs/recepcao-aviso-etiqueta/`)
+
+O `tag-sync` (etiqueta mudou) e o `open` do Chat Master trazem o token só em `ticketData.whatsapp.token`, sem `token_origin`. A recepção lia apenas `token_origin` e respondia 401, e o painel gravava a nota "HTTP 401" no chamado (em 08/12, das 09:00 às 16:21: 11 `tag-sync` e 31 `open`). Correção: o nó "Hash do token" lê `token_origin` e, se vazio, `ticketData.whatsapp.token`; mesmo SHA-256, mesma comparação. O aviso autenticado sai como `descartada/nao_mensagem` com 200. Sem token ou com token errado segue 401; o `closed` da API (sem token nenhum) segue pela exceção `bvEncerradoSemToken`. Resolve a pendência 11 abaixo. Prova no TESTE (5 POSTs, sem modelo) e conferência das entregas em PROD depois do deploy ficam com a sessão principal.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
@@ -2032,7 +2068,7 @@ O owner pediu para guardar a lista do que não entra agora. Números de PROD lid
 8. **Tolerância do lembrete de 24 h atrasado** (mais de 30 minutos de atraso não sai): decisão do owner. Em 14 dias, nenhuma lista foi perdida por atraso.
 9. **Status "Não Confirmado" no painel da Graces depois de recusar e remarcar:** só a Graces resolve (o `PUT` mantém o 10 e a API não tem saída dele).
 10. **Sem alerta:** lembrete de 1 hora parado e n8n inteiro fora do ar.
-11. **Nota interna "HTTP 401" nos chamados** (5 a 10 por dia): é o aviso de mudança de etiqueta do Chat Master, sem token, respondido com 401 pela recepção; nenhuma mensagem de cliente se perde. A correção depende de capturar o aviso real no TESTE, e a conexão 145 não existe mais na conta de TESTE (há uma 160 com o mesmo nome; falta o owner confirmar).
+11. **(Corrigido em 08/12, ver acima.) Nota interna "HTTP 401" nos chamados** (5 a 10 por dia): é o aviso de mudança de etiqueta do Chat Master, sem token, respondido com 401 pela recepção; nenhuma mensagem de cliente se perde. A correção depende de capturar o aviso real no TESTE, e a conexão 145 não existe mais na conta de TESTE (há uma 160 com o mesmo nome; falta o owner confirmar).
 12. **Workflow `release` falhando na `main`** (`EGITNOPERMISSION`): o segredo `TOKEN_AUTOMACAO` guarda um token sem escrita em Contents. O arquivo é gerado pelo cockpit; o caminho é dar a permissão ao token.
 14. **A marca do horário decidir qual agendamento remarcar** (também na remarcação comum, sem recusa, convertendo o `agendar` num horário de busca de remarcação): desenvolvido e revisado três vezes em 27/11, guardado na branch `guardado/agenda-marca-do-horario` e não publicado. A medição mostrou que não era necessário (o modelo informa o id do agendamento escolhido em 6 de 6) e cada revisão ainda achava um caso de borda com listas guardadas (sequência de cabelo e barba). Só retomar com medição que mostre o modelo errando.
 13. **Dependem do owner:** chave da OpenAI de teste com saldo separado (aí roda a suíte de 45 roteiros), série recorrente de teste na Graces e sincronizar `chatmasterveloz-api/`.

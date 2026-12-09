@@ -626,6 +626,30 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(a.bvRepetePergunta('Entendi! ' + q, h1), true);
   assert.equal(a.bvRepetePergunta('Qual dia você prefere?', h1), false);
   assert.equal(a.bvRepetePergunta(q, [e('oi'), s(q)]), false); // a primeira foi em texto: a oferta guardada pode ser outra
+  // P5 (08/12): lista de barbeiros nao acompanha pergunta de dia ou horario (textos sinteticos no padrao dos 14 observados em PROD)
+  {
+    const cabe = (t) => a.bvListaCabe('barbeiro', t);
+    for (const t of ['Qual horário fica melhor para você?', 'Para qual dia você prefere?', 'Qual dia e horário você quer?', 'Quando você pode vir?', 'Que horas fica bom?',
+      'Perfeito! Qual dia você prefere? Pode ser de manhã ou à tarde?', 'Anotado o corte adulto. Para qual data seria?',
+      'Qual é o melhor horário?', 'Qual seria o melhor horário para você?', 'Qual seria o melhor dia e horário pra você?', 'Qual a sua preferência de horário?', 'Qual o melhor horário pra você?']) assert.equal(cabe(t), false, t);
+    for (const t of ['Qual barbeiro você prefere?', 'Com qual profissional você quer cortar?', 'Com quem você prefere cortar?', 'Qual deles você prefere?',
+      'Com qual você prefere cortar no dia 10?', 'Qual barbeiro você prefere? E para qual dia?', 'Qual barbeiro você prefere para amanhã às 15h?',
+      'Posso ver com algum barbeiro?', 'Qual horário? Com quem?', 'Os barbeiros são estes:', 'Quer que eu veja os horários?']) assert.equal(cabe(t), true, t);
+    assert.equal(a.bvAssuntoPergunta('Qual horário fica bom? Quem sabe de manhã?'), 'horario'); // "quem sabe" nao e pergunta de barbeiro
+    assert.equal(a.bvListaCabe('servico', 'Qual horário fica melhor?'), true); // so a lista de barbeiro cai
+    assert.equal(a.bvListaCabe('horario', 'Qual dia você prefere?'), true);
+    const ob = { tipo: 'barbeiro', itens: [{ id: '1', rotulo: 'Rodrigo' }, { id: '2', rotulo: 'Qualquer barbeiro' }] };
+    const tipos = (m) => m.map((x) => x.tipo);
+    assert.deepEqual(tipos(a.bvCompor('Qual horário fica melhor para você?', ob, cfg, true)), ['texto']);
+    assert.deepEqual(tipos(a.bvCompor('Qual barbeiro você prefere?', ob, cfg, true)), ['lista']);
+    assert.deepEqual(tipos(a.bvCompor('Os barbeiros são:', ob, cfg, true)), ['lista']); // so anuncia: sem pergunta, como hoje
+    // bloco do modelo com pergunta de barbeiro que cita data mantem a lista; com pergunta de horario, cai
+    assert.deepEqual(tipos(a.bvCompor('Com qual barbeiro você prefere cortar no dia 10?\nOPCOES:\n1 | Rodrigo', ob, cfg, false)), ['lista']);
+    assert.deepEqual(tipos(a.bvCompor('Qual horário você prefere?\nOPCOES:\n1 | Rodrigo', ob, cfg, false)), ['texto']);
+    // repetePergunta passa pelo mesmo ponto
+    assert.deepEqual(tipos(a.bvCompor('Qual horário você prefere?', ob, cfg, false, false, true)), ['texto']);
+    assert.deepEqual(tipos(a.bvCompor('Qual barbeiro você prefere?', ob, cfg, false, false, true)), ['lista']);
+  }
   const cfgL = { saida: { max_mensagens: 4, max_chars_mensagem: 500 }, lista: { max_itens: 10, max_titulo: 24 }, digitando: {} };
   const of = { tipo: 'agendamento', itens: [{ id: '1', rotulo: '19/11 15:00 corte adulto' }, { id: '2', rotulo: '20/11 09:20 corte adulto' }] };
   assert.deepEqual(a.bvCompor(q, of, cfgL, false, false, false).map((m) => m.tipo), ['texto']);

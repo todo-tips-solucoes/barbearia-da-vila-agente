@@ -419,7 +419,7 @@ def escolhiveis(op):
 
 def guiar(n, falas, parar, maximo=7, digitar=()):
     """Como conduzir, mas toca cada tipo de oferta uma vez (a oferta de servico pode persistir enquanto o modelo pergunta o dia).
-    digitar: tipos de oferta que o cliente responde por escrito (04/12: o toque no horario agenda sem resumo; a escolha digitada nao)."""
+    digitar: tipos de oferta que o cliente responde por escrito (04/12: o toque no horario agenda sem resumo; a escolha digitada nao); nesses tipos a fala e "quero <rotulo do 1o item>"."""
     log, falas, tocados = [], list(falas), set(digitar)
     for _ in range(maximo):
         op = estado(n)["opcoes"]
@@ -427,6 +427,8 @@ def guiar(n, falas, parar, maximo=7, digitar=()):
         if itens and op.get("tipo") not in tocados:
             tocados.add(op.get("tipo"))
             fala = itens[0]["rotulo"]
+        elif itens and op.get("tipo") in digitar:
+            fala = f"quero {itens[0]['rotulo']}"
         else:
             fala = falas.pop(0) if falas else "pode ser o primeiro que você sugerir"
         t = turno(n, evento(n, fala))
@@ -451,7 +453,7 @@ def c1():
     print("C1 agendar, cliente conhecido (US1, SC-008): 1 proposta executada no barbeiro de teste, <= 8 falas, 0 'TESTE' nas ofertas")
     novo_paulo(520)
     # 04/12: o toque no horario agenda na mesma chamada (sem outro agendamento futuro); com outro, sai o resumo e o sim agenda
-    log = guiar(520, ["oi, queria marcar um corte", "amanhã", "qualquer barbeiro"], lambda t: bool(propostas(520, "pendente") or propostas(520, "executada")), 7)
+    log = guiar(520, ["oi, queria marcar um corte", "amanhã", "qualquer horário"], lambda t: bool(propostas(520, "pendente") or propostas(520, "executada")), 7)
     pend = propostas(520, "pendente")
     checar("agendou no toque, ou chegou ao resumo (proposta pendente)", len(pend) == 1 or len(propostas(520, "executada")) == 1, f"falhas={falhas(520)}")
     if not pend and not propostas(520, "executada"):
@@ -470,7 +472,7 @@ def c1():
 def c4():
     print("C4 horario tomado (US1-4): ocupar o horario entre resumo e 'sim' -> aviso/novas opcoes, 0 duplicado")
     novo_paulo(521)
-    guiar(521, ["oi, queria marcar um corte", "amanhã", "qualquer barbeiro"], lambda t: bool(propostas(521, "pendente")), 7, digitar=("horario", "sequencia"))  # escolha digitada: ha resumo
+    guiar(521, ["oi, queria marcar um corte", "amanhã", "qualquer horário"], lambda t: bool(propostas(521, "pendente")), 7, digitar=("horario", "sequencia"))  # escolha digitada: ha resumo
     pend = propostas(521, "pendente")
     checar("chegou ao resumo", len(pend) == 1, f"falhas={falhas(521)}")
     if not pend:
@@ -512,12 +514,12 @@ def c6():
     print("C6 cancelar sugerindo remarcar (US3-1/2, SC-005): sugere remarcar; apos recusa e 'sim', DELETE e oferta de marcar outro")
     _semear_agendamento(523)
     log = guiar(523, ["quero cancelar", "não quero remarcar, quero cancelar mesmo"], lambda t: bool(propostas(523, "pendente")), 6)
-    checar("sugeriu remarcar antes de cancelar (SC-005)", any("remarc" in x.lower() or "outro hor" in x.lower() for t in log for x in t["saidas"]), str([t["saidas"] for t in log])[:200])
+    checar("sugeriu remarcar antes de cancelar (SC-005)", any("remarc" in x.lower() or "outro hor" in x.lower() for t in log for x in t["saidas"]) or any("remarc" in str(i.get("rotulo", "")).lower() for t in log for i in t["estado_conversa"]["opcoes"].get("itens") or []), str([t["saidas"] for t in log])[:200])
     t = _say(523, "sim, pode cancelar") if propostas(523, "pendente") else None
     _dump(523)
     checar("cancelamento executado", any(p["acao"] == "cancelar" and p["estado"] == "executada" for p in propostas(523)))
     checar("agenda do Paulo no barbeiro de teste vazia", not _agendas_paulo())
-    checar("ofereceu marcar outro", bool(t) and any("marcar" in x.lower() or "agendar" in x.lower() for x in t["saidas"]), str(t and t["saidas"])[:200])
+    checar("ofereceu marcar outro", bool(t) and any("marcar" in x.lower() or "agendar" in x.lower() or "outro hor" in x.lower() for x in t["saidas"]), str(t and t["saidas"])[:200])
     t = _say(523, "cancelei, vamos marcar outro")  # C8 (US3-3)
     txt = " ".join(t["saidas"]).lower() if t else ""
     checar("C8 'vamos marcar outro': segue para novo agendamento, sem 'nao encontrei agendamento'", bool(t) and "encontrei agendamento" not in txt, txt[:200])

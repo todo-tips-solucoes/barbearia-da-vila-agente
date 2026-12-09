@@ -8,10 +8,11 @@ owner em 07/12), causa C4. Trilha completa.
 O agente acha na Graces o cadastro de quem escreve com o número no formato antigo, sem o nono dígito.
 
 - A busca do cadastro pelo celular (`identificar_cliente` e a identificação dentro de `meus_agendamentos`) vai sem o DDI e com o
-  9 depois do DDD quando o número é de celular antigo (55 + DDD + 8 dígitos começando de 6 a 9).
+  9 depois do DDD quando o número é de celular antigo (55 + DDD + 8 dígitos começando de 6 a 9). **Só se o 55 saiu (P2, 08/12):** o
+  número que nunca teve o 55 (10 dígitos, ex.: estrangeiro) fica como veio; `bvMCom9` é a regra do 9 e `bvMCelular` a aplica depois de tirar o 55.
 - Se essa busca vier vazia e o número foi mudado (ganhou o 9), há uma segunda busca, só nesse caso, com o número como veio, sem o
   DDI: acha o cadastro antigo gravado sem o 9. No máximo 1 GET a mais.
-- O cadastro novo (`cadastrar_cliente`) grava o celular com 11 dígitos.
+- O cadastro novo (`cadastrar_cliente`) grava o celular com 11 dígitos. Número sem o 55 não cadastra (o DDI gravado é 55 fixo): vai para a equipe (`encaminhar_equipe`, motivo `ddi_fora_do_brasil`; D11 de 08/12).
 - A comparação de homônimo do cadastro (mesmo nome com outro celular) compara os dois celulares na mesma forma.
 
 ## Por quê

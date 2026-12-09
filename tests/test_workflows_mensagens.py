@@ -236,7 +236,7 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertEqual(self.destinos("Resultado retomada"), ["Gravar retomada"])
         q = self.nos["Reivindicar retomadas"]["parameters"]["query"]
         for t in ("$1::boolean", "FOR UPDATE OF c SKIP LOCKED", "UPDATE conversas c SET retomada_em = now()", "c.retomada_em < c.sessao_iniciada_em",
-                  "position('?' in coalesce(u.conteudo, '')) > 0", "coalesce(c.pedido->>'handoff', 'false') <> 'true'", "p.estado IN ('executada','executando','incerta')"):
+                  "position('?' in coalesce(u.conteudo, '')) > 0", "coalesce(u.mensagem_id_canal, '') NOT LIKE 'equipe-%'", "coalesce(c.pedido->>'handoff', 'false') <> 'true'", "p.estado IN ('executada','executando','incerta')"):
             self.assertIn(t, q)
         self.assertEqual(sorted({int(x) for x in re.findall(r"\$(\d+)", q)}), list(range(1, 11)))
         self.assertEqual(q.count("("), q.count(")"))
@@ -814,7 +814,7 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("NOT EXISTS (SELECT 1 FROM turnos x WHERE x.contato_id = $1::bigint AND x.estado = 'em_andamento'", mr)
         self.assertIn("NOT EXISTS (SELECT 1 FROM mensagens p WHERE p.contato_id = $1::bigint AND p.direcao = 'entrada' AND p.processada_em IS NULL)", mr)
         self.assertIn("jsonb_build_object('retorno', (SELECT u::text FROM t))", mr)  # a marca do turno de retorno, lida pelo Preparar e pelo bv-graces
-        self.assertIn("SET pedido = (coalesce(pedido, '{}'::jsonb) - 'pediu_numero') || jsonb_build_object('retorno'", mr)  # C2 (07/12): a volta da equipe apaga a marca do pedido do numero
+        self.assertIn("SET pedido = (coalesce(pedido, '{}'::jsonb) - 'pediu_numero' - 'toque_cadastro') || jsonb_build_object('retorno'", mr)  # C2 (07/12): a volta da equipe apaga a marca do pedido do numero; revisao 09/12: e a prova de toque guardada antes da transferencia
         self.assertIn("LIMIT 10 FOR UPDATE SKIP LOCKED", mr)
         # resposta e a do agente ou a da equipe: lembrete, retomada e aviso gravados depois nao escondem a mensagem sem resposta
         self.assertIn("s.direcao = 'saida' AND (s.mensagem_id_canal LIKE 'equipe-%' OR s.mensagem_id_canal LIKE 'out-%')", mr)
@@ -847,7 +847,7 @@ class FilaHumana(unittest.TestCase):
     def test_config(self):
         for amb, ativo in (("integracao", False), ("producao", True)):
             c = json.load(open(os.path.join(RAIZ, "config", "ambientes", amb + ".json"), encoding="utf-8"))
-            self.assertEqual([c["handoff"]["encerrar_ativo"], c["handoff"]["encerrar_apos_min"], c["handoff"]["encerrar_so_respondido"]], [ativo, 30, False])
+            self.assertEqual([c["handoff"]["encerrar_ativo"], c["handoff"]["encerrar_apos_min"], c["handoff"]["encerrar_so_respondido"]], [ativo, 60, False])
             self.assertNotIn("fila_sem_resposta", c["textos"])  # owner, 2026-11-25
             self.assertEqual([c["retomada"]["resposta_max_min"], c["retomada"]["apos_min_urgente"]], [720, 20])
 
