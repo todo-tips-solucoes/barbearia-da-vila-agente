@@ -248,7 +248,8 @@ def sanitizar(txt, nome=None):
     # o telefone publico da loja (config loja) e dado a avaliar no K4, nao PII: mascara-lo fazia a avaliadora ver "<telefone>"
     txt = re.sub(FONE, lambda m: m.group(0) if re.sub(r"\D", "", m.group(0))[-8:] in loja else "<telefone>", str(txt))
     for parte in sorted({p for p in re.split(r"\s+", nome or "") if len(p) >= 3} | ({nome} if nome else set()), key=len, reverse=True):
-        txt = re.sub(re.escape(parte), "<cliente>", txt, flags=re.I)
+        # "Sao Paulo" do endereco da loja e dado do K4, nao o nome do cliente "Paulo" (R72, 09/12)
+        txt = re.sub(r"(?<!S[ãa]o )" + re.escape(parte), "<cliente>", txt, flags=re.I)
     for k in SEGREDOS:
         v = os.environ.get(k)
         if v and len(v) > 6:

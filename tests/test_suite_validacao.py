@@ -561,6 +561,9 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         with mock.patch.dict(sv.sa.CFG, {"loja": {"contatos": "Telefone/WhatsApp (11) 97126-5299"}}):
             self.assertEqual(sv.sanitizar("loja (11) 97126-5299, cliente +5511967296849"), "loja (11) 97126-5299, cliente <telefone>")
 
+    def test_cidade_da_loja_nao_vira_nome_do_cliente(self):
+        self.assertEqual(sv.sanitizar("Oi, Paulo! Av. Mascote, 867, São Paulo/SP", "Paulo Teste"), "Oi, <cliente>! Av. Mascote, 867, São Paulo/SP")
+
     def test_pedido_listas_sao_fonte_e_esforco_fixo(self):
         r = dict(roteiros()[0])
         p = sv.montar_pedido(r, "Cliente: oi", "")
