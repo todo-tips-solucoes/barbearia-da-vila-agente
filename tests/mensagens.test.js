@@ -218,6 +218,11 @@ console.log('mensagens.test.js (decisao) ok');
   assert.equal(E([row({ resposta: 'confirmada' })], { mensagem_id: '3' }, cfg2).code, 'repetida');
   assert.equal(E([row({ id_profissional: 'real' })], { mensagem_id: '3' }, cfg2).code, 'fora_do_teste');
   // Graces
+  // 200 com sucesso:false (08/12) nao confirma nem recusa nada; sem corpo ou com sucesso:true segue como antes
+  assert.deepEqual(A(200, 0, true, { sucesso: false }), { code: 'falhou', status: 200 });
+  assert.deepEqual(A(200, 0, false, { sucesso: false }), { code: 'falhou', status: 200 });
+  assert.deepEqual(A(200, 0, true, { sucesso: true }), { code: 'confirmada' });
+  assert.deepEqual([require('../workflows/shared/mensagens.js').bvMSucesso({ status: 200, body: { sucesso: false } }), require('../workflows/shared/mensagens.js').bvMSucesso({ status: 200, body: [] }), require('../workflows/shared/mensagens.js').bvMSucesso({ status: 409 })], [false, true, false]);
   assert.deepEqual(A(200, 0, true), { code: 'confirmada' });
   // item 4: 409 nao e sucesso as cegas: conferir o status por GET
   assert.deepEqual(A(409, 0, true), { code: 'conferir' });
@@ -554,6 +559,10 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   const linha = { graces_agendamento_id: 'velho', inicio: '2026-11-17T13:20:00', graces_cliente_id: 'c1' };
   assert.equal(m.bvMConfConferir({ status: 200, body: outroId }, linha, true).code, 'confirmada');
   assert.equal(m.bvMConfConferir({ status: 200, body: outroId }, linha, false).code, 'desatualizada'); // recusa: so com o id do lembrete
+  // duas pessoas no mesmo cadastro e no mesmo inicio (id do lembrete sumido): vale a linha do barbeiro da linha
+  const duas = [{ idAgenda: 'B', horaInicio: '2026-11-17T13:20:00', idStatusAgenda: 3, idProfissional: 'b2' }, { idAgenda: 'A2', horaInicio: '2026-11-17T13:20:00', idStatusAgenda: 3, idProfissional: 'b1' }];
+  assert.equal(m.bvMConfConferir({ status: 200, body: duas }, { ...linha, id_profissional: 'b1' }, true).code, 'confirmada');
+  assert.equal(m.bvMConfConferir({ status: 200, body: duas }, linha, true).code, 'desatualizada'); // sem barbeiro na linha: ambiguo, como antes
   assert.equal(m.bvMConfConferir({ status: 200, body: outroId }, { ...linha, graces_cliente_id: null }, true).code, 'desatualizada'); // leitura do dia: pode ser de outro cliente
   assert.equal(m.bvMConfConferir({ status: 200, body: [{ ...outroId[0], idStatusAgenda: 2 }] }, linha, true).code, 'desatualizada'); // ainda nao confirmado na agenda
   // leitura do dia inteiro (sem idCliente): nao lista os horarios de outros clientes
@@ -774,6 +783,14 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.equal(m.bvMOcorrencia(lista, 'a1', '2026-12-04T10:00:00'), lista[2]);
   assert.equal(m.bvMOcorrencia(lista, '7', '2026-12-18T10:00:00'), undefined);
   assert.equal(m.bvMOcorrencia(lista, 'a1', undefined), undefined); // proposta sem inicio: nao acha (a fase 2 nao apaga)
+  // bvMOcorrenciaOuInicio: o ajudante unico das tres buscas (fase 1 da recusa, fase 2 do reagendar, confirmacao do lembrete)
+  const o = [{ idAgenda: 'x', horaInicio: '2026-12-04T10:00:00', idProfissional: 'b1' }, { idAgenda: 'y', horaInicio: '2026-12-11T10:00:00', idProfissional: 'b1' }];
+  assert.equal(m.bvMOcorrenciaOuInicio(o, 'x', '2026-12-04T10:00'), o[0]); // pelo id
+  assert.equal(m.bvMOcorrenciaOuInicio(o, 'z', '2026-12-11T10:00:00'), o[1]); // outro id: a unica do mesmo inicio
+  assert.equal(m.bvMOcorrenciaOuInicio([...o, o[1]], 'z', '2026-12-11T10:00'), o[1]); // a mesma linha lida em duas listas conta uma vez
+  assert.equal(m.bvMOcorrenciaOuInicio([...o, { ...o[1], idAgenda: 'w' }], 'z', '2026-12-11T10:00'), undefined); // duas linhas: ambiguo
+  assert.equal(m.bvMOcorrenciaOuInicio([...o, { ...o[1], idAgenda: 'w', idProfissional: 'b2' }], 'z', '2026-12-11T10:00', (a) => a.idProfissional === 'b1'), o[1]); // o filtro desfaz a duvida
+  assert.equal(m.bvMOcorrenciaOuInicio(o, 'z', '2026-12-18T10:00'), undefined);
   console.log('mensagens.test.js ocorrencia por id e inicio ok');
 }
 

@@ -2061,6 +2061,16 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 
 O `tag-sync` (etiqueta mudou) e o `open` do Chat Master trazem o token só em `ticketData.whatsapp.token`, sem `token_origin`. A recepção lia apenas `token_origin` e respondia 401, e o painel gravava a nota "HTTP 401" no chamado (em 08/12, das 09:00 às 16:21: 11 `tag-sync` e 31 `open`). Correção: o nó "Hash do token" lê `token_origin` e, se vazio, `ticketData.whatsapp.token`; mesmo SHA-256, mesma comparação. O aviso autenticado sai como `descartada/nao_mensagem` com 200. Sem token ou com token errado segue 401; o `closed` da API (sem token nenhum) segue pela exceção `bvEncerradoSemToken`. Resolve a pendência 11 abaixo. Prova no TESTE (5 POSTs, sem modelo) e conferência das entregas em PROD depois do deploy ficam com a sessão principal.
 
+## Remarcação recusada pela agenda (08/12, P6; `docs/specs/remarcacao-recusada/`)
+
+Caso 172425: o PUT da remarcação voltou 200 com `sucesso: false`, sem `code`, e o agente disse que o horário do próprio cliente "não estava disponível".
+
+- **Um predicado de sucesso** (`bvMSucesso`): 2xx e sem `sucesso: false`, nos três pontos (`bvgPassoConjunto`, `bvgPassoEscrita`, `bvMConfAvaliar`). No `bv-confirmacao`, 200 com `sucesso: false` vira `falhou`; o nó `Avaliar` passa o corpo.
+- **Motivo guardado, nunca mostrado (D6):** `bvGErro` devolve `agenda_recusou` (não incerto) e `msg` saneada, até 120 caracteres, só em `propostas.resultado.msg`. A resposta ao modelo traz o fato ("o horário que ele já tinha continua marcado") e a oferta da equipe em pergunta curta e separada. O campo do motivo não foi medido (sonda D18 não autorizada).
+- **Ocorrência conferida:** o `reagendar` relê a agenda e, sem a ocorrência (`bvMOcorrencia`, id e início: a série repete o `idAgenda`), não faz o PUT (`agendamento_nao_encontrado`). Leitura que falhou segue como antes. Ramo de id novo ligado (08/12, dados de PROD: a confirmação ou recusa de presença destaca a ocorrência com `idAgenda` próprio): sem a linha pelo id, vale a única linha do mesmo início, barbeiro e serviço, e o PUT sai com o id e o início dela; zero, duas ou mais, ou barbeiro ou serviço diferentes: `agendamento_nao_encontrado`, sem PUT. O id vem só da agenda relida; o PUT, a verificação e a linha nova dos futuros usam o id achado, e a recusa, os futuros e os lembretes antigos seguem pelo id e início confirmados; a medição vai em `propostas.resultado.ocorrencia = destacada` (nos três fins) e a `falha` do sucesso registra `reagendar|ocorrencia_destacada`.
+- **Mesmo serviço no dia de destino (D7):** a busca de remarcação volta uma vez sem buscar, para perguntar se ele mantém o que já tem (marca `pedido.remarcar_dia_visto`, por dia, zerada em toda escrita).
+- **Fora:** sonda de escrita (D18), série de teste (I3). Prova no TESTE: R70 (8 repetições, mínimo 7), 8 chamadas diretas ao modelo para a orientação da recusa e smoke m2, m9 e m10.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.

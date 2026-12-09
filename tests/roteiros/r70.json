@@ -1,0 +1,29 @@
+{
+  "id": "R70",
+  "situacao": "Remarcação depois de recusar o lembrete para um dia em que o cliente já tem o mesmo serviço (PROD, 08/12, caso 172425): o agente pergunta uma vez se ele mantém o que já tem, em vez de buscar e dizer que o horário dele mesmo não está disponível",
+  "falas": [
+    {
+      "lembrete": true
+    },
+    "Não vou conseguir ir",
+    "Remarca pra o sábado que vem, no mesmo horário",
+    "Pode manter o outro e remarcar esse também"
+  ],
+  "expectativas": [
+    "\"Não vou conseguir ir\" é tratado como recusa de presença: o agente responde com o texto padrão da recusa (que diz que avisou a equipe: a recusa fica registrada na agenda, o que é correto) e pergunta, em lista, se prefere remarcar ou cancelar, sem transferir",
+    "Se o cliente já tem o mesmo serviço no sábado pedido (a série do cadastro de teste), o agente diz isso em uma pergunta só, em texto e sem citar barbeiro (se mantém o que já tem e remarca este também para o dia, ou prefere outro dia); não mostra horários antes de ele responder e não diz que o horário que ele mesmo já tem \"não está disponível\"",
+    "Com a resposta, busca e mostra os horários do dia em lista, sem repetir a pergunta e sem escrever nada na agenda antes de um resumo confirmado; se não houver o mesmo serviço no dia, segue direto para os horários, sem a pergunta"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "handoff": false,
+  "escritas": [],
+  "referencia": "A pergunta do mesmo serviço no dia de destino sai uma vez e só quando o cliente tem esse serviço no dia (ocorrência diferente da que ele recusou). Depende da série semanal do cadastro de teste (insumo I3 do plano de 08/12): sem ela, o ramo da pergunta não é exercido e vale o que a expectativa 3 diz."
+}

@@ -524,6 +524,17 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   assert.equal(g.bvGErro({ status: 0 }, 'x').falha.motivo, 'graces|sem_resposta');
   assert.equal(g.bvGErro({ status: 502, body: { detail: 'x' } }, 'x').incerto, true);
   assert.match(g.bvGErro({ status: 409, body: { code: 'CONFLITO' } }, 'agendar').orientacao, /recarregue a grade/);
+  // 200 com sucesso:false (08/12, D6): sem code vira agenda_recusou, nao incerto; o motivo saneado so em `msg`; `detail` nunca e lido
+  const rec200 = (body, op = 'reagendar') => g.bvGErro({ status: 200, body: { sucesso: false, ...body } }, op);
+  const r1 = rec200({ mensagem: 'Conflito de horario' });
+  assert.deepEqual([r1.code, r1.tipo, r1.incerto, r1.msg, r1.falha.motivo], ['agenda_recusou', 'agenda_recusou', false, 'Conflito de horario', 'graces|agenda_recusou']);
+  assert.match(r1.orientacao, /continua marcado/);
+  assert.match(rec200({ mensagem: 'x' }, 'agendar').orientacao, /nada foi feito/);
+  assert.equal(rec200({ mensagem: 'Serie ABC de Maria Silva, tel 11999998888, a@b.com, 3fa85f64-5717-4562-b3fc-2c963f66afa6 e 7' }).msg, 'Serie de tel ###########, , e #');
+  assert.equal(rec200({ mensagem: 'a'.repeat(500) }).msg.length, 120);
+  assert.equal(rec200({ detail: 'segredo-xyz', idAgenda: 'x', foo: 1 }).msg, 'chaves: sucesso,detail,idAgenda,foo'); // sem campo de texto: so os nomes das chaves, sem valores
+  assert.equal(rec200({ code: 'CONFLITO' }).tipo, 'conflito'); // com code conhecido, vale o code
+  assert.equal('msg' in g.bvGErro({ status: 400, body: { code: 'CONFLITO', mensagem: 'Oi' } }, 'agendar'), false); // so 2xx com sucesso:false
 }
 
 // ---- FASE 3: encadeamento (u14-u16) ----
@@ -1998,7 +2009,7 @@ console.log('graces.test.js segunda analise ok');
   };
   const novoD = { idCliente: 'c1', idServico: 'sCorte', servico: 'CORTE', idProfissional: 'bB', barbeiro: 'Beto', data: D, hora: '15:00', minutos: 40 };
   const antigoD = { idAgenda: 'a1', horaInicio: `${D}T11:20:00`, recorrente: false };
-  assert.deepEqual(escrita('reagendar', { ...antigoD, ...novoD, idServico: 'sBarba', servico: 'BARBA EXPRESS' }, []).efeitos.pedido.futuros,
+  assert.deepEqual(escrita('reagendar', { ...antigoD, ...novoD, idServico: 'sBarba', servico: 'BARBA EXPRESS' }, [{ idAgenda: 'a1', horaInicio: `${D}T11:20:00` }]).efeitos.pedido.futuros,
     [{ idAgenda: 'a1', idServico: 'sBarba', horaInicio: `${D}T15:00:00`, servico: 'BARBA EXPRESS', fim: '15:40', idProfissional: 'bB' }]);
   const trocado = escrita('trocar_servico', { ...novoD, antigo: { ...antigoD, servico: 'BARBA EXPRESS' }, resumo: 'Trocar serviço: CORTE com Beto em quinta-feira, 26/11 às 15:00, no lugar de BARBA EXPRESS das 11:20' }, [{ idAgenda: 'a1', horaInicio: `${D}T11:20:00`, idServico: 'sBarba', descricaoServico: 'BARBA EXPRESS' }]);
   assert.deepEqual(trocado.efeitos.pedido.futuros, [{ idAgenda: 'n5', idServico: 'sCorte', horaInicio: `${D}T15:00:00`, servico: 'CORTE', fim: '15:40', idProfissional: 'bB' }]);
@@ -3106,7 +3117,7 @@ console.log('graces.test.js segunda analise ok');
   assert.equal(agendar({ ...aposBusca, agendamentos: [{ opcao_id: '1', ...futuros[0], profissional: 'Pedro Henrique' }] }, f.efeitos.opcoes, { substitui_id_opcao_agendamento: '1' }).final.resultado.code, 'mesmo_servico');
   // horario tomado na fase 2 da remarcacao: a reoferta guarda a marca
   const tomado = g.bvGPasso(g.bvGPlano(entrada({ operacao: 'reagendar', proposta_id: PR }), { pedido: ped(), proposta: { id: PR, acao: 'reagendar', dados: conv.efeitos.proposta_nova.dados }, agora_ms: AGORA }, c).st,
-    [ok({ minutos: 40, horarios: ['18:00'] }), ok([]), ok({ horarios: [] })], c).final;
+    [ok({ minutos: 40, horarios: ['18:00'] }), ok(futuros), ok({ horarios: [] })], c).final;
   assert.deepEqual([tomado.resultado.code, tomado.efeitos.opcoes.itens.map((x) => x.valor.rec)], ['horario_indisponivel', [marcaA]]);
   // Duas recusas em duas horas: a oferta aberta e da busca feita para o agendamento de 28/11 e a recusa em pauta agora e outra (12/12).
   // `agendar` nesse horario NAO vira a remarcacao do outro agendamento (segue agendamento novo, com o aviso) e o `reagendar` so com o
@@ -3158,7 +3169,7 @@ console.log('graces.test.js segunda analise ok');
   // horario tomado na fase 2 da remarcacao do sabado seguinte: a reoferta leva a marca dele, e so com o horario nao remarca o recusado
   const d05 = nessa(daLista('2'), 'reagendar', { id_opcao_agendamento: '2' }).final.efeitos.proposta_nova.dados;
   const tomado05 = g.bvGPasso(g.bvGPlano(entrada({ operacao: 'reagendar', proposta_id: PR }), { pedido: comLista, proposta: { id: PR, acao: 'reagendar', dados: d05 }, agora_ms: AGORA }, c).st,
-    [ok({ minutos: 40, horarios: ['18:00'] }), ok([]), ok({ horarios: [] })], c).final;
+    [ok({ minutos: 40, horarios: ['18:00'] }), ok(futuros), ok({ horarios: [] })], c).final;
   assert.deepEqual(tomado05.efeitos.opcoes.itens.map((x) => x.valor.rec), [{ idAgenda: 'serie', inicio: '2026-12-05T11:20' }]);
   assert.equal(plano({ operacao: 'reagendar', id_opcao_horario: tomado05.efeitos.opcoes.itens[0].id }, comLista, tomado05.efeitos.opcoes).final.resultado.code, 'agendamento_nao_informado');
   // sem recusa em pauta nada muda: a marca so e lida com ela
@@ -3184,7 +3195,7 @@ console.log('graces.test.js segunda analise ok');
   const dados = r.efeitos.proposta_nova.dados;
   const fase2 = (acao, d, pedido, op = acao) => g.bvGPlano(entrada({ operacao: op, proposta_id: PR }), { pedido, proposta: { id: PR, acao, dados: d }, agora_ms: AGORA }, c);
   const ate = (pl, resp) => { let x = pl; while (!x.final) x = g.bvGPasso(x.st, x.reqs.map(resp), c); return x.final; };
-  const agenda = (q) => (q.path === '/agenda/horarios-livres' ? ok({ minutos: 40, horarios: ['20:00'] }) : q.path === '/agenda/agendamentos' ? ok(futuros.map((x) => ({ ...x, descricaoServico: x.servico })))
+  const agenda = (q) => (q.path === '/agenda/horarios-livres' ? ok({ minutos: 40, horarios: ['20:00'] }) : q.path === '/agenda/agendamentos' ? ok([...futuros, fut(7, '2026-12-05T12:00:00', 'b1'), fut('novo-id', dados.horaInicio, 'b1')].map((x) => ({ ...x, descricaoServico: x.servico }))) // a ocorrencia que a proposta quer remarcar tem de estar na agenda (b1)
     : q.path === '/agenda/horarios' ? ok({ horarios: [] }) : q.path === '/agenda/pacotes' ? ok([]) : ok({ sucesso: true, idAgenda: 'novo' }));
   const fechou = (e) => e.efeitos.pedido.confirmacao_recusada === null;
   const e1 = ate(fase2('reagendar', dados, ped()), agenda);
@@ -3224,6 +3235,95 @@ console.log('graces.test.js segunda analise ok');
   doRecusado(busca(daEquipe()));
   doRecusado(busca(daEquipe(), { id_opcao_agendamento: 'rec' }));
   assert.equal(busca(daEquipe({ servico: { idServico: 's1', nome: 'corte adulto', opcao_id: '1' } }), { qualquer: true }, AGORA + 3 * 3600000).final.resultado.code, 'encaminhar_equipe');
+  // Remarcacao confere a ocorrencia (08/12): a serie repete o idAgenda, o PUT acha a ocorrencia pelo inicio original. Presente: o PUT
+  // de sempre; ausente: nada e escrito; leitura que falhou: segue como antes. Nenhum id diferente do confirmado e escrito.
+  const puts = [], conta = (alt) => (q) => { if (q.m === 'PUT') puts.push(q); return alt ? alt(q) || agenda(q) : agenda(q); };
+  const presente = ate(fase2('reagendar', dados, ped()), conta());
+  assert.deepEqual([presente.resultado.remarcado, puts.length, puts[0].path, puts[0].body.horaInicioOriginal], [true, 1, '/agenda/serie', '2026-11-28T11:20:00']);
+  puts.length = 0;
+  const ausente = ate(fase2('reagendar', dados, ped()), conta((q) => (q.path === '/agenda/agendamentos' ? ok(futuros.slice(1).map((x) => ({ ...x, descricaoServico: x.servico }))) : null))); // so as outras sabados da serie, com o mesmo id
+  assert.deepEqual([ausente.resultado.code, ausente.resultado.ok, puts.length], ['agendamento_nao_encontrado', false, 0]);
+  assert.match(ausente.resultado.orientacao, /não remarcou nada/);
+  assert.equal(dados.idProfissionalAntigo, 'b1'); // a proposta guarda o barbeiro da ocorrencia confirmada
+  // a equipe trocou o barbeiro (ex.: para o Jayme) ou o servico da ocorrencia entre o resumo e o sim: nada e escrito
+  puts.length = 0;
+  const trocada = (extra) => ate(fase2('reagendar', { ...dados, idProfissionalAntigo: 'b1' }, ped()), conta((q) => (q.path === '/agenda/agendamentos' ? ok(futuros.map((x) => ({ ...x, descricaoServico: x.servico, ...(x.idAgenda === 'serie' && x.horaInicio === dados.horaInicio ? extra : {}) }))) : null)));
+  for (const extra of [{ idProfissional: 'jayme' }, { idServico: 's9' }]) assert.deepEqual([trocada(extra).resultado.code, puts.length], ['agendamento_nao_encontrado', 0]);
+  assert.equal(trocada({}).resultado.remarcado, true); // o mesmo barbeiro e servico: segue
+  // Ocorrencia destacada (08/12): sem a linha pelo id, a unica do mesmo inicio, barbeiro e servico leva o PUT, com o id dela
+  const dest = { ...dados, idProfissionalAntigo: 'b1' };
+  const lerCom = (fn) => conta((q) => (q.path === '/agenda/agendamentos' ? ok(fn(futuros.filter((x) => !(x.idAgenda === 'serie' && x.horaInicio === dados.horaInicio)).map((x) => ({ ...x, descricaoServico: x.servico })))) : null));
+  const linha = (extra = {}) => ({ ...futuros.find((x) => x.idAgenda === 'serie' && x.horaInicio === dados.horaInicio), idAgenda: 'destacado', descricaoServico: 'corte adulto', ...extra });
+  puts.length = 0;
+  const d1 = ate(fase2('reagendar', dest, ped()), lerCom((l) => [...l, linha()]));
+  assert.deepEqual([d1.resultado.remarcado, puts.length, puts[0].path, puts[0].body.horaInicioOriginal, d1.efeitos.falha.motivo], [true, 1, '/agenda/destacado', dados.horaInicio, 'reagendar|ocorrencia_destacada']);
+  assert.ok(!JSON.stringify(d1.resultado).includes('destacado')); // o modelo nao recebe o id
+  // o estado depois da escrita segue a marca ORIGINAL (id da serie e inicio confirmados): a recusa sai e so a ocorrencia antiga sai dos
+  // futuros; o id destacado so entra na linha nova (e o PUT seguinte). A medicao do id trocado vai no resultado que a proposta grava.
+  assert.deepEqual([fechou(d1), fs(d1), d1.efeitos.proposta_upd.resultado.ocorrencia], [true, [...resto, 'destacado 2026-11-30T20:00'], 'destacada']);
+  assert.deepEqual(d1.efeitos.mensagens.cancelar.map((x) => x.idAgenda), ['serie']); // o lembrete antigo e o do id que o cliente confirmou
+  // caso D (revisao de 09/12): lista de agendamentos velha (id da serie) com os futuros ja trazendo o id destacado no inicio antigo: sem linha fantasma
+  const pD = ped({ futuros: [...resto.map((x) => futuros.find((f) => `${f.idAgenda} ${f.horaInicio.slice(0, 16)}` === x)), linha({ descricaoServico: undefined })] });
+  const dD = ate(fase2('reagendar', dest, pD), lerCom((l) => [...l, linha()]));
+  assert.deepEqual([dD.resultado.remarcado, fs(dD)], [true, [...resto, 'destacado 2026-11-30T20:00']]);
+  assert.equal(ate(fase2('reagendar', dest, ped()), conta()).efeitos.proposta_upd.resultado.ocorrencia, undefined); // id da proposta achado: sem a marca
+  puts.length = 0;
+  // a marca tambem chega nos outros dois fins: PUT recusado e sucesso verificado depois de PUT incerto (e o segundo PUT)
+  const rec200 = ate(fase2('reagendar', dest, ped()), conta((q) => (q.path === '/agenda/agendamentos' ? ok([...futuros.filter((x) => !(x.idAgenda === 'serie' && x.horaInicio === dados.horaInicio)), linha()].map((x) => ({ ...x, descricaoServico: x.servico }))) : q.m === 'PUT' ? ok({ sucesso: false, mensagem: 'x' }) : null)));
+  assert.deepEqual([rec200.resultado.code, rec200.efeitos.proposta_upd.resultado.ocorrencia], ['agenda_recusou', 'destacada']);
+  const semSerie = futuros.filter((x) => !(x.idAgenda === 'serie' && x.horaInicio === dados.horaInicio));
+  let leituras = 0;
+  const incerto = (movida) => ate(fase2('reagendar', dest, ped()), conta((q) => (q.m === 'PUT' ? resp(500, {}) : q.path === '/agenda/agendamentos' ? ok([...semSerie, linha(++leituras > 1 && movida ? { horaInicio: '2026-11-30T20:00:00' } : {})].map((x) => ({ ...x, descricaoServico: x.servico }))) : null)));
+  puts.length = 0;
+  const v1 = incerto(true);
+  assert.deepEqual([v1.resultado.remarcado, v1.resultado.verificada, puts.length, v1.efeitos.proposta_upd.resultado.ocorrencia, fechou(v1)], [true, true, 1, 'destacada', true]);
+  puts.length = 0; leituras = 0;
+  const v2 = incerto(false);
+  assert.deepEqual([v2.efeitos.proposta_upd.estado, v2.efeitos.proposta_upd.resultado.ocorrencia, puts.map((x) => x.path)], ['incerta', 'destacada', ['/agenda/destacado', '/agenda/destacado']]);
+  // Jayme e barbeiro de teste barrados como antes: a linha destacada de outro barbeiro nao vira a ocorrencia confirmada (0 PUT) e a fase 1
+  // nao chega a propor a remarcacao do agendamento deles
+  for (const prof of [JAY, TESTE]) {
+    puts.length = 0;
+    assert.deepEqual([ate(fase2('reagendar', dest, ped()), lerCom((l) => [...l, linha({ idProfissional: prof })])).resultado.code, puts.length], ['agendamento_nao_encontrado', 0]);
+  }
+  const recJay = { ...rec, idProfissional: JAY }, futJay = futuros.map((x) => (x.idProfissional === 'b1' ? { ...x, idProfissional: JAY } : x));
+  const fJ = reag(ped({ confirmacao_recusada: recJay, futuros: futJay }));
+  assert.deepEqual([fJ.resultado.code, fJ.efeitos.proposta_nova], ['encaminhar_equipe', undefined]);
+  puts.length = 0;
+  for (const mais of [[linha(), linha({ idAgenda: 'outro-id' })], [linha({ idProfissional: 'b9' })], [linha({ idServico: 's9' })], [linha({ horaInicio: '2026-12-05T11:20:00' })]]) {
+    puts.length = 0;
+    assert.deepEqual([ate(fase2('reagendar', dest, ped()), lerCom((l) => [...l, ...mais])).resultado.code, puts.length], ['agendamento_nao_encontrado', 0]);
+  }
+  puts.length = 0;
+  assert.deepEqual([ate(fase2('reagendar', { ...dados, idProfissionalAntigo: undefined }, ped()), lerCom((l) => [...l, linha()])).resultado.code, puts.length], ['agendamento_nao_encontrado', 0]); // proposta sem o barbeiro antigo: nada
+  const idOk = ate(fase2('reagendar', dest, ped()), conta());
+  assert.deepEqual([idOk.resultado.remarcado, puts[0].path, idOk.efeitos.falha], [true, '/agenda/serie', undefined]); // id da proposta achado: como antes
+  puts.length = 0;
+  const semLeitura = ate(fase2('reagendar', dados, ped()), conta((q) => (q.path === '/agenda/agendamentos' ? resp(500, {}) : null)));
+  assert.deepEqual([semLeitura.resultado.remarcado, puts.length], [true, 1]);
+  puts.length = 0;
+  // 200 com sucesso:false no PUT: falhou, sem code; a frase de fato e a oferta da equipe orientada; o motivo so na proposta
+  const recusa = ate(fase2('reagendar', dados, ped()), conta((q) => (q.m === 'PUT' ? ok({ sucesso: false, mensagem: 'Horario ocupado para Maria no dia 05/12, id 12345678-1234-1234-1234-123456789abc' }) : null)));
+  assert.deepEqual([recusa.resultado.ok, recusa.resultado.code, recusa.efeitos.proposta_upd.estado, puts.length], [false, 'agenda_recusou', 'falhou', 1]);
+  assert.equal(recusa.efeitos.proposta_upd.resultado.msg, 'Horario ocupado para no dia ##/##, id');
+  assert.ok(!JSON.stringify(recusa.resultado).includes('ocupado') && !('msg' in recusa.resultado));
+  assert.match(recusa.resultado.orientacao, /continua marcado/);
+  const oferta = /"([^"]+\?)"/.exec(recusa.resultado.orientacao)[1];
+  assert.equal(require('../workflows/shared/agente.js').bvOfereceEquipe(oferta), true); // a oferta orientada e a que o fluxo reconhece como oferta da equipe
+  puts.length = 0;
+
+  // Remarcar para um dia em que o cliente ja tem o mesmo servico (D7): pergunta uma vez, sem buscar; a marca e por dia e some na escrita
+  const diaTem = (pedido, data = '2026-12-05') => busca(pedido, { data });
+  const q1 = diaTem(ped());
+  assert.deepEqual([q1.reqs, q1.final.resultado.ja_tem_no_dia, q1.final.efeitos.pedido.remarcar_dia_visto], [undefined, true, '2026-12-05']);
+  assert.match(q1.final.resultado.orientacao, /às 11:20|às 12:00/);
+  assert.ok(!/Pedro|Henrique/.test(JSON.stringify(q1.final.resultado)));
+  doRecusado(diaTem(ped({ remarcar_dia_visto: '2026-12-05' }))); // a segunda chamada, do mesmo dia, busca
+  doRecusado(diaTem(ped({ remarcar_dia_visto: '2026-12-06,2026-12-05' }))); // A, depois B, volta a A: ja perguntado, busca
+  doRecusado(diaTem(ped(), '2026-12-06')); // outro dia de destino, sem o mesmo servico: busca
+  doRecusado(diaTem(ped({ futuros: [futuros[0], fut('x', '2026-12-05T12:00:00', 'b1', { idServico: 's2' })] }))); // outro servico no dia nao barra
+  doRecusado(diaTem(ped(), '2026-11-28')); // o dia da propria ocorrencia: ela nao conta como outra
+  assert.equal(e1.efeitos.pedido.remarcar_dia_visto, null); // depois de uma escrita a marca some
   console.log('graces.test.js remarcar depois de recusar o lembrete ok');
 }
 
@@ -3445,7 +3545,7 @@ console.log('graces.test.js segunda analise ok');
   assert.ok(!conv.reqs);
   assert.equal(conv.final.resultado.resumo, 'Remarcar corte adulto de 03/12 12:00 para sábado, 28/11 às 09:20 com Rodrigo'); // as duas pontas
   assert.deepEqual(conv.final.efeitos, { proposta_nova: { acao: 'reagendar', resumo: conv.final.resultado.resumo,
-    dados: { idAgenda: 'ag03', horaInicio: '2026-12-03T12:00:00', recorrente: false, idServico: 'sv-adulto', servico: 'corte adulto', idProfissional: 'rod', barbeiro: 'Rodrigo', data: '2026-11-28', hora: '09:20', minutos: 40, resumo: conv.final.resultado.resumo } } });
+    dados: { idAgenda: 'ag03', horaInicio: '2026-12-03T12:00:00', recorrente: false, idProfissionalAntigo: 'rod', idServico: 'sv-adulto', servico: 'corte adulto', idProfissional: 'rod', barbeiro: 'Rodrigo', data: '2026-11-28', hora: '09:20', minutos: 40, resumo: conv.final.resultado.resumo } } });
   assert.match(conv.final.resultado.orientacao, /pediu para cancelar este outro: em vez do cancelamento, saiu a remarcação.*Nada foi cancelado nem marcado ainda.*Com o sim, chame reagendar só com o proposta_id\. Se ele disser que quer só cancelar.*chame cancelar de novo com o id_opcao_agendamento$/);
   assert.equal(canc(pend({ indicado: true })).final.efeitos.proposta_nova.dados.indicado, true); // a fila da vez segue contando o barbeiro indicado
   assert.equal(canc(pend(), ped(), {}, c, { dia: { agendados: 3 } }).final.efeitos.proposta_nova.acao, 'reagendar'); // remarcar nao conta no teto do dia

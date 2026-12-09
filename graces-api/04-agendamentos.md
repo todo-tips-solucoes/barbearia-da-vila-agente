@@ -105,6 +105,8 @@ curl -X PUT "https://api.gracesonline.com.br/public/v1/agenda/3fa85f64-5717-4562
 { "sucesso": true, "idAgenda": "3fa85f64-...", "mensagem": "Agendamento alterado." }
 ```
 
+**Recusa com 200 (PROD, 24/11 e 08/12):** o PUT já voltou `200` com `sucesso: false` e sem `code`. O campo do motivo **não foi medido** (a sonda de escrita não foi autorizada): o agente guarda só um resumo saneado de `mensagem` (ou os nomes das chaves do corpo) em `propostas.resultado.msg` e trata a resposta como recusa, nunca como sucesso. **Ocorrência destacada (PROD, 17/11 a 08/12):** a ocorrência de uma série confirmada ou recusada pelo cliente pode aparecer com `idAgenda` próprio; o agente só usa esse id se a agenda relida na hora tiver uma única linha com o mesmo início, barbeiro e serviço. **Série:** as ocorrências futuras de uma série têm o **mesmo `idAgenda`** (o da série); quem identifica a ocorrência é `horaInicioOriginal` (lido na Graces de PROD em 08/12, só GET), por isso o agente confere id e início na agenda do cliente antes do PUT.
+
 Formatos: o POST usa `data` + `horaInicio` (`HH:mm`) separados; o PUT usa data e hora juntas (`AAAA-MM-DDTHH:mm:ss`). O PUT **não troca o serviço**: para mudar de serviço, cancele e crie outro.
 
 ## DELETE `/public/v1/agenda/{idAgenda}` — cancelar

@@ -796,7 +796,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertEqual(len(set(exprs)), 1, exprs)
         corte = ".replace(/[^\\w.-]/g, '').slice(0, 60)"
         self.assertIn(corte, exprs[0])
-        self.assertIn(corte.replace("'", "'"), ler("workflows/shared/graces.js").split("function bvGErro")[1].split("\n")[3])
+        self.assertIn(corte.replace("'", "'"), ler("workflows/shared/graces.js").split("function bvGErro")[1].split("\n}\n")[0])  # corpo do bvGErro, nao uma linha fixa
         # a lista de estados de escrita e a mesma na falha de envio e no Reler opcoes (escrita do turno)
         lista = lambda q: re.search(r"estado IN \(('executada'[^)]*'incerta')\)", q).group(1)
         self.assertEqual(lista(self.nos["Falha envio 1"]["parameters"]["query"]), lista(self.nos["Reler opcoes"]["parameters"]["query"]))
