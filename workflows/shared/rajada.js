@@ -16,7 +16,8 @@ function bvFilaDe(b, filaHumana, usuarioAgente) {
   return filaHumana != null && bvAssumido(b, usuarioAgente) ? Number(filaHumana) : bvFila(b);
 }
 
-// Aviso de chamado encerrado: o Chat Master manda sem token_origin (fixture 24). Nao e mensagem e nada e processado; a
+// Aviso de chamado encerrado: o `closed` da API vem sem token nenhum (fixture 24; tag-sync e open trazem o token em
+// ticketData.whatsapp.token e passam pela checagem normal, no "Hash do token"). Nao e mensagem e nada e processado; a
 // recepcao responde 200 para o painel nao gravar "HTTP 401" no chamado. Com token_origin presente vale a checagem normal.
 function bvEncerradoSemToken(b) { return !!b && typeof b === 'object' && b.acao === 'closed' && b.token_origin === undefined; }
 

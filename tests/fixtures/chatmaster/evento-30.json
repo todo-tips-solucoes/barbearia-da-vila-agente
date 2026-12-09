@@ -1,0 +1,32 @@
+{
+  "headers": {
+    "x-conexao-origem": "celular",
+    "content-type": "xxxxxxxxxxxx"
+  },
+  "params": {},
+  "query": {},
+  "body": {
+    "acao": "start",
+    "sender": "xxxxxxxxxxxx",
+    "chamadoId": 900001,
+    "companyId": 1,
+    "defaultWhatsapp_x": 145,
+    "queueId": 78,
+    "isGroup": false,
+    "ticketData": {
+      "id": 900001,
+      "status": "open",
+      "whatsapp": {
+        "id": 145,
+        "token": "TOKEN_ANONIMIZADO"
+      }
+    },
+    "fromMe": false,
+    "mensagem": [
+      {
+        "type": "text",
+        "text": "xxxxxxxxxxxx"
+      }
+    ]
+  }
+}
