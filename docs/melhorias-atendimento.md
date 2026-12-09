@@ -2085,6 +2085,13 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 
 O `tag-sync` (etiqueta mudou) e o `open` do Chat Master trazem o token só em `ticketData.whatsapp.token`, sem `token_origin`. A recepção lia apenas `token_origin` e respondia 401, e o painel gravava a nota "HTTP 401" no chamado (em 08/12, das 09:00 às 16:21: 11 `tag-sync` e 31 `open`). Correção: o nó "Hash do token" lê `token_origin` e, se vazio, `ticketData.whatsapp.token`; mesmo SHA-256, mesma comparação. O aviso autenticado sai como `descartada/nao_mensagem` com 200. Sem token ou com token errado segue 401; o `closed` da API (sem token nenhum) segue pela exceção `bvEncerradoSemToken`. Resolve a pendência 11 abaixo. Prova no TESTE (5 POSTs, sem modelo) e conferência das entregas em PROD depois do deploy ficam com a sessão principal.
 
+## 09/12: retomada do vigia ignora mídia sem leitura (`docs/specs/retomada-ignora-midia-sem-leitura/`)
+
+- **Caso (PROD 09/12, contato 7130):** a equipe fechou o atendimento ("Combinado sexta às 20h"); o cliente mandou duas mídias que o agente não lê (tipo `outro`). Uma hora depois o vigia encerrou a fila parada, retomou e o turno de retorno respondeu "Não consegui entender o que você mandou" a uma figurinha antiga.
+- **Causa:** a coluna `depois` do `Filas paradas` trocava toda entrada que não era texto curto por `'?'`, e o `bvMRetomaFila` conta `'?'` como pergunta.
+- **Correção:** o SQL manda `tipo = 'outro'` como `[sem_leitura]` (áudio e imagem seguem `'?'`: o agente lê os dois). O `bvMRetomaFila` ignora o marcador (`BVM_SEM_LEITURA`): equipe respondeu e só vieram mídias sem leitura, encerra calado; com texto junto, decide só pelo texto; equipe que nunca respondeu continua retomando.
+- **Fora:** quando a retomada acontece por causa de um texto, o turno de retorno ainda processa a mídia antiga junto.
+
 ## Remarcação recusada pela agenda (08/12, P6; `docs/specs/remarcacao-recusada/`)
 
 Caso 172425: o PUT da remarcação voltou 200 com `sucesso: false`, sem `code`, e o agente disse que o horário do próprio cliente "não estava disponível".
