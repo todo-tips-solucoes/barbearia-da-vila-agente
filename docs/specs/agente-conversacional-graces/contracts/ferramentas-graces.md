@@ -72,7 +72,7 @@ do novo e depois `DELETE` do antigo (US3-5).
 2. Qualquer `idProfissional` = `{{BV:graces.barbeiro_teste_id}}` vindo do modelo é recusado
    (FR-012). Em TESTE a escrita troca para o barbeiro de teste (research Decision 10).
 3. Fase 2 só executa se a proposta está `pendente`, é do mesmo contato, foi criada num turno
-   anterior ao corrente e está dentro de `proposta.validade_min` (FR-007). Exceção única (owner,
+   anterior ao corrente, está dentro de `proposta.validade_min` (120 min desde 08/12) e não é anterior a uma transferência (`handoffs.iniciado_em >= criada_em`) nem a uma fala da equipe (saída `equipe-%` posterior) (FR-007; P8b). Exceção única (owner,
    2026-12-04): no `agendar` de um horário ou de uma sequência, com o toque do cliente na lista
    comprovado em código (`toque` igual a `<id_opcao_horario>@<carimbo da oferta>`, vindo do fluxo), sem
    agendamento do cliente no mesmo dia do novo ou nos 3 dias seguintes (`graces.confirma_ate_dias`;
@@ -102,9 +102,9 @@ do novo e depois `DELETE` do antigo (US3-5).
 9. Fala que cita cancelar sem um sim antes ("pode cancelar", "ok, cancela esse", "só cancela por
    favor") só reivindica proposta de cancelar. A proposta de agendar, de sequência, de remarcar ou
    de trocar segue pendente e a ferramenta devolve `cliente_nao_confirmou` com uma pergunta fechada
-   (confirmar o resumo, ou cancelar); vencida, `proposta_expirada`. A `info` da proposta, na consulta
+   (confirmar o resumo, ou cancelar); vencida (ou anterior à passagem pela equipe), `proposta_expirada`, com o texto de refazer a fase 1 sem `proposta_id` e a falha registrada como `graces|proposta_expirada`; proposta ainda válida chamada por outra ferramenta, `proposta_outra_ferramenta`. A `info` da proposta, na consulta
    do `Contexto`, traz a ação e se ela ainda vale; a validade (`proposta.validade_min`, ou a retomada)
-   está escrita uma vez e vale para a reivindicação, para a `info` e para a `pendente` da regra 7.
+   está escrita uma vez e vale para a reivindicação, para a `info` e para a `pendente` da regra 7. A guarda da equipe é o mesmo trecho de SQL no `Contexto` (CTE `v`) e no `Ler contexto` (`pendente`), com teste de paridade.
 10. Toda transferência para a equipe (`bvgEncaminhar`) zera a oferta (`conversas.opcoes = {}`): o texto de encaminhamento sai
     sem lista (2026-12-07). No turno de retorno do atendimento humano a transferência é recusada (`bvgSemRetransferir`) e a
     oferta em pauta fica.

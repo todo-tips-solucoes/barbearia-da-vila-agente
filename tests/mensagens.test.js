@@ -243,6 +243,10 @@ console.log('mensagens.test.js (decisao) ok');
   assert.equal(R({ sim: false, abertas: 1, propostas: 0, ultima_lista: false, lembrete_ultimo: true }), 'agente'); // "Nao vou poder" sem a lista: agente
   assert.equal(R({ sim: false, abertas: 1, propostas: 0, ultima_lista: true }), 'consumir');
   assert.equal(R({ recentes: 1 }), 'consumir');
+  // P8b: a contagem de propostas da recepcao segue a janela propria de 30 min (sim_lembrete_janela_min), nao a validade de 120: proposta de
+  // 10 min + lembrete depois + "sim" vai ao agente (propostas = 1); proposta de 45 min fora da janela (propostas = 0) + lembrete como a ultima coisa dita + "sim" e presenca
+  assert.equal(R({ ...dg, abertas: 1, propostas: 1, lembrete_ultimo: true }), 'agente');
+  assert.equal(R({ ...dg, abertas: 1, propostas: 0, lembrete_ultimo: true }), 'consumir');
   assert.equal(R({}), 'agente'); // consulta com erro (linha vazia)
   const lr = { graces_agendamento_id: 'A', inicio: '2026-10-22T14:00:00' };
   const g = (st, o) => ({ status: 200, body: [{ idAgenda: 'A', horaInicio: '2026-10-22T14:00:00', idStatusAgenda: st, ...o }] });

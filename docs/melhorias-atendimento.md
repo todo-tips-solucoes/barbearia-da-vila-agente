@@ -2060,6 +2060,13 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 - **Limites:** a chave `outra` vale também na fase 2 de `agendar` e `reagendar` (duas barreiras do `bvGNormalizar`); `sim_geral` é outra regra e ficou. O P8c reusa `bvgFalaConfirma`.
 - **Prova no TESTE:** nenhuma própria; R7, R33, R34 e R35 rodam na suíte da promoção 2. Rollback: republicar `bv-graces` e `bv-mensagens`.
 
+### P8b: proposta vale 120 minutos e não sobrevive à passagem pela equipe (`docs/specs/proposta-validade-equipe/`)
+
+- **Causa:** a proposta valia 30 min e a linha "Confirmação pendente" não tinha validade; `proposta_expirada` não registrava nada; a transferência não encerrava a proposta, só o vigia (30 min depois) escondia isso.
+- **Correção:** `proposta.validade_min` 120 nos dois ambientes; guarda da equipe (proposta anterior a uma transferência ou a uma fala `equipe-` não vale) no `Contexto` e no `Ler contexto`, mesmo trecho de SQL com teste de paridade; a recepção ganhou a chave `mensagens.sim_lembrete_janela_min` (30) para a rota do "sim" ao lembrete, que não muda; `proposta_expirada` com texto de refazer a fase 1, falha `graces|proposta_expirada` registrada (mede a D4) e `proposta_outra_ferramenta` para a proposta válida chamada por outra ferramenta; passo `passar_minutos` no runner. R67 e R68.
+- **Ordem:** só entra na `develop` depois do P3; a renovação da proposta vencida é o P8c, sobre P8a e P8b.
+- **Resto não coberto:** conversa que foi para a fila humana sem transferência do agente e sem a equipe falar, devolvida pelo vigia; medido por `proposta_expirada` e pela leitura dos chamados. A ausência automática do aparelho da loja (`equipe-`) depois do resumo invalida a proposta (lado seguro; some com o P9).
+
 ### Limites e o que ficou fora
 
 - **R57 não existe:** a mensagem cruzada depois do pedido do número não tem roteiro, porque a suíte não simula a corrida. Ela é coberta por teste unitário (175681).

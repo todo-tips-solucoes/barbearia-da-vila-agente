@@ -298,6 +298,20 @@ assert.equal(f2({ operacao: 'agendar' }, { pedido: {}, info: { estado: 'pendente
 assert.equal(f2({ operacao: 'agendar' }, { pedido: {}, info: { estado: 'executada', mesmo_turno: false } }).final.resultado.code, 'proposta_nao_pendente');
 assert.equal(f2({ operacao: 'agendar' }, { pedido: {}, info: { estado: 'pendente', mesmo_turno: false } }).final.resultado.code, 'proposta_expirada');
 assert.equal(f2({ operacao: 'agendar' }, { pedido: {} }).final.resultado.code, 'proposta_invalida');
+// P8b: vencida (ou anterior a passagem pela equipe, que o Contexto tira de valida) registra a falha e manda refazer a fase 1 sem proposta_id;
+// valida mas reivindicada por outra ferramenta tem codigo proprio e nao diz "venceu"
+const fExp = f2({ operacao: 'agendar' }, { pedido: {}, info: { estado: 'pendente', valida: false, mesmo_turno: false } }).final;
+assert.equal(fExp.resultado.code, 'proposta_expirada');
+assert.deepEqual(fExp.efeitos.falha, { motivo: 'graces|proposta_expirada', operacao: 'agendar', code: 'proposta_expirada', status: 0, trace: null });
+assert.match(fExp.resultado.orientacao, /fase 1[^]*sem proposta_id/);
+const fFer = f2({ operacao: 'cancelar' }, { pedido: {}, info: { estado: 'pendente', valida: true, acao: 'agendar', mesmo_turno: false } }).final;
+assert.equal(fFer.resultado.code, 'proposta_outra_ferramenta');
+assert.doesNotMatch(fFer.resultado.orientacao, /venceu|não vale mais/);
+assert.deepEqual(fFer.efeitos, {});
+// corrida: a propria ferramenta da proposta valida (outra chamada do mesmo turno a reivindicou antes) nao e "outra acao"
+const fCor = f2({ operacao: 'agendar' }, { pedido: {}, info: { estado: 'pendente', valida: true, acao: 'agendar', mesmo_turno: false } }).final;
+assert.equal(fCor.resultado.code, 'proposta_nao_pendente');
+assert.doesNotMatch(fCor.resultado.orientacao, /outra ação|nada foi feito/);
 const prop = (acao, dados) => ({ pedido: { idCliente: 'c1' }, proposta: { id: PID, acao, dados } });
 // Fase 2 de cancelar (24/11): antes do DELETE a agenda do cliente e lida e conferida. `conferido` devolve o passo seguinte (o DELETE)
 // de um plano de cancelamento cujos alvos estao na agenda e nao sao de pacote.
@@ -3676,7 +3690,7 @@ console.log('graces.test.js segunda analise ok');
   }
   assert.match(fase2('cancelar', 'Cancelar mesmo').final.resultado.orientacao, /faça isso direto, sem perguntar, só se a mensagem já diz com todas as letras que é só para cancelar \("só cancela", "cancelar mesmo"\)$/);
   // proposta vencida: a recusa nao diz que o resumo segue aguardando; manda refazer (D4 da revisao: a orientacao levava a lista)
-  for (const op of ['reagendar', 'agendar', 'cancelar']) assert.deepEqual([fase2(op, 'pode cancelar mesmo', propR, false).final.resultado.code, fase2(op, 'pode cancelar mesmo', propR, false).final.efeitos], ['proposta_expirada', {}], op);
+  for (const op of ['reagendar', 'agendar', 'cancelar']) assert.deepEqual([fase2(op, 'pode cancelar mesmo', propR, false).final.resultado.code, fase2(op, 'pode cancelar mesmo', propR, false).final.efeitos], ['proposta_expirada', { falha: { motivo: 'graces|proposta_expirada', operacao: op, code: 'proposta_expirada', status: 0, trace: null } }], op);
   // Pelo cancelar, a proposta de remarcar reivindicada (ha palavra de sim antes da oracao do cancelar, ou nao ha a fala do turno) ainda
   // passa pela regra do sim dela (sim_geral): negacao e chamada sem fala nao executam; a proposta deixa de valer e fica contada
   for (const fala of ['não quero, pode cancelar', 'nem quero mais, pode cancelar', undefined]) {
@@ -3834,7 +3848,7 @@ console.log('graces.test.js segunda analise ok');
   // pelo cancelar a proposta de cancelar segue reivindicada, com a regra dela (27/11): a marca so tira as que nao sao de cancelar
   assert.deepEqual([f2n('pode cancelar', 'cancelar').in.sim_no_cancelar, f2n('pode cancelar', 'cancelar').in.acoes, f2n('Cancelar mesmo', 'cancelar').in.acoes], [true, 'cancelar,cancelar_conjunto', 'cancelar,cancelar_conjunto']);
   assert.deepEqual(fase2('cancelar', 'pode cancelar', propC).reqs.map((q) => q.path), ['/agenda/agendamentos']);
-  for (const op of ['agendar', 'reagendar']) assert.equal(fase2(op, 'pode cancelar', propC).final.resultado.code, 'proposta_expirada', op); // essas duas nunca reivindicaram cancelamento
+  for (const op of ['agendar', 'reagendar']) assert.equal(fase2(op, 'pode cancelar', propC).final.resultado.code, 'proposta_outra_ferramenta', op); // essas duas nunca reivindicaram cancelamento (proposta valida: codigo proprio, P8b)
   // a pergunta fechada do agendamento novo (um e sequencia): as duas saidas, sem mandar chamar cancelar agora
   const propA = { id: PP, acao: 'agendar', dados: dPend }, propS = { id: PP, acao: 'agendar_conjunto', dados: { idCliente: 'c1', itens: [], resumo: 'x' } };
   for (const prop of [propA, propS]) {
@@ -3863,7 +3877,7 @@ console.log('graces.test.js segunda analise ok');
       fechada(pergDe(pd, acao), acao);
       assert.equal(pergDe(pd, acao).final.resultado.orientacao, antes, acao);
     }
-    assert.equal(pergDe({ idCliente: 'c1', futuros: [] }, acao, 'sim').final.resultado.code, 'proposta_expirada', acao); // sem a marca, a recusa de sempre
+    assert.equal(pergDe({ idCliente: 'c1', futuros: [] }, acao, 'sim').final.resultado.code, g.BVG_ACOES.agendar.split(',').includes(acao) ? 'proposta_nao_pendente' : 'proposta_outra_ferramenta', acao); // sem a marca, a recusa de sempre (valida: se a acao e desta ferramenta, so a corrida a deixa sem reivindicar; senao, codigo proprio, P8b)
   }
   const antesR = fase2('reagendar', 'quero só cancelar').final.resultado.orientacao;
   // o registro leva a ferramenta chamada, nos dois textos (revisao, 28/11 a noite)
@@ -3872,8 +3886,9 @@ console.log('graces.test.js segunda analise ok');
   assert.match(antesR, /ou se prefere só cancelar, sem o horário novo \(peça a resposta em uma palavra: sim ou cancelar\)/);
   for (const acao of ['reagendar', 'trocar_servico']) assert.equal(pergDe({ idCliente: 'c1', futuros: [] }, acao).final.resultado.orientacao, antesR, acao);
   const naoReiv = (fala, info) => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: PP, texto_cliente: fala }), { pedido: ped(), info }, c).final;
-  for (const info of [{ estado: 'pendente', mesmo_turno: false }, { estado: 'pendente', acao: 'agendar', mesmo_turno: false }, { estado: 'pendente', valida: true, mesmo_turno: false }]) assert.equal(naoReiv('pode cancelar', info).resultado.code, 'proposta_expirada');
-  assert.equal(naoReiv('sim', { estado: 'pendente', acao: 'agendar', valida: true, mesmo_turno: false }).resultado.code, 'proposta_expirada'); // sem a marca
+  for (const info of [{ estado: 'pendente', mesmo_turno: false }, { estado: 'pendente', acao: 'agendar', mesmo_turno: false }]) assert.equal(naoReiv('pode cancelar', info).resultado.code, 'proposta_expirada');
+  assert.equal(naoReiv('pode cancelar', { estado: 'pendente', valida: true, mesmo_turno: false }).resultado.code, 'proposta_outra_ferramenta');
+  assert.equal(naoReiv('sim', { estado: 'pendente', acao: 'agendar', valida: true, mesmo_turno: false }).resultado.code, 'proposta_nao_pendente'); // sem a marca
   assert.equal(naoReiv('pode cancelar', { estado: 'executada', acao: 'agendar', valida: false, mesmo_turno: false }).resultado.code, 'proposta_nao_pendente');
   assert.equal(naoReiv('pode cancelar', { estado: 'pendente', acao: 'agendar', valida: true, mesmo_turno: true }).resultado.code, 'confirmacao_no_mesmo_turno');
   assert.equal(naoReiv('pode cancelar', { estado: 'pendente', acao: 'agendar', valida: true, mesmo_turno: false, antes_da_pergunta: true }).resultado.code, 'confirmacao_antes_da_pergunta');
