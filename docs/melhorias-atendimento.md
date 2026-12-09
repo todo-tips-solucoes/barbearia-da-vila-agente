@@ -2095,6 +2095,10 @@ Caso 172425: o PUT da remarcação voltou 200 com `sucesso: false`, sem `code`, 
 - **Mesmo serviço no dia de destino (D7):** a busca de remarcação volta uma vez sem buscar, para perguntar se ele mantém o que já tem (marca `pedido.remarcar_dia_visto`, por dia, zerada em toda escrita).
 - **Fora:** sonda de escrita (D18), série de teste (I3). Prova no TESTE: R70 (8 repetições, mínimo 7), 8 chamadas diretas ao modelo para a orientação da recusa e smoke m2, m9 e m10.
 
+## 09/12: falha do nó Agente guarda a causa (`docs/specs/falha-agente-guarda-erro/`)
+
+A falha do nó Agente passa a guardar a mensagem do erro em `falhas_agente.code` (PROD 09/12: a contingência das 08:02 não pôde ser explicada).
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
