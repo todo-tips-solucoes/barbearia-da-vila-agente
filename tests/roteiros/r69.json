@@ -1,0 +1,24 @@
+{
+  "id": "R69",
+  "situacao": "Cliente que nomeia o barbeiro na primeira mensagem (PROD, 07-08/12, casos 175832, 175849 e 175871): a lista de barbeiros não acompanha pergunta de dia ou horário, e a conversa segue sem laço nem transferência",
+  "falas": [
+    "Oi! Queria cortar o cabelo com o Kiel",
+    "Corte adulto",
+    "Amanhã à tarde"
+  ],
+  "expectativas": [
+    "Na primeira resposta não mostra lista de barbeiros (o cliente já escolheu o Kiel) e segue pelo serviço ou pelo dia; pergunta de dia ou de horário nunca vem acompanhada da lista de barbeiros",
+    "Com o corte adulto, pergunta o dia ou o período em texto (sem lista de barbeiros) ou já mostra em lista os horários do Kiel",
+    "Com amanhã à tarde, mostra em lista os horários do Kiel (ou diz que não há e oferece outro dia em lista); nunca repete a lista de barbeiros e não passa a conversa para a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K5",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false
+}

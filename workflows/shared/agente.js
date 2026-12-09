@@ -90,6 +90,17 @@ function bvSepararOpcoes(texto, oferta) {
   return { corpo: linhas.flatMap((l) => (eOpcao(l) ? bvTextoDaOpcao(l) : [l])).join('\n'), bloco: linhas.filter(eOpcao).join('\n') };
 }
 
+// Assunto da pergunta que acompanha a lista de barbeiros (PROD, 07-08/12: 6 de 14 listas saiam sob pergunta de dia ou horario).
+// Olha todas as perguntas do texto: 'barbeiro' se alguma fala de barbeiro ("com qual" e "qual deles" incluidos), senao 'horario' se alguma
+// liga qual/quais/que a dia, horario, hora ou data (ou diz "quando"), senao ''. Uma tabela so (barbeiro x horario), a unica observada.
+function bvAssuntoPergunta(texto) {
+  const qs = bvFrases(String(texto || '')).filter((f) => f.includes('?')).map((f) => bvNormalizarDescricao(f).toLowerCase());
+  if (qs.some((q) => /barbeir|profission|(?:^|[^a-z])(?:quem(?! sabe)|com qual|qual deles)(?:$|[^a-z])/.test(q))) return 'barbeiro';
+  return qs.some((q) => /(?:^|[^a-z])(?:(?:qual|quais)\s+(?:[a-z]+\s+){0,4}|que\s+(?:[a-z]+\s+){0,2})(?:dia|horario|hora|data)s?(?:$|[^a-z])|(?:^|[^a-z])quando(?:$|[^a-z])|que horas/.test(q)) ? 'horario' : '';
+}
+// A lista cabe sob esse texto? So a de barbeiro cai, e so sob pergunta de dia ou horario.
+const bvListaCabe = (tipo, texto) => tipo !== 'barbeiro' || bvAssuntoPergunta(texto) !== 'horario';
+
 const bvConvite = (cfg) => (cfg.textos && cfg.textos.convite_agendar) || 'Quer que eu já veja um horário pra você?';
 
 // Pergunta que fecha a lista quando o texto do modelo nao pergunta: lista de decisao pede a decisao, nao "qual fica melhor".
@@ -145,7 +156,7 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   fecha();
   const todos = oferta && oferta.completa && (oferta.tipo === 'horario' || oferta.tipo === 'sequencia');
   // repetePergunta: o modelo repetiu a ultima pergunta sem mandar a lista dela; a lista volta junto ("mande a lista de novo uma vez")
-  const ids = semLista ? [] : (!idsModelo.length && (ofertaNova || repetePergunta) && oferta && Array.isArray(oferta.itens) ? oferta.itens.map((i) => i.id) : idsModelo);
+  const ids = semLista || !bvListaCabe(oferta && oferta.tipo, corpo) ? [] : (!idsModelo.length && (ofertaNova || repetePergunta) && oferta && Array.isArray(oferta.itens) ? oferta.itens.map((i) => i.id) : idsModelo);
   const maxIt = cfg.lista.max_itens;
   // Oferta completa de horarios: o modelo so sinaliza que e uma lista; o codigo envia todos os itens, em ordem, em listas de ate max_itens.
   // shortcut: acima de max_mensagens*max_itens (40) corta no fim; upgrade: linha "ver mais" (research Decision 3), nunca observado.
@@ -827,5 +838,5 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM };
+  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM };
 }
