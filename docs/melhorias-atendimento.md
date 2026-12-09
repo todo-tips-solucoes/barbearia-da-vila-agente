@@ -2011,6 +2011,12 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 - **Validação final (`develop` f8e85b3):** R6, R59 e R61 em 8 de 8 cada.
 - **PROD:** o deploy é do owner. O ponto de retorno é a `main` 329c229.
 
+### Médios da revisão de 08/12 (P2, `docs/specs/medios-revisao-0812/`)
+
+- **Serviço consultado:** a escrita feita (simples e em conjunto) zera `pedido.servico_consultado`, pela constante única `BVG_PEDIDO_FEITO` (`graces.js`); antes a linha "Serviço consultado" voltava ao contexto até o fim da sessão e o toque gravaria sem resumo uma instrução velha.
+- **Nono dígito:** `bvMCom9` separado; `bvMCelular` só acrescenta o 9 quando o 55 saiu. Número sem 55 (ex.: 4561230000) fica como veio, com uma busca só.
+- **D11:** `cadastrar_cliente` com telefone sem o 55 encaminha para a equipe (`ddi_fora_do_brasil`), depois do ramo do TESTE. O contato `@lid` sem número real cai na mesma barreira; o alcance dele espera a contagem da D11.
+
 ### Limites e o que ficou fora
 
 - **R57 não existe:** a mensagem cruzada depois do pedido do número não tem roteiro, porque a suíte não simula a corrida. Ela é coberta por teste unitário (175681).

@@ -402,6 +402,9 @@ function bvgEhRecusado(ctx, x) {
 }
 // Escrita feita no agendamento recusado (remarcado, cancelado ou trocado): a recusa sai do pedido (a linha "nao vai poder comparecer"
 // seguia no contexto). Recusa antiga (sem inicio) fica como era.
+// O que a escrita feita (simples ou em conjunto) zera no pedido; o que difere fica local em cada uma. servico_consultado e a linha de
+// contexto da consulta: o merge raso a mantinha ate o fim da sessao e o toque gravaria sem resumo uma instrucao velha (08/12).
+const BVG_PEDIDO_FEITO = { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, servico_consultado: null, pediu_numero: null };
 const bvgFechaRecusa = (ctx, alvos) => (((ctx && ctx.pedido) || {}).confirmacao_recusada && ctx.pedido.confirmacao_recusada.inicio && alvos.some((x) => bvgEhRecusado(ctx, x)) ? { confirmacao_recusada: null } : {});
 // Marca `rec` do horario ofertado numa busca de remarcacao: o agendamento DA BUSCA, em toda busca de remarcacao (pelo `rec` ou pelo id
 // da lista). Com a recusa em pauta, o horario buscado para outro agendamento (outra ocorrencia da serie, um avulso, a recusa anterior)
@@ -666,6 +669,9 @@ function bvgPlanoUm(i, ctx0, cfg) {
       const cad = { ns, como: i.como_conheceu || null };
       // TESTE (redirecionar_escrita): cadastro e irreversivel, entao nada vai a Graces; a conversa segue como o cliente de teste.
       if (cfg.redirecionar) return cfg.clienteTesteId ? bvgCadastrado(cad, cfg.clienteTesteId) : bvgFim(bvgRecusa('cadastro_desabilitado', 'não consigo cadastrar agora; chame a equipe da loja'));
+      // O cadastro grava DDI 55 fixo: numero sem o 55 (estrangeiro) vai para a equipe (D11). O telefone e so digitos aqui, entao o
+      // contato <id>@lid (15 digitos, inclusive o que comeca com 55) tambem cai nesta barreira: so 55 + 10 ou 11 digitos cadastra.
+      if (!/^55\d{10,11}$/.test(bvMDig(i.telefone))) return bvgEncaminhar('ddi_fora_do_brasil', 'cadastrar_cliente', cfg);
       const body = { nomeCliente: ns.nome, sobrenomeCliente: ns.sobrenome, ddiCelular: '55', celular: bvMCelular(i.telefone), genero: BVG_GENERO };
       if (i.nascimento) body.dataNascimento = i.nascimento;
       // Antes do POST, busca o mesmo nome completo com outro celular (nunca cadastra duplicado/mescla).
@@ -1441,7 +1447,7 @@ function bvgPassoUm(st, resps0, cfg) {
     case 'cadastrar_cliente': {
       if (meta.etapa === 'busca_nome') { // mesmo nome completo com outro celular: nao cadastra, encaminha (Decision 6)
         const nome = bvgNomeNorm(`${meta.cad.ns.nome} ${meta.cad.ns.sobrenome}`), meu = bvMCelular(i.telefone);
-        const homonimo = lista.some((c) => c && bvgNomeNorm(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`) === nome && bvMCelular(c.celular) !== meu);
+        const homonimo = lista.some((c) => c && bvgNomeNorm(`${c.nomeCliente || ''} ${c.sobrenomeCliente || ''}`) === nome && bvMCom9(bvMSemDdi(c.celular)) !== meu);
         return homonimo ? bvgEncaminhar('nome_outro_celular', 'cadastrar_cliente', cfg) : { reqs: [meta.post], st: { ...st, meta: { ...meta, etapa: 'post' } } };
       }
       return r0.body && r0.body.idCliente ? bvgCadastrado(meta.cad, r0.body.idCliente, bvMNomeProprio(`${meta.post.body.nomeCliente} ${meta.post.body.sobrenomeCliente}`)) : falha(op, { status: 500 });
@@ -1787,7 +1793,7 @@ function bvgPassoConjunto(st, r0, cfg) {
   const ped = (st.ctx && st.ctx.pedido) || {};
   const futuros = itens.reduce((fs, x, j) => (res[j] && res[j].estado === 'criado' ? bvgFuturos({ futuros: fs }, cancela ? 'cancelar' : 'agendar', x, res[j].idAgenda) : fs), Array.isArray(ped.futuros) ? ped.futuros : []);
   const fim = (estado, resultado, extra = {}) => bvgFim({ ...resultado, criados, faltaram }, { ...extra, pedido: { ...(extra.pedido || {}), futuros }, mensagens: msgs, proposta_upd: { id: p.id, estado, resultado: { ok: !!resultado.ok, code: resultado.code, itens: res } } });
-  if (ok) return fim('executada', { ok: true, ...bvgFeito(p) }, { opcoes: {}, pedido: { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, faltantes: null, pediu_numero: null, ...(cancela ? bvgFechaRecusa(st.ctx, itens) : {}) } });
+  if (ok) return fim('executada', { ok: true, ...bvgFeito(p) }, { opcoes: {}, pedido: { ...BVG_PEDIDO_FEITO, faltantes: null, ...(cancela ? bvgFechaRecusa(st.ctx, itens) : {}) } });
   const falha = { ...e.falha, motivo: criados.length ? 'conjunto_parcial' : e.falha.motivo, operacao: p.acao };
   if (e.incerto) return fim('incerta', { ok: false, code: 'incerta', orientacao: 'a agenda não respondeu num dos itens; avise o cliente, não repita e confira com meus_agendamentos' }, { falha: { ...falha, motivo: 'graces|escrita_incerta' } });
   if (!criados.length) return fim('falhou', { ok: false, code: e.code, orientacao: e.orientacao }, { falha });
@@ -1819,7 +1825,7 @@ function bvgPassoEscrita(st, resps, cfg) {
   const sucesso2xx = (r) => r.status >= 200 && r.status < 300 && !(r.body && r.body.sucesso === false);
   const ok = sucesso2xx(r0);
   // pediu_numero: a escrita feita encerra o pedido em curso; o pedido do numero de um pedido novo recomeca (C2, 07/12)
-  const limpaCom = (novoId) => ({ opcoes: {}, pedido: { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, pediu_numero: null, ...(/^(reagendar|cancelar|trocar_servico)$/.test(p.acao) ? bvgFechaRecusa(st.ctx, [p.acao === 'trocar_servico' ? d.antigo : d]) : {}), futuros: bvgFuturos(st.ctx && st.ctx.pedido, p.acao, d, novoId) } });
+  const limpaCom = (novoId) => ({ opcoes: {}, pedido: { ...BVG_PEDIDO_FEITO, ...(/^(reagendar|cancelar|trocar_servico)$/.test(p.acao) ? bvgFechaRecusa(st.ctx, [p.acao === 'trocar_servico' ? d.antigo : d]) : {}), futuros: bvgFuturos(st.ctx && st.ctx.pedido, p.acao, d, novoId) } });
   const termina = (estado, resultado, extra = {}) => bvgFim(resultado, { ...extra, proposta_upd: { id: p.id, estado, resultado: { ok: !!resultado.ok, code: resultado.code } } });
   const err = (op, r) => { const e = bvGErro(r, op); return { e, f: e.falha }; };
   const prox = (etapa, reqs, extra = {}) => ({ reqs, st: { ...st, meta: { ...meta, etapa, ...extra } } });
@@ -1956,4 +1962,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES };
+if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO };
