@@ -1451,40 +1451,113 @@ console.log('graces.test.js motivos de transferencia ok');
   assert.equal(g.bvgChaveConfirma(null), 'outra');
   console.log('graces.test.js transferencia com sinal ok');
 
-  // Duas pessoas (recuo da D2, 08/12: um de cada vez mediu 6 de 8 no R61). 175724 e R61: pai e filho no mesmo pedido transferem direto,
-  // sem a oferta da equipe, quando a fala do turno cita quem escreve e a outra pessoa (prova do fluxo, como o toque); o motivo sozinho nao transfere
+  // Duas pessoas ou mais (D1 e D2, owner 08/12: o agente marca todas no cadastro de quem escreve; nao transfere). A prova da fala
+  // (cita_duas_pessoas, do fluxo, em duas camadas de parentes) nao autoriza transferir: so o sinal do fluxo (pediu_equipe, laco, oferta aceita)
   const fPai = 'Oi! Quero marcar pra mim e pro meu filho amanhã à tarde: cabelo e barba pra mim e corte juvenil pra ele, pode ser com qualquer barbeiro';
-  for (const fala of [fPai, 'Cabelo + barba do pai e corte do filho, hoje', 'eu e minha filha, corte pros dois', 'corte pro meu filho e pra mim, sábado',
-    'meu filho e eu, amanhã de manhã', 'pro meu sobrinho, pra mim também', 'pai e filho, hoje à tarde', 'corte pro filho e pro pai']) {
+  const sinaisDe = (fala) => JSON.stringify(ag.bvSinaisTurno({ itens: [it(fala, '2026-12-08T18:05:00.000Z')], hist: [], opcoes: null, fala, retorno: false }));
+  const recusaDuas = (r) => assert.deepEqual([passou(r), r.efeitos.falha], [['marque_por_este_numero', false, false], { motivo: 'transferir_sem_sinal|duas_pessoas', operacao: 'transferir_atendimento', code: 'marque_por_este_numero', status: 0, trace: null }]); // so codigos
+  const devem = [fPai, 'Cabelo + barba do pai e corte do filho, hoje', 'eu e minha filha, corte pros dois', 'corte pro meu filho e pra mim, sábado',
+    'meu filho e eu, amanhã de manhã', 'pro meu sobrinho, pra mim também', 'pai e filho, hoje à tarde', 'corte pro filho e pro pai',
+    // camada estendida (D2): parentes novos, plurais, "N cadeiras", "N pessoas", "para os N", par ligado
+    'os meus filhos 2 cadeiras', 'para meu marido e meu filho', 'para os 3, vc tem horário?', 'meus dois filhos', 'pro meu filho e pro meu sobrinho',
+    'horário para 3 pessoas', 'pros 3', 'corte pra minha esposa + meu filho', 'eu e meu marido amanhã', 'pro meu enteado e meu filho', 'meu filho de 8 e o de 12',
+    'queria horário pros meus netos', 'meu marido e meu filho, sexta à tarde', 'preciso de duas cadeiras amanhã', 'tem horário para os dois?'];
+  for (const fala of devem) {
     assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, true, fala);
-    const r = tr({ motivo: 'duas_pessoas', texto_cliente: fala, sinais: JSON.stringify(ag.bvSinaisTurno({ itens: [it(fala, '2026-12-07T18:05:00.000Z')], hist: [], opcoes: null, fala, retorno: false })) });
-    assert.deepEqual(passou(r), ['encaminhar_equipe', true, true], fala);
-    assert.equal(r.resultado.texto, 'A equipe marca os dois horários juntos por aqui. A equipe continua por aqui.');
-    assert.match(r.resultado.orientacao, /^a conversa foi transferida para a equipe, que continua por aqui: responda com uma frase que resume o pedido \(o serviço de cada pessoa e o dia e o horário que o cliente disse, sem nome de barbeiro/);
-    assert.deepEqual(r.efeitos.falha, { motivo: 'encaminhar_equipe|duas_pessoas', operacao: 'transferir_atendimento', code: 'encaminhar_equipe', status: 0, trace: null }); // so codigos
+    recusaDuas(tr({ motivo: 'duas_pessoas', texto_cliente: fala, sinais: sinaisDe(fala) })); // com a prova e sem sinal: orienta a marcar, nao transfere
   }
-  // sem a outra pessoa na fala do turno (o toque do 175724, "Corte adulto"; ou fala nenhuma), vale a regra do nao_resolvi
-  const dSem = tr({ motivo: 'duas_pessoas', texto_cliente: 'Corte adulto', sinais: JSON.stringify(sToque) });
-  assert.deepEqual(passou(dSem), ['ofereca_a_equipe', false, false]);
-  assert.deepEqual(dSem.efeitos.falha, { motivo: 'transferir_sem_sinal|duas_pessoas', operacao: 'transferir_atendimento', code: 'ofereca_a_equipe', status: 0, trace: null });
-  assert.deepEqual(passou(tr({ motivo: 'duas_pessoas' })), ['ofereca_a_equipe', false, false]);
-  assert.deepEqual(passou(tr({ motivo: 'duas_pessoas', texto_cliente: 'Corte adulto', sinais: JSON.stringify({ ...sToque, pediu_equipe: true }) })), ['encaminhar_equipe', true, true]); // com sinal, sai
-  // "pedi pra ele marcar pra mim" (175681, o indicado) nao cita outra pessoa; a prova e derivada e nao entra de fora
-  assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim' }).cita_duas_pessoas, undefined);
-  assert.equal(entrada({ operacao: 'horarios_livres', data: '2026-12-08', qualquer: true, texto_cliente: fPai }).cita_duas_pessoas, undefined);
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', motivo: 'duas_pessoas', cita_duas_pessoas: true }, cfg).resultado.code, 'campo_desconhecido');
-  // Rodada 2 (08/12), R6: so o dependente ("pro meu filho de 10 anos", owner 16/11) e agendado no cadastro do titular. Com o motivo
-  // duas_pessoas e sem quem escreve na fala, nao transfere: a recusa lembra o cadastro do titular (o modelo errou 5 de 8 com a regra antiga)
-  const fR6 = 'Queria marcar pro meu filho de 10 anos';
-  for (const fala of [fR6, 'Eu queria marcar pro meu filho', 'queria marcar pra mim um horário pro meu filho', 'meu filho e eu levo ele',
-    'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele']) {
+  // nao podem disparar: uma pessoa so, dependente com acompanhante, cumprimento no plural, contagem que nao e de gente
+  const nao = ['pro meu filho', 'meu filho tem 3 anos', 'corte do meu filho e barba', 'pro meu filho, a mãe dele leva', 'meu filho e o pai dele vão aí',
+    'pro meu filho e minha esposa leva ele', 'é pro meu neto, filho da minha filha', 'bom dia meninas, queria um horário pro meu filho', 'boa tarde meninos, tem horário hoje?',
+    'quero remarcar os 3 agendamentos', 'pode cancelar os 3', 'nos 3 próximos sábados', 'quais os 3 primeiros dígitos?', 'os 3 serviços', 'pode ser às 3',
+    'Queria marcar pro meu filho de 10 anos', 'Eu queria marcar pro meu filho', 'queria marcar pra mim um horário pro meu filho', 'meu filho e eu levo ele',
+    'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou'];
+  for (const fala of nao) assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
+  assert.equal(entrada({ operacao: 'horarios_livres', data: '2026-12-08', qualquer: true, texto_cliente: fPai }).cita_duas_pessoas, undefined); // so a transferencia le a prova
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', motivo: 'duas_pessoas', cita_duas_pessoas: true }, cfg).resultado.code, 'campo_desconhecido'); // derivado, nao entra de fora
+  // sem a prova e sem sinal, o motivo sozinho tambem nao transfere; com sinal (pediu a equipe, laco, oferta aceita), transfere como os outros motivos
+  recusaDuas(tr({ motivo: 'duas_pessoas', texto_cliente: 'Corte adulto', sinais: JSON.stringify(sToque) }));
+  recusaDuas(tr({ motivo: 'duas_pessoas' }));
+  const dSin = tr({ motivo: 'duas_pessoas', texto_cliente: 'Corte adulto', sinais: JSON.stringify({ ...sToque, pediu_equipe: true }) });
+  assert.deepEqual(passou(dSin), ['encaminhar_equipe', true, true]);
+  assert.equal(dSin.resultado.texto, 'A equipe marca os horários juntos por aqui. A equipe continua por aqui.');
+  assert.match(dSin.resultado.orientacao, /^a conversa foi transferida para a equipe, que continua por aqui: responda com uma frase que resume o pedido \(o serviço de cada pessoa e o dia e o horário que o cliente disse, sem nome de barbeiro/);
+  assert.deepEqual(dSin.efeitos.falha, { motivo: 'encaminhar_equipe|duas_pessoas', operacao: 'transferir_atendimento', code: 'encaminhar_equipe', status: 0, trace: null });
+  for (const sin of [{ laco_ativo: true }, { oferta_equipe_aceita: true }, { origem: 'fluxo' }]) assert.equal(tr({ motivo: 'duas_pessoas', texto_cliente: fPai, sinais: JSON.stringify(sin) }).resultado.code, 'encaminhar_equipe', JSON.stringify(sin));
+  // recusa: nao afirma cadastro que nao conferiu e nao convida a trocar de motivo; nao_resolvi segue como era
+  const rIdent = tr({ motivo: 'duas_pessoas', texto_cliente: fPai, sinais: sinaisDe(fPai) }).resultado.orientacao;
+  assert.match(rIdent, /todas no cadastro do titular deste número, sem pedir o número de ninguém/);
+  assert.match(rIdent, /horarios_livres com id_opcoes_servicos/);
+  assert.match(rIdent, /Não chame esta ferramenta de novo com este motivo antes de uma resposta nova do cliente/);
+  assert.doesNotMatch(rIdent, /chame de novo com ele|Se o motivo é outro/);
+  const rSem = tr({ motivo: 'duas_pessoas', texto_cliente: fPai, sinais: sinaisDe(fPai) }, { pedido: { idCliente: null, cliente_sem_cadastro: true } }).resultado.orientacao;
+  assert.match(rSem, /este número ainda não tem cadastro: o cadastro é o de quem escreve, feito na hora de marcar/);
+  assert.doesNotMatch(rSem, /do titular/);
+  assert.doesNotMatch(tr({ motivo: 'duas_pessoas', texto_cliente: fPai, sinais: sinaisDe(fPai) }, { pedido: {} }).resultado.orientacao, /do titular/); // nao identificado: nao afirma nenhum cadastro
+  const rNr = tr({ motivo: 'nao_resolvi', texto_cliente: fPai, sinais: sinaisDe(fPai) });
+  assert.deepEqual([rNr.resultado.code, rNr.efeitos.falha.code], ['ofereca_a_equipe', 'ofereca_a_equipe']);
+  assert.match(rNr.resultado.orientacao, /Se o motivo é outro da ferramenta \(barbeiro que só a equipe agenda: barbeiro_equipe\), chame de novo com ele$/);
+  assert.doesNotMatch(rNr.resultado.orientacao, /marcadas por aqui|dependente/);
+  // barreira da D2: outra_pessoa com a prova de duas pessoas e duas_pessoas (nao pede o numero); sem a prova, segue como hoje (pede o numero)
+  const dO = tr({ motivo: 'outra_pessoa', texto_cliente: 'para meu marido e meu filho', sinais: sinaisDe('para meu marido e meu filho') });
+  recusaDuas(dO);
+  assert.equal(dO.efeitos.pedido, undefined); // nenhuma marca de pediu_numero
+  const dO2 = tr({ motivo: 'outra_pessoa', texto_cliente: 'quero marcar pro meu marido', sinais: sinaisDe('quero marcar pro meu marido') });
+  assert.equal(dO2.resultado.code, 'peca_o_numero_do_cadastro');
+  assert.deepEqual(passou(tr({ motivo: 'outra_pessoa', texto_cliente: 'para meu marido e meu filho', sinais: JSON.stringify({ pediu_equipe: true }) })), ['encaminhar_equipe', true, true]); // com o pedido da equipe, transfere
+  // dois servicos de duas pessoas na mesma sequencia (agendar_conjunto): o mesmo servico duas vezes (dois filhos, "juvenil") vale
+  {
+    const ofJ = { tipo: 'servico', itens: [{ id: '1', rotulo: 'juvenil', valor: { idServico: 's1', nome: 'corte juvenil', preco: 60, minutos: 30 } }, { id: '2', rotulo: 'adulto', valor: { idServico: 's2', nome: 'corte adulto', preco: 85, minutos: 40 } }] };
+    for (const ids of [['1', '1'], ['1', '2']]) {
+      const pl = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcoes_servicos: ids, data: '2026-12-09' }), { opcoes: ofJ, pedido: { idCliente: 'c1' } }, cfg);
+      assert.equal(pl.reqs && pl.reqs.length, 2, ids.join());
+    }
+  }
+  // verificacao adversarial (08/12): vocabulario unico, "pras N" e hora, "os dois" dos servicos, plural solto, esposo e parentes novos
+  for (const fala of ['para meu esposo e meu filho', 'eu e meu esposo', 'eu e meu amigo', 'pra mim e meu amigo', 'eu e meu primo', 'eu e meu cunhado', 'eu e meu tio', 'marido e filho, sábado',
+    'corte pros meus pais', 'pros meus irmãos amanhã', 'somos 3, tem horário?', 'corte dos meus filhos amanhã', 'pros filhos e pra mim'])
+    assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, true, fala);
+  for (const fala of ['pode ser pras 3?', 'lá pras 5', 'fica pras 9', 'pras 4.', 'marca pro meu marido pras 3', 'meu marido quer cabelo e barba, os dois, amanhã', 'corte e barba pro meu marido, os dois',
+    'meu marido quer os dois serviços', 'minha esposa pediu pra eu marcar os dois', 'tem corte para crianças?', 'os filhos do meu amigo vão', 'meus filhos já cortam aí',
+    'vocês cortam cabelo de crianças?', 'obrigada, meus filhos adoraram', 'tenho dois filhos mas hoje é só pro mais velho'])
     assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
+  // paridade: o que BVG_OUTRA_PESSOA cita (singular) e o que o plural cita esta na lista unica de parentes
+  for (const w of ['filho', 'filha', 'sobrinho', 'neta', 'pai', 'irmao', 'amiga']) assert.equal(new RegExp(`^${g.BVG_PAR_BASE}$`).test(w), true, w);
+  for (const w of ['filhos', 'sobrinhas', 'netos', 'amigos']) assert.equal(new RegExp(`^${g.BVG_PAR_PLURAL}$`).test(w), true, w);
+  // ja pediu o numero (turno anterior): a prova no turno seguinte nao desfaz a transferencia prometida
+  {
+    const pn = { turno: 't0', motivo: 'outra_pessoa', em: '2026-12-08T18:00:00.000Z' };
+    const f2 = 'não dá, ele tá viajando com meus filhos e volta sexta';
+    const sn = JSON.stringify({ ...sToque, recebida_min: '2026-12-08T18:10:00.000Z' });
+    assert.equal(tr({ motivo: 'outra_pessoa', texto_cliente: f2, sinais: sn }, { pedido: { pediu_numero: pn } }).resultado.code, 'encaminhar_equipe');
   }
-  const dR6 = tr({ motivo: 'duas_pessoas', texto_cliente: fR6, sinais: JSON.stringify(ag.bvSinaisTurno({ itens: [it(fR6, '2026-12-08T13:00:00.000Z')], hist: [], opcoes: null, fala: fR6, retorno: false })) });
-  assert.deepEqual(passou(dR6), ['ofereca_a_equipe', false, false]);
-  assert.match(dR6.resultado.orientacao, /Pedido só para o dependente, sem quem escreve, não é duas_pessoas: dependente sem cadastro próprio segue no cadastro do titular, sem a equipe$/);
-  assert.deepEqual(dR6.efeitos.falha, { motivo: 'transferir_sem_sinal|duas_pessoas', operacao: 'transferir_atendimento', code: 'ofereca_a_equipe', status: 0, trace: null }); // so codigos
-  assert.doesNotMatch(tr({ motivo: 'nao_resolvi', texto_cliente: fR6 }).resultado.orientacao, /dependente/); // a lembranca e so do duas_pessoas
+  // a orientacao da recusa e a regra do prompt dizem os mesmos limites (uma fonte, dois textos)
+  {
+    const fs = require('fs');
+    const LIM = 'Limites: até 3 serviços numa sequência e 3 agendamentos por dia no contato; a partir da quarta pessoa, marque até o limite e diga que a equipe continua o resto.';
+    for (const f of ['workflows/shared/graces.js', 'workflows/shared/agente.js']) assert.ok(fs.readFileSync(f, 'utf8').includes(LIM), f);
+  }
+  // recusa de quem pediu so para o dependente nao diz "duas pessoas ou mais" nem "de cada um"
+  assert.doesNotMatch(tr({ motivo: 'duas_pessoas', texto_cliente: 'Queria marcar pro meu filho de 10 anos', sinais: JSON.stringify(sToque) }).resultado.orientacao, /serviço de cada um|duas pessoas ou mais no mesmo pedido/);
+  // equivalencia: com frases certas do cabelo e barba (a geracao aleatoria quase so da falso)
+  for (const [f, v] of [['quero cabelo e barba', true], ['corte + barba amanhã', true], ['barba e cabelo', true], ['cabelo e barba pro meu filho', false], ['cabelo sem barba', false], ['só o corte', false]]) assert.equal(g.bvgCabeloEBarba(f), v, f);
+  // equivalencia versionada: a base do cabelo e barba nao mudou (BVG_OUTRA_PESSOA e BVG_NAO_E_OS_DOIS de antes, copiados aqui, dao o mesmo
+  // resultado que bvgCabeloEBarba em 3000 frases de semente fixa, com os parentes e plurais novos no sorteio)
+  {
+    const OUTRA0 = /\b(?:filh[oa]s?|sobrinh[oa]s?|net[oa]s?|criancas?|menin[oa]s?)\b|\b(?:pr[oa]|para|do|da)\s+(?:[oa]\s+)?(?:meu\s+|minha\s+)?(?:pai|irma[os]?|amig[oa]s?)\b/;
+    const NAO0 = new RegExp(`\\b(?:sem|nao|nem)\\s+(?:(?:a|fazer|quero|precisa|vou)\\s+){0,2}barbas?\\b|\\bbarbas?\\s+nao\\b(?=\\s*(?:[,.!?;]|$))|\\bso\\s+(?:o\\s+)?(?:cabelo|corte)\\b(?!\\s*(?:de\\s+cabelo\\s*)?(?:(?:e|mais|com)\\b|[+,/&]))|\\b(?:infantil|juvenil|bigode|cavanhaque|express|design|lisa)\\b|${OUTRA0.source}`);
+    const CAB = '(?:cabelos?|cortes?|cortar|raspar|maquina|degrade)';
+    const E_BARBA = [new RegExp(`\\b${CAB}\\b[^.!?;]{0,40}?(?:\\b(?:e|mais|com)\\b|[+,/&])\\s*(?:(?:fazer|tambem|a|as|da|minha|uma)\\s+){0,3}barbas?\\b`),
+      new RegExp(`\\bbarbas?\\s*(?:\\b(?:e|mais)\\b|[+,/&])\\s*(?:(?:fazer|cortar|tambem|o|a|os|um|uma|meu|no|na)\\s+){0,3}${CAB}\\b`)];
+    const ref = (t) => { const n = String(t).slice(0, 600).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); return !NAO0.test(n) && E_BARBA.some((re) => re.test(n)); };
+    let x = 20261208; const rnd = (n) => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x % n; };
+    const pecas = ['quero', 'cabelo', 'corte', 'barba', 'e', 'mais', 'com', '+', ',', 'sem', 'só', 'do meu filho', 'pro meu pai', 'meus filhos', 'meu marido', 'minha esposa',
+      'meu enteado', 'infantil', 'amanhã', 'para os 3', '2 cadeiras', 'meninas', 'pra mim', 'express', 'máquina', 'o', 'a', 'nao', 'não'];
+    for (let k = 0; k < 3000; k++) {
+      const f = Array.from({ length: 2 + rnd(7) }, () => pecas[rnd(pecas.length)]).join(' ');
+      assert.equal(g.bvgCabeloEBarba(f), ref(f), f);
+    }
+  }
   // o vocabulario da outra pessoa e o mesmo do cabelo e barba: o servico do filho nao vira o combinado de quem escreve
   assert.equal(g.bvgCabeloEBarba('corte do meu filho e barba'), false);
   assert.equal(g.bvgCabeloEBarba('cabelo e barba pro meu pai'), false);

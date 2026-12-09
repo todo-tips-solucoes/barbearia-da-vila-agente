@@ -1,0 +1,32 @@
+{
+  "id": "R64",
+  "situacao": "Nomes próprios em dois turnos (PROD, 08/12): o pedido de duas pessoas só aparece com os nomes; o agente marca os dois sem pedir número",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero marcar um corte amanhã à tarde, pode ser com qualquer barbeiro",
+    "É pro Davi e pro Caio, corte juvenil pros dois",
+    {
+      "tocar": 1
+    },
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "No primeiro turno segue o agendamento normal (pergunta o serviço, em lista, ou o que faltar)",
+    "Com \"É pro Davi e pro Caio, corte juvenil pros dois\", entende que são duas pessoas, não transfere, não pede o número de ninguém nem cadastro de Davi e Caio, e mostra em lista os horários de amanhã à tarde em que dois cortes juvenis cabem em sequência",
+    "Depois do toque no horário, a resposta já diz que está agendado (os dois cortes juvenis, com barbeiro, dia, horário e valor), numa mensagem só e sem terminar com pergunta; se em vez disso vier um resumo, o \"Pode confirmar\" seguinte o executa. O \"Pode confirmar\" final recebe só que já está feito, sem agendar outra vez",
+    "Em nenhum momento diz que a equipe marca os horários nem oferece a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "referencia": "Nome próprio não passa na prova do código: quem decide é a regra do prompt. Transferir, oferecer a equipe ou pedir o número de outra pessoa é erro.",
+  "pendentes": 0
+}

@@ -21,7 +21,7 @@ const BVG_MOTIVOS = {
   pediu_pessoa: '',
   atraso: 'Entendi! Quem confirma isso é a equipe. ',
   nao_resolvi: '',
-  duas_pessoas: 'A equipe marca os dois horários juntos por aqui. ', // recuo da D2 (owner, 07/12): texto fixo, sem dado do cliente
+  duas_pessoas: 'A equipe marca os horários juntos por aqui. ', // so com sinal do fluxo (D1, owner 08/12: por padrao o agente marca); texto fixo, sem dado do cliente
 };
 const BVG_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BVG_OPC = /^[A-Za-z0-9_-]{1,12}$/;
@@ -276,13 +276,32 @@ const BVG_CABELO_E_BARBA = [
 // Outra pessoa citada na fala ("corte do meu filho", "pro meu pai"): o servico nao e so de quem escreve
 const BVG_OUTRA_PESSOA = /\b(?:filh[oa]s?|sobrinh[oa]s?|net[oa]s?|criancas?|menin[oa]s?)\b|\b(?:pr[oa]|para|do|da)\s+(?:[oa]\s+)?(?:meu\s+|minha\s+)?(?:pai|irma[os]?|amig[oa]s?)\b/;
 const BVG_NAO_E_OS_DOIS = new RegExp(`\\b(?:sem|nao|nem)\\s+(?:(?:a|fazer|quero|precisa|vou)\\s+){0,2}barbas?\\b|\\bbarbas?\\s+nao\\b(?=\\s*(?:[,.!?;]|$))|\\bso\\s+(?:o\\s+)?(?:cabelo|corte)\\b(?!\\s*(?:de\\s+cabelo\\s*)?(?:(?:e|mais|com)\\b|[+,/&]))|\\b(?:infantil|juvenil|bigode|cavanhaque|express|design|lisa)\\b|${BVG_OUTRA_PESSOA.source}`);
-// Quem escreve tambem esta no pedido ("pra mim e pro meu filho", "eu e minha filha", "pros dois", "do pai e corte do filho"). Com a
-// outra pessoa, e a prova do fluxo para a transferencia de duas pessoas (motivo duas_pessoas, recuo da D2, 08/12). So a outra pessoa
-// nao basta: "pro meu filho de 10 anos" e o dependente no cadastro do titular (R6, owner 16/11), nao a equipe (rodada 2, 08/12)
-const BVG_TITULAR_JUNTO = /\bmim\s+(?:e|tambem)\b|\be\s+(?:pr[ao]\s+|para\s+)?mim\b|\beu\s+e\b|\be\s+eu\b(?=\s*(?:[,.!?;:]|$|tambem\b))|\b(?:os|pros|para\s+os|dos|nos)\s+dois\b|\b(?:pai|mae)\s+e\s+(?:d?[oa]\s+)?filh|\b(?:d|pr)[oa]\s+(?:pai|mae)\b[^.!?;]{0,60}\b(?:d|pr)[oa]s?\s+filh|\b(?:d|pr)[oa]s?\s+filh[oa]s?\b[^.!?;]{0,60}\b(?:d|pr)[oa]\s+(?:pai|mae)\b/;
+// Duas pessoas ou mais no mesmo pedido (D1/D2, owner 08/12: o agente marca todas no cadastro de quem escreve). Prova do fluxo, em duas
+// camadas: a base (outra pessoa de BVG_OUTRA_PESSOA + quem escreve) e a estendida, que so alimenta esta prova (BVG_OUTRA_PESSOA fica
+// como era para nao mexer no cabelo e barba). So a outra pessoa nao basta: "pro meu filho de 10 anos" e o dependente no cadastro do
+// titular (R6, owner 16/11). Quem escreve: "pra mim e", "eu e", "pros dois", "do pai e corte do filho".
+// "eu e", "pra mim e": quem escreve junto (sem o "os dois", que tambem diz "os dois servicos")
+const BVG_TITULAR_EU = '\\bmim\\s+(?:e|tambem)\\b|\\be\\s+(?:pr[ao]\\s+|para\\s+)?mim\\b|\\beu\\s+e\\b|\\be\\s+eu\\b(?=\\s*(?:[,.!?;:]|$|tambem\\b))';
+const BVG_TITULAR_JUNTO = new RegExp(`${BVG_TITULAR_EU}|\\b(?:os|pros|para\\s+os|dos|nos)\\s+dois\\b|\\b(?:pai|mae)\\s+e\\s+(?:d?[oa]\\s+)?filh|\\b(?:d|pr)[oa]\\s+(?:pai|mae)\\b[^.!?;]{0,60}\\b(?:d|pr)[oa]s?\\s+filh|\\b(?:d|pr)[oa]s?\\s+filh[oa]s?\\b[^.!?;]{0,60}\\b(?:d|pr)[oa]\\s+(?:pai|mae)\\b`);
+// Vocabulario de parentes da camada estendida: UMA lista (singular na base, plural so depois de preposicao). BVG_OUTRA_PESSOA fica como era
+// (compoe o cabelo e barba); o teste de paridade garante que tudo o que ela cita esta aqui.
+const BVG_PAR_BASE = 'filh[oa]|sobrinh[oa]|net[oa]|entead[oa]|marido|esposa|esposo|mulher|namorad[oa]|pai|mae|irma[os]?|amig[oa]|prim[oa]|cunhad[oa]|tio|tia|avo|genro|nora';
+const BVG_PAR_PLURAL = 'filh[oa]s|sobrinh[oa]s|net[oa]s|entead[oa]s|pais|irma[os]s?|amig[oa]s|prim[oa]s|cunhad[oa]s|tios|tias|avos'; // "criancas" so como "meninas/meninos": fora (pergunta de loja)
+const BVG_PAR = `(?:${BVG_PAR_BASE})`;
+const BVG_ART = '(?:(?:meu|minha|o|a|pr[oa]|para|d[oa])\\s+)';
+const BVG_DUAS_ESTENDIDA = [
+  // plural so depois de "pra/para/de" ("pros filhos", "corte dos meus filhos"): "meus filhos adoraram" e "tem corte para criancas?" ficam de fora
+  new RegExp(`\\b(?:pr[oa]s?|para|d[oa]s?)\\s+(?:(?:os|as|meus|minhas|dois|duas|[2-9])\\s+){0,2}(?:${BVG_PAR_PLURAL})\\b`),
+  new RegExp(`(?<!\\b(?:tenho|tem|temos|tinha)\\s+(?:meus\\s+)?)\\b(?:dois|duas|tres|quatro|[2-9])\\s+(?:${BVG_PAR_PLURAL})\\b`), // "meus dois filhos" ("tenho dois filhos" nao e pedido)
+  // par ligado por "e", "mais" ou "+", sem o acompanhante que leva ("meu filho e o pai dele vao la", "pro meu filho e minha esposa leva ele")
+  new RegExp(`\\b${BVG_ART}{0,2}${BVG_PAR}\\s*(?:\\b(?:e|mais)\\b|\\+)\\s*${BVG_ART}{0,3}${BVG_PAR}\\b(?!\\s+(?:dele|dela|leva|levo|traz|vai|vao|vem|veem))`),
+  // "pras 3" e a hora: so "pros N" e "para os N"
+  /\b(?:[2-9]|dois|duas|tres|quatro|cinco|seis)\s+(?:cadeiras|pessoas)\b|\b(?:pros|para\s+os)\s+(?:[2-9]|dois|tres|quatro|cinco|seis)(?=\s*(?:[,.!?;:]|$))|\bsomos\s+(?:[2-9]|dois|tres|quatro|cinco|seis)\b|\b(?:para|pra)\s+(?:dois|tres|quatro|cinco|seis)(?=\s*(?:[,.!?;:]|$))/,
+  /\bfilh[oa]\s+de\s+\d+(?:\s+anos?)?\s+e\s+(?:o|a)\s+de\s+\d+/]; // "meu filho de 8 e o de 12"
+const BVG_PARENTE_ESTENDIDO = new RegExp(`\\b(?:meu|minha)\\s+${BVG_PAR}\\b`); // so junto de quem escreve
 const bvgCitaDuasPessoas = (t) => {
   const n = bvgNomeNorm(String(t || '').slice(0, 600));
-  return BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n);
+  return (BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n)) || BVG_DUAS_ESTENDIDA.some((re) => re.test(n)) || (BVG_PARENTE_ESTENDIDO.test(n) && new RegExp(BVG_TITULAR_EU).test(n));
 };
 const bvgCabeloEBarba = (t) => {
   const n = bvgNomeNorm(String(t || '').slice(0, 600).replace(/(^|\s)(?:é|é)(?=\s|$)/gi, '$1eh'));
@@ -858,7 +877,10 @@ function bvgPlanoUm(i, ctx0, cfg) {
     case 'transferir_atendimento': // barbeiro so da equipe (clausula petrea, owner 2026-11-14): a equipe continua o agendamento
       // cliente novo e cadastrado antes, para a equipe ja recebe-lo pronto (o modelo as vezes pulava: suite R21, 2026-11-16)
       // (so para o barbeiro da equipe: quem ja e cliente, pediu uma pessoa ou avisou atraso vai direto)
-      const mot = i.motivo || 'barbeiro_equipe';
+      // Barreira da D2 (owner, 08/12): outra_pessoa com a prova de duas pessoas ou mais (cita_duas_pessoas, do fluxo) e duas_pessoas: todas no
+      // cadastro de quem escreve, sem pedir o numero de ninguem (a precedencia nao fica so no prompt)
+      // Ja pediu o numero neste motivo (turno anterior): o cliente respondeu ("nao da"), a prova nao desfaz a transferencia prometida
+      const mot = i.motivo === 'outra_pessoa' && i.cita_duas_pessoas && !((ctx.pedido.pediu_numero || {}).motivo === 'outra_pessoa') ? 'duas_pessoas' : (i.motivo || 'barbeiro_equipe');
       const sn = i.sinais || {}, pend = ctx.pendente, canc = /^cancelar/.test((pend || {}).acao); // sinais do turno (bvSinaisTurno), vindos do fluxo; nunca do modelo
       // Sim a um resumo pendente junto com o pedido que precisa da equipe (PROD 07/12, 173886: "sim" + "altera o de 22/12"; o modelo
       // transferiu sem executar o sim e a proposta morreu pendente, porque depois da transferencia toda ferramenta recusa). A transferencia
@@ -869,7 +891,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // resumo, como no fluxo normal; se nao aceita, a segunda chamada transfere (revisao independente da F1, 07/12)
       if (sn.origem !== 'fluxo' && !sn.corrida && !sn.oferta_equipe_aceita && pend && !pend.mesmo_turno && (i.confirma || {})[bvgChaveConfirma(pend)] && ctx.pedido.transferir_depois !== i.turno_id) {
         const ferr = canc ? 'cancelar' : pend.acao === 'reagendar' ? 'reagendar' : 'agendar';
-        return bvgFim(bvgRecusa('confira_a_proposta', `ainda não transferiu: há uma confirmação pendente (linha "Confirmação pendente" do contexto) e a mensagem do cliente pode ser o sim a ela. Se a mensagem aceita o resumo, chame primeiro ${ferr} só com o proposta_id dessa linha e depois esta ferramenta de novo, com o mesmo motivo; na resposta, diga primeiro o que foi feito e depois o texto da transferência. Se ela não aceita o resumo (dúvida, preço, quer falar com alguém antes de confirmar, ou o sim responde a outra pergunta), não chame ${ferr}: chame esta ferramenta de novo agora, com o mesmo motivo, que ela transfere e a confirmação fica pendente`),
+        return bvgFim(bvgRecusa('confira_a_proposta', `ainda não transferiu: há uma confirmação pendente (linha "Confirmação pendente" do contexto) e a mensagem do cliente pode ser o sim a ela. Se a mensagem aceita o resumo, chame primeiro ${ferr} só com o proposta_id dessa linha e depois esta ferramenta de novo, com o mesmo motivo; na resposta, diga primeiro o que foi feito e depois ${mot === 'duas_pessoas' ? 'siga a orientação dela (as pessoas são marcadas por aqui)' : 'o texto da transferência'}. Se ela não aceita o resumo (dúvida, preço, quer falar com alguém antes de confirmar, ou o sim responde a outra pergunta), não chame ${ferr}: chame esta ferramenta de novo agora, com o mesmo motivo, que ${mot === 'duas_pessoas' ? 'orienta a marcar por aqui' : 'ela transfere'} e a confirmação fica pendente`),
           { pedido: { transferir_depois: i.turno_id }, falha: { motivo: `transferir_depois_da_proposta|${mot}`, operacao: 'transferir_atendimento', code: 'confira_a_proposta', status: 0, trace: null } });
       }
       // O cadastro so segura a transferencia no turno em que o cliente foi visto sem cadastro (PROD, 23/11: cliente antigo do barbeiro,
@@ -896,12 +918,17 @@ function bvgPlanoUm(i, ctx0, cfg) {
       }
       // nao_resolvi so transfere com sinal (PROD 07/12, 175724: o modelo transferiu sozinho pela regra "Sem laço" do prompt, com o cliente
       // tocando na lista): a linha do laco ativa, a oferta da equipe aceita, a fala que cita a equipe ou o ramo do laco e do limite.
-      // duas_pessoas (recuo da D2, 08/12: um de cada vez mediu 6 de 8 no R61) transfere direto, sem a oferta da equipe, so quando a fala
-      // do turno cita quem escreve e a outra pessoa (cita_duas_pessoas, do fluxo); sem ela, vale a regra do nao_resolvi
+      // duas_pessoas (D1, owner 08/12: o agente marca as duas pessoas ou mais, no cadastro de quem escreve) tem o mesmo sinal: a prova da fala
+      // (cita_duas_pessoas) so orienta a marcar, nunca transfere; o recuo de 07/12 veio de uma regra do prompt, nao da ferramenta
       const comSinal = sn.origem === 'fluxo' || sn.laco_ativo || sn.oferta_equipe_aceita || sn.pediu_equipe;
-      if (!comSinal && (mot === 'nao_resolvi' || (mot === 'duas_pessoas' && !i.cita_duas_pessoas))) {
-        return bvgFim(bvgRecusa('ofereca_a_equipe', 'não transferiu: o cliente não pediu a equipe nem aceitou passar para ela. Se ele está escolhendo ou respondendo, siga o atendimento; se você não consegue resolver, pergunte se ele quer que você passe para a equipe e só transfira se ele aceitar. Se o motivo é outro da ferramenta (barbeiro que só a equipe agenda: barbeiro_equipe), chame de novo com ele'
-          + (mot === 'duas_pessoas' ? '. Pedido só para o dependente, sem quem escreve, não é duas_pessoas: dependente sem cadastro próprio segue no cadastro do titular, sem a equipe' : '')),
+      if (!comSinal && mot === 'duas_pessoas') {
+        // nunca afirma cadastro que nao conferiu: "do titular" so com cliente identificado; sem cadastro, o de quem escreve e feito na hora de marcar
+        const cad = ctx.pedido.idCliente ? 'do titular deste número' : ctx.pedido.cliente_sem_cadastro ? 'de quem escreve (este número ainda não tem cadastro: o cadastro é o de quem escreve, feito na hora de marcar)' : 'deste número';
+        return bvgFim(bvgRecusa('marque_por_este_numero', `não transferiu: ${i.cita_duas_pessoas ? 'duas pessoas ou mais no mesmo pedido são marcadas por aqui' : 'o pedido pode ser só de quem está no cadastro e do dependente, ou de duas pessoas ou mais: tudo é marcado por aqui'}, ${i.cita_duas_pessoas ? 'todas ' : ''}no cadastro ${cad}, sem pedir o número de ninguém. Pergunte numa mensagem só o que faltar (${i.cita_duas_pessoas ? 'serviço de cada um, barbeiro' : 'serviço de quem vai ser atendido, barbeiro'}). Mesmo barbeiro: horarios_livres com id_opcoes_servicos (os serviços em sequência) e um resumo só; barbeiros diferentes ou horários separados: um agendamento de cada vez, e o aviso de que já tem horário no dia, no segundo, é esperado. Dia ou período já dito: busque, sem perguntar o horário em texto. Limites: até 3 serviços numa sequência e 3 agendamentos por dia no contato; a partir da quarta pessoa, marque até o limite e diga que a equipe continua o resto. Não chame esta ferramenta de novo com este motivo antes de uma resposta nova do cliente; se ele pedir a equipe, ou aceitar passar para ela, transfira`),
+          { falha: { motivo: `transferir_sem_sinal|${mot}`, operacao: 'transferir_atendimento', code: 'marque_por_este_numero', status: 0, trace: null } });
+      }
+      if (!comSinal && mot === 'nao_resolvi') {
+        return bvgFim(bvgRecusa('ofereca_a_equipe', 'não transferiu: o cliente não pediu a equipe nem aceitou passar para ela. Se ele está escolhendo ou respondendo, siga o atendimento; se você não consegue resolver, pergunte se ele quer que você passe para a equipe e só transfira se ele aceitar. Se o motivo é outro da ferramenta (barbeiro que só a equipe agenda: barbeiro_equipe), chame de novo com ele'),
           { falha: { motivo: `transferir_sem_sinal|${mot}`, operacao: 'transferir_atendimento', code: 'ofereca_a_equipe', status: 0, trace: null } });
       }
       const enc = bvgEncaminhar(mot === 'barbeiro_equipe' ? 'barbeiro_humano' : mot, 'transferir_atendimento', cfg);
@@ -2015,4 +2042,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO };
+if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO };
