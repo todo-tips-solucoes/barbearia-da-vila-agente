@@ -268,7 +268,7 @@
     },
     {
       "parameters": {
-        "jsCode": "{{BV:INCLUDE:shared/mensagens.js}}\nconst ent = $('Normalizar').first().json;\nconst a = bvMConfAvaliar($input.first().json.statusCode, $runIndex, ent.confirmado);\nreturn [{ json: { ...a, status: Number($input.first().json.statusCode || 0) } }];"
+        "jsCode": "{{BV:INCLUDE:shared/mensagens.js}}\nconst ent = $('Normalizar').first().json;\nconst a = bvMConfAvaliar($input.first().json.statusCode, $runIndex, ent.confirmado, $input.first().json.body);\nreturn [{ json: { ...a, status: Number($input.first().json.statusCode || 0) } }];"
       },
       "id": "fc21aed5-e810-54ef-ae76-aeb0185bc927",
       "name": "Avaliar",

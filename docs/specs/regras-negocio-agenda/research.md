@@ -258,3 +258,8 @@ listar horários no texto (o código manda as listas). `agente.iteracoes_max` pa
 - Encadeamento com "qualquer barbeiro": até 3 × 5 consultas num estágio; latência a medir.
 - Lista de pessoas por nome mostra nomes de outros clientes (homônimos) ao remetente: limitado a
   nome e sobrenome, teto de buscas e de resultados; aceito por US4-3.
+
+## Remarcação recusada com 200 (08/12)
+
+- A Graces pode recusar o PUT com 200 e `sucesso: false`, sem `code`. O predicado de sucesso é um só (`bvMSucesso`); `bvGErro` devolve `agenda_recusou` e o motivo saneado vai só para `propostas.resultado.msg`. O campo do motivo não foi medido: lê `mensagem`/`message`/`erro`/`error` ou, sem texto, só os nomes das chaves.
+- A série repete o `idAgenda` nas ocorrências futuras (lido na Graces de PROD, só GET); a ocorrência é achada pelo início (`bvMOcorrencia`). O `reagendar` confere a ocorrência na agenda relida antes do PUT e, ausente, não escreve. Detalhes em `docs/specs/remarcacao-recusada/`.

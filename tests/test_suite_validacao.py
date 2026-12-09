@@ -20,7 +20,7 @@ class Roteiros(unittest.TestCase):
         ids = [int(r["id"][1:]) for r in sorted(roteiros(), key=lambda r: int(r["id"][1:]))]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual([i for i in ids if i < 54], list(range(1, 54)))
-        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 63)) | {69})  # plano de 07/12: R54 a R62, um por frente
+        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 63)) | {69, 70})  # plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R71 reservados (o R69 e da lista de barbeiros; o R70, da remarcacao recusada)
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -33,14 +33,14 @@ class Roteiros(unittest.TestCase):
                     self.assertIsNone(re.search(r"\d{8,}|\d{3}\.\d{3}\.\d{3}|@", f), (r["id"], f))
 
     def test_agenda_so_nos_oito_previstos(self):
-        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R54", "R56", "R58"})
+        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R54", "R56", "R58", "R70"})
 
     def test_marcas_especiais(self):
         m = {r["id"]: r for r in roteiros()}
         self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
         self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60", "R61"})  # transferencia conferida no estado
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R62", "R69"})
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R62", "R69", "R70"})
         self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista_de_um")}, {"R59"})  # 07/12: busca de um servico so nao vira lista
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
@@ -55,7 +55,7 @@ class Roteiros(unittest.TestCase):
         self.assertEqual(m["R54"]["falas"][2:5], ["Qualquer barbeiro"] * 3)  # texto igual ao titulo da lista: e o toque (sem o tocar, que segue tocando)
         self.assertEqual(m["R55"]["falas"], ["Poderia me contatar com a equipe?"])
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
-                                                                                 "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": [], "R53": ["agendar"], "R54": [], "R56": ["agendar"], "R58": [], "R61": []})
+                                                                                 "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": [], "R53": ["agendar"], "R54": [], "R56": ["agendar"], "R58": [], "R61": [], "R70": []})
         self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0})
         # 07/12 (D5): o nome do contato no Chat Master e conferido no contato simulado, fora da conversa; precisa do telefone com cadastro (agenda)
         self.assertEqual({i for i in m if m[i].get("contato_chatmaster")}, {"R58"})

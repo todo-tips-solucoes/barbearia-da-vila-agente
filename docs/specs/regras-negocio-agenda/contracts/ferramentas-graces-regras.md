@@ -20,7 +20,7 @@ em `BVG_OPS`: `buscar_pessoa`, `escolher_pessoa`, `cadastrar_terceiro`.
 | `listar_servicos` | texto que casa "2ª vez" é limpo antes da busca; resultado traz `orientacao` "ofereça o regular, sem desconto" (FR-005) | `GET /agenda/servicos?texto=` (G `01`) |
 | `horarios_livres` | oferta completa, sem corte (FR-001); com `id_opcoes_servicos`, encadeamento (abaixo) | `GET /agenda/horarios-livres` (G `03`:21-44) |
 | `agendar` fase 2 | revalida horário(s) + linha de base de agendamentos; POST com `idServico` (sem pacote, princípio XI); aceita `id_opcao_horario` de oferta `sequencia` (gera `agendar_conjunto`); verificação após incerteza; 1 repetição | `POST /agenda` (G `04`:56-84), `GET /agenda/agendamentos` (G `04`:33-49) |
-| `reagendar` | recusa serviço "2ª vez"; verificação após incerteza | `PUT /agenda/{idAgenda}` (G `04`:86-107) |
+| `reagendar` | recusa serviço "2ª vez"; verificação após incerteza; confere a ocorrência na agenda relida (id e início; ocorrência destacada da série com id próprio: única linha do mesmo início, barbeiro e serviço, 08/12; senão `agendamento_nao_encontrado`, sem PUT) | `PUT /agenda/{idAgenda}` (G `04`:86-107) |
 | `cancelar` | aceita `id_opcoes_agendamentos` → `cancelar_conjunto`; verificação após incerteza | `DELETE /agenda/{idAgenda}` (G `04`:110-121) |
 
 ## Ferramentas novas

@@ -490,6 +490,16 @@ function bvMAgendaDe(body) {
 }
 
 // Ocorrencia de (idAgenda, inicio) na resposta (recorrente: mesmo idAgenda em varias ocorrencias, so a do inicio vale).
+// Sucesso de uma chamada a Graces ({ status, body }): 2xx e sem `sucesso: false` (PROD, 08/12: o PUT recusou com 200 e sem code). Um predicado so.
+const bvMSucesso = (r) => !!r && r.status >= 200 && r.status < 300 && !(r.body && r.body.sucesso === false);
+// Sem a linha pelo id (a ocorrencia destacada da serie aparece com id proprio, PROD 17/11 a 08/12): a UNICA do mesmo inicio (ids
+// distintos contam uma vez: a conversa le a mesma linha em duas listas) que passe em `ok`; zero ou mais de uma: undefined.
+const bvMOcorrenciaOuInicio = (lista, idAgenda, inicio, ok = () => true) => {
+  const porId = bvMOcorrencia(lista, idAgenda, inicio);
+  if (porId) return porId;
+  const m = lista.filter((a) => a && a.horaInicio && String(a.horaInicio).slice(0, 16) === String(inicio).slice(0, 16) && ok(a));
+  return new Set(m.map((a) => String(a.idAgenda))).size === 1 ? m[0] : undefined;
+};
 const bvMOcorrencia = (lista, idAgenda, inicio) => lista.find((a) => a && String(a.idAgenda) === String(idAgenda) && String(a.horaInicio).slice(0, 16) === String(inicio).slice(0, 16));
 
 // Decide o destino de uma linha reservada: enviar | cancelar(motivo) | adiar (libera a reserva, tenta na proxima varredura).
@@ -558,9 +568,9 @@ function bvMConfEscolher(rows, ent, cfg) {
 
 // Resposta da Graces ao POST /agenda/confirmacao. tent = tentativa ja feita (0-based). 0/5xx: ate 2 novas chamadas (1 s, 5 s).
 // 409 (medido, P1): o agendamento nao esta mais "A confirmar" => `conferir` (GET do agendamento, bvMConfConferir) antes de afirmar.
-function bvMConfAvaliar(status, tent, confirmado) {
+function bvMConfAvaliar(status, tent, confirmado, body) {
   const s = Number(status) || 0;
-  if (s >= 200 && s < 300) return { code: confirmado ? 'confirmada' : 'recusada' };
+  if (s >= 200 && s < 300) return bvMSucesso({ status: s, body }) ? { code: confirmado ? 'confirmada' : 'recusada' } : { code: 'falhou', status: s }; // 200 com sucesso:false nao confirma nada
   if (s === 409) return { code: 'conferir' };
   if ((s === 0 || s >= 500) && tent < 2) return { code: 'retry', espera_s: [1, 5][tent] };
   // 400 na primeira chamada (PROD, 16/11): agendamento recorrente exige `data` e a reconciliacao nao sabe que ele e recorrente.
@@ -580,7 +590,7 @@ function bvMConfConferir(resp, row, confirmado) {
   // da hora, outro id no mesmo inicio); o cliente confirmou e ouviu que o horario nao valia. Na leitura do proprio cliente, vale o
   // agendamento dele no mesmo inicio. So para confirmar: a recusa segue com o id do lembrete.
   const mesmo = bvMOcorrencia(lista, row.graces_agendamento_id, row.inicio);
-  const ag = mesmo || (confirmado && row.graces_cliente_id ? lista.find((x) => x && String(x.horaInicio).slice(0, 16) === String(row.inicio).slice(0, 16)) : undefined);
+  const ag = mesmo || (confirmado && row.graces_cliente_id ? bvMOcorrenciaOuInicio(lista, row.graces_agendamento_id, row.inicio, (x) => !row.id_profissional || String(x.idProfissional) === String(row.id_profissional)) : undefined);
   if (ag && ag.idStatusAgenda === (confirmado ? 3 : 10)) return { code: confirmado ? 'confirmada' : 'recusada', status: s };
   // Quem recusou o lembrete, remarcou e confirma o lembrete do novo horario (medido na Graces em 27/11): o 10 da recusa acompanha a
   // remarcacao e a API nao deixa mais confirmar (409 CONFLITO). O agendamento do lembrete segue de pe, no mesmo id e no mesmo inicio:
@@ -712,5 +722,5 @@ function bvMRetomaFila(l) {
   return !bvMSoAgradeceu(d, true);
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMOcorrencia, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
+if (typeof module !== 'undefined') module.exports = { bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
   bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular };

@@ -507,6 +507,7 @@ class BvConfirmacao(Base, unittest.TestCase):
         self.assertEqual(self.nos["Graces conferir"]["parameters"]["method"], "GET")
         self.assertIn("'agendamentos' : 'completa'", self.nos["Graces conferir"]["parameters"]["url"])
         self.assertIn("$runIndex", self.nos["Avaliar"]["parameters"]["jsCode"])
+        self.assertIn("$input.first().json.body)", self.nos["Avaliar"]["parameters"]["jsCode"])  # o corpo vai ao bvMConfAvaliar: 200 com sucesso:false nao confirma (08/12)
 
     def test_trava_de_teste_antes_do_claim(self):  # 4.1.1
         self.assertIn("testeId", self.nos["Escolher"]["parameters"]["jsCode"])
