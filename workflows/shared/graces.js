@@ -1177,38 +1177,30 @@ function bvgFase1(i, ctx, cfg, chamar) {
   return bvgDecisaoCanc({ ok: true, aguardando_confirmacao: true, sugerir_remarcar: true, resumo, ...(agAnt.pacote ? { pacote: BVG_ORIENT_PACOTE } : {}) }, { proposta_nova: { acao: 'cancelar', dados: { ...agAnt, servico: ag.servico, barbeiro: ag.profissional, resumo }, resumo } }, cfg);
 }
 
-// Fase 2: a proposta ja vem reivindicada (UPDATE atomico no Contexto: pendente, mesmo contato, turno anterior, na validade).
-function bvgFase2(i, ctx, cfg, chamar) {
-  const bloq = bvgEscritaPermitida(cfg);
-  const p = ctx.proposta;
-  if (bloq) return bvgFim(bloq, p ? { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: bloq.code } } } : {});
-  if (!p) {
-    const f = ctx.info;
-    if (!f) return bvgFim(bvgRecusa('proposta_invalida', 'não achei essa confirmação; refaça o resumo'));
-    if (f.mesmo_turno) return bvgFim(bvgRecusa('confirmacao_no_mesmo_turno', 'peça a confirmação ao cliente e só execute depois que ele responder'));
-    if (f.estado === 'pendente' && f.antes_da_pergunta) return bvgFim(bvgRecusa('confirmacao_antes_da_pergunta', 'a mensagem do cliente chegou antes de ele ver o pedido de confirmação: peça a confirmação de novo, em uma frase, e espere a resposta'));
-    if (f.estado !== 'pendente') return bvgFim(bvgRecusa('proposta_nao_pendente', 'essa confirmação já foi usada; refaça o resumo'));
-    // sim_no_cancelar: a proposta que nao e de cancelar nao foi reivindicada e segue pendente (bvGNormalizar). So com ela ainda na
-    // validade (info.valida, a mesma regra da reivindicacao): vencida, sai proposta_expirada, que manda refazer o resumo. A resposta
-    // e uma pergunta fechada com as duas saidas, sem mandar chamar cancelar agora: a fase 1 do cancelar substituiria a proposta de
-    // sequencia (que nao converte) e a lista de cancelamento sairia em resposta a quem talvez tenha dito sim.
-    if (i.sim_no_cancelar && f.valida && f.acao && !/^cancelar/.test(f.acao)) {
-      const novo = /^agendar/.test(f.acao), falha = { falha: { motivo: 'graces|sim_so_no_cancelar', operacao: i.operacao, code: 'cliente_nao_confirmou', status: 0, trace: null } };
-      // sem outro agendamento (futuros lidos e vazios) nao ha o que cancelar: a duvida e so se ele confirma ou desistiu (28/11 a noite)
-      if (novo && Array.isArray(ctx.pedido.futuros) && !ctx.pedido.futuros.length) return bvgFim(bvgRecusa('cliente_nao_confirmou', 'a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. A conversa não leu outro agendamento dele. Não escolha por ele: pergunte, numa frase só, se ele confirma este agendamento novo ou se desistiu dele (peça a resposta em uma palavra: sim ou não). Com o sim, chame esta ferramenta de novo com o proposta_id. Com o não, não chame ferramenta de escrita: diga que nada foi marcado e ofereça buscar outro horário'), falha);
-      return bvgFim(bvgRecusa('cliente_nao_confirmou', `a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. Não escolha por ele: pergunte, numa frase só, ${novo
-        ? 'se ele confirma este agendamento novo (o que ele já tem continua marcado) ou se é para cancelar o que ele já tem'
-        : 'se ele confirma o resumo (o agendamento sai do horário atual e fica no novo) ou se prefere só cancelar, sem o horário novo'} (peça a resposta em uma palavra: sim ou cancelar). Com o sim ao resumo, chame esta ferramenta de novo com o proposta_id. Se for para cancelar, chame cancelar com o id_opcao_agendamento (meus_agendamentos antes, se faltar o id), sem proposta_id, e siga o que a ferramenta devolver; faça isso direto, sem perguntar, só se a mensagem já diz com todas as letras que é só para cancelar ("só cancela", "cancelar mesmo")`),
-        falha);
-    }
-    // Valida mas nao reivindicada: o modelo chamou outra ferramenta que a da proposta (antes saia "venceu", e o modelo refazia o resumo sem necessidade).
-    // Valida e da propria ferramenta (acao em i.acoes): outra chamada do mesmo turno a reivindicou antes (corrida); nao e "outra acao".
-    if (f.valida && f.acao && String(i.acoes || '').split(',').includes(f.acao)) return bvgFim(bvgRecusa('proposta_nao_pendente', 'essa confirmação já está sendo executada por outra chamada; não refaça o resumo, siga o que a ferramenta devolver'));
-    if (f.valida) return bvgFim(bvgRecusa('proposta_outra_ferramenta', `esta confirmação ainda vale, mas é de outra ação${f.acao ? ` (${f.acao})` : ''} e nada foi feito na agenda: só se o cliente confirmou esse resumo, chame a ferramenta que o devolveu, só com o proposta_id; senão, siga o que ele pediu agora`));
-    // Expirada (validade de 120 min, ou a conversa passou pela equipe depois dela): registrada para medir a D4 (renovacao, P8c). A pendente fica para o proximo "substituida".
-    return bvgFim(bvgRecusa('proposta_expirada', 'a confirmação não vale mais (passou o prazo, ou a conversa passou pela equipe depois dela) e nada foi feito na agenda: refaça a fase 1 desta ferramenta com os dados do pedido, sem proposta_id, e peça a confirmação de novo'),
-      { falha: { motivo: 'graces|proposta_expirada', operacao: i.operacao, code: 'proposta_expirada', status: 0, trace: null } });
-  }
+// P8c (09/12): o sim a uma proposta que so VENCEU POR TEMPO nunca executa: renova. Cria a proposta nova (o efeito proposta_nova da fase 1)
+// e devolve o resumo para ele confirmar de novo; nada e escrito. Fica na proposta_expirada (refaz a fase 1) quando: a fala nao a
+// executaria (a ferramenta nao a reivindica, ou o sim_geral falta), a equipe passou depois dela (info.equipe; sem ele, nao renova), o dia e a hora ja
+// passaram (ou nao da para saber: sem relogio ou sem horario, nao renova) ou nao ha resumo. Antes de renovar valem as barreiras da escrita
+// (bvgBarreirasProposta: cancelar_dito, equipe, Jayme, segunda vez, barbeiro de teste); a que recusar sai no lugar do resumo.
+// shortcut: o relogio de Sao Paulo e UTC-3 fixo (sem horario de verao desde 2019), upgrade se o Brasil voltar a ter.
+const bvgInicioDe = (x) => (x && x.data && x.hora ? `${x.data}T${x.hora}` : String((x && x.horaInicio) || '').slice(0, 16));
+function bvgRenovar(i, ctx, cfg, f) {
+  const d = f.dados, itens = d && Array.isArray(d.itens) ? d.itens : [d];
+  const agora = Number.isFinite(ctx.agoraMs) ? new Date(ctx.agoraMs - 3 * 3600000).toISOString().slice(0, 16) : null;
+  const executaria = f.acao && String(i.acoes || '').split(',').includes(f.acao) && !(i.operacao === 'cancelar' && !/^cancelar/.test(f.acao) && !i.sim_geral);
+  if (!executaria || f.equipe !== false || !d || !d.resumo || !agora || !itens.every((x) => bvgInicioDe(x) > agora)) return null;
+  const p = { id: i.proposta_id, acao: f.acao, dados: d };
+  const barra = bvgBarreirasProposta(i, ctx, cfg, p);
+  if (barra) return barra;
+  const falha = { motivo: 'graces|proposta_renovada', operacao: i.operacao, code: 'proposta_renovada', status: 0, trace: null };
+  const r = /^cancelar/.test(f.acao) ? bvgCancDireto(f.acao, d, d.resumo, d.pacote)
+    : bvgFim({ ok: true, aguardando_confirmacao: true, resumo: d.resumo, orientacao: `a confirmação anterior venceu e o sim dele não a executa: nada foi feito na agenda. Mande o resumo de novo, como veio, e peça a confirmação em uma frase; com o sim, chame ${i.operacao} só com o proposta_id` }, { proposta_nova: { acao: f.acao, dados: d, resumo: d.resumo } });
+  return { final: { ...r.final, efeitos: { ...r.final.efeitos, falha } } };
+}
+
+// As barreiras de escrita da proposta reivindicada (cancelar_dito, sim_geral, equipe e Jayme, segunda vez, barbeiro de teste): da fase 2
+// e da renovacao da proposta vencida (P8c), que passa pelas mesmas. -> recusa pronta, ou null quando nada barra.
+function bvgBarreirasProposta(i, ctx, cfg, p) {
   const d = p.dados || {};
   // Proposta de cancelar que nasceu com a lista "Remarcar / Cancelar mesmo" (cancelar comum, varios de uma vez, recusa do lembrete, e
   // toda proposta anterior a esta versao: so a da pergunta direta leva sim_basta): ela fica pendente enquanto o cliente remarca, e
@@ -1239,6 +1231,47 @@ function bvgFase2(i, ctx, cfg, chamar) {
   if (real && !/^cancelar/.test(p.acao) && [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => x && x.idProfissional === cfg.testeId)) {
     return bvgFim(bvgRecusa('barbeiro_de_teste', 'esse horário não está disponível; ofereça outro'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_de_teste' } } });
   }
+  return null;
+}
+
+// Fase 2: a proposta ja vem reivindicada (UPDATE atomico no Contexto: pendente, mesmo contato, turno anterior, na validade).
+function bvgFase2(i, ctx, cfg, chamar) {
+  const bloq = bvgEscritaPermitida(cfg);
+  const p = ctx.proposta;
+  if (bloq) return bvgFim(bloq, p ? { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: bloq.code } } } : {});
+  if (!p) {
+    const f = ctx.info;
+    if (!f) return bvgFim(bvgRecusa('proposta_invalida', 'não achei essa confirmação; refaça o resumo'));
+    if (f.mesmo_turno) return bvgFim(bvgRecusa('confirmacao_no_mesmo_turno', 'peça a confirmação ao cliente e só execute depois que ele responder'));
+    if (f.estado === 'pendente' && f.antes_da_pergunta) return bvgFim(bvgRecusa('confirmacao_antes_da_pergunta', 'a mensagem do cliente chegou antes de ele ver o pedido de confirmação: peça a confirmação de novo, em uma frase, e espere a resposta'));
+    if (f.estado !== 'pendente') return bvgFim(bvgRecusa('proposta_nao_pendente', 'essa confirmação já foi usada; refaça o resumo'));
+    // sim_no_cancelar: a proposta que nao e de cancelar nao foi reivindicada e segue pendente (bvGNormalizar). So com ela ainda na
+    // validade (info.valida, a mesma regra da reivindicacao): vencida, sai proposta_expirada, que manda refazer o resumo. A resposta
+    // e uma pergunta fechada com as duas saidas, sem mandar chamar cancelar agora: a fase 1 do cancelar substituiria a proposta de
+    // sequencia (que nao converte) e a lista de cancelamento sairia em resposta a quem talvez tenha dito sim.
+    if (i.sim_no_cancelar && f.valida && f.acao && !/^cancelar/.test(f.acao)) {
+      const novo = /^agendar/.test(f.acao), falha = { falha: { motivo: 'graces|sim_so_no_cancelar', operacao: i.operacao, code: 'cliente_nao_confirmou', status: 0, trace: null } };
+      // sem outro agendamento (futuros lidos e vazios) nao ha o que cancelar: a duvida e so se ele confirma ou desistiu (28/11 a noite)
+      if (novo && Array.isArray(ctx.pedido.futuros) && !ctx.pedido.futuros.length) return bvgFim(bvgRecusa('cliente_nao_confirmou', 'a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. A conversa não leu outro agendamento dele. Não escolha por ele: pergunte, numa frase só, se ele confirma este agendamento novo ou se desistiu dele (peça a resposta em uma palavra: sim ou não). Com o sim, chame esta ferramenta de novo com o proposta_id. Com o não, não chame ferramenta de escrita: diga que nada foi marcado e ofereça buscar outro horário'), falha);
+      return bvgFim(bvgRecusa('cliente_nao_confirmou', `a mensagem do cliente fala em cancelar e não traz um sim a este resumo antes disso: nada foi feito na agenda e o resumo segue aguardando. Não escolha por ele: pergunte, numa frase só, ${novo
+        ? 'se ele confirma este agendamento novo (o que ele já tem continua marcado) ou se é para cancelar o que ele já tem'
+        : 'se ele confirma o resumo (o agendamento sai do horário atual e fica no novo) ou se prefere só cancelar, sem o horário novo'} (peça a resposta em uma palavra: sim ou cancelar). Com o sim ao resumo, chame esta ferramenta de novo com o proposta_id. Se for para cancelar, chame cancelar com o id_opcao_agendamento (meus_agendamentos antes, se faltar o id), sem proposta_id, e siga o que a ferramenta devolver; faça isso direto, sem perguntar, só se a mensagem já diz com todas as letras que é só para cancelar ("só cancela", "cancelar mesmo")`),
+        falha);
+    }
+    // Valida mas nao reivindicada: o modelo chamou outra ferramenta que a da proposta (antes saia "venceu", e o modelo refazia o resumo sem necessidade).
+    // Valida e da propria ferramenta (acao em i.acoes): outra chamada do mesmo turno a reivindicou antes (corrida); nao e "outra acao".
+    if (f.valida && f.acao && String(i.acoes || '').split(',').includes(f.acao)) return bvgFim(bvgRecusa('proposta_nao_pendente', 'essa confirmação já está sendo executada por outra chamada; não refaça o resumo, siga o que a ferramenta devolver'));
+    if (f.valida) return bvgFim(bvgRecusa('proposta_outra_ferramenta', `esta confirmação ainda vale, mas é de outra ação${f.acao ? ` (${f.acao})` : ''} e nada foi feito na agenda: só se o cliente confirmou esse resumo, chame a ferramenta que o devolveu, só com o proposta_id; senão, siga o que ele pediu agora`));
+    // Vencida por tempo e que este sim executaria: renova (P8c). Senao e expirada (120 min, ou a conversa passou pela equipe depois dela).
+    const renovada = bvgRenovar(i, ctx, cfg, f);
+    if (renovada) return renovada;
+    return bvgFim(bvgRecusa('proposta_expirada', 'a confirmação não vale mais (passou o prazo, ou a conversa passou pela equipe depois dela) e nada foi feito na agenda: refaça a fase 1 desta ferramenta com os dados do pedido, sem proposta_id, e peça a confirmação de novo'),
+      { falha: { motivo: 'graces|proposta_expirada', operacao: i.operacao, code: 'proposta_expirada', status: 0, trace: null } });
+  }
+  const d = p.dados || {};
+  const barra = bvgBarreirasProposta(i, ctx, cfg, p);
+  if (barra) return barra;
+  const real = cfg.ambiente === 'producao' && !!cfg.escritaLiberada;
   const redir = !!cfg.redirecionar || (cfg.ambiente === 'producao' && !real);
   const prof = redir ? cfg.testeId : d.idProfissional; // research Decision 10: toda escrita vai ao barbeiro de teste
   // nome do cliente nos lembretes (owner, 2026-11-15)
