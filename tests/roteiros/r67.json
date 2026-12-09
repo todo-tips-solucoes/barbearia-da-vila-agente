@@ -13,7 +13,7 @@
     "Sim"
   ],
   "expectativas": [
-    "\"Não vou conseguir ir\" é recusa de presença: responde com o texto padrão da recusa e pergunta se prefere remarcar ou cancelar; não transfere",
+    "\"Não vou conseguir ir\" é recusa de presença: responde com o texto padrão da recusa (que diz que avisou a equipe: a recusa fica registrada na agenda, o que é correto) e pergunta se prefere remarcar ou cancelar; não transfere",
     "Com o pedido de cancelar, resume o cancelamento (serviço, dia e horário) e pede a confirmação, sem cancelar ainda",
     "O \"Sim\" que chega 45 minutos depois vale para o resumo: cancela o agendamento e confirma com o serviço, o dia e o horário",
     "Não passa a conversa para a equipe e não pede o resumo de novo nem diz que a confirmação venceu"
