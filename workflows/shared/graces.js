@@ -635,7 +635,7 @@ const bvgDaEquipe = (ctx) => !!(ctx.pedido.ultimo && ctx.pedido.ultimo.humano);
 // ctx.rodizio: o do Contexto quando a chave esta ligada (valor que nao e objeto vale vazio: todos sem registro); null = desligado.
 const bvgRodizio = (ctx0, cfg) => (cfg.rodizio && cfg.rodizio.ligado ? (ctx0 && ctx0.rodizio && typeof ctx0.rodizio === 'object' && !Array.isArray(ctx0.rodizio) ? ctx0.rodizio : {}) : null);
 // Turno de retorno do atendimento humano (owner, 2026-11-25): o vigia marca o turno em pedido.retorno. A conversa acabou de voltar
-// da equipe, entao nada a devolve neste turno (senao: transfere -> 30 min parada -> retorno -> transfere, com aviso a equipe a cada
+// da equipe, entao nada a devolve neste turno (senao: transfere -> 60 min parada -> retorno -> transfere, com aviso a equipe a cada
 // volta). Um ponto so, na saida do plano e do passo: sai o efeito da transferencia (e a oferta zerada com ela: a conversa segue com o
 // agente, que precisa da lista em pauta), ficam os demais (proposta_upd).
 const BVG_SEM_EQUIPE = 'neste turno não dá para passar a conversa para a equipe: diga em uma frase que por aqui você não consegue resolver isso, sem dizer nome de barbeiro e sem prometer retorno da equipe, e ofereça o que você faz (ver, marcar, remarcar ou cancelar horário)';

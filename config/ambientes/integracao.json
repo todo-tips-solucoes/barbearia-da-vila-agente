@@ -40,6 +40,7 @@
   "chatmaster": {
     "whatsapp_id": "145",
     "timeout_ms": 20000,
+    "digitando_timeout_ms": 10000,
     "queue_id": "0",
     "user_id": "100",
     "etiquetas": {

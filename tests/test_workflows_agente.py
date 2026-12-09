@@ -397,10 +397,10 @@ class EntregarRajadaAgente(unittest.TestCase):
             self.assertNotIn("queueId: '0'", t, f)
             self.assertNotRegex(t, r"whatsappId: '1[0-9]{2}'", f)
         prod = json.load(open(os.path.join(RAIZ, "config", "ambientes", "producao.json"), encoding="utf-8"))
-        self.assertEqual((prod["chatmaster"], prod["handoff"]["setor_id"], prod["handoff"]["whatsapp_id"]), ({"whatsapp_id": "159", "timeout_ms": 20000, "queue_id": "107", "user_id": "234", "etiquetas": {"confirmado": 534, "cancelado": 535}}, 106, "159"))  # owner, 2026-11-15: 106 Atendimento (humano), 107 Atendimento Agente
+        self.assertEqual((prod["chatmaster"], prod["handoff"]["setor_id"], prod["handoff"]["whatsapp_id"]), ({"whatsapp_id": "159", "timeout_ms": 20000, "digitando_timeout_ms": 10000, "queue_id": "107", "user_id": "234", "etiquetas": {"confirmado": 534, "cancelado": 535}}, 106, "159"))  # owner, 2026-11-15: 106 Atendimento (humano), 107 Atendimento Agente
         self.assertNotEqual(prod["credenciais"]["chatmaster"], integ_cred := json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))["credenciais"]["chatmaster"])  # 159 e de outra conta
         integ = json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))
-        self.assertEqual((integ["chatmaster"], integ["handoff"]["setor_id"]), ({"whatsapp_id": "145", "timeout_ms": 20000, "queue_id": "0", "user_id": "100", "etiquetas": {"confirmado": 0, "cancelado": 0}}, 78))
+        self.assertEqual((integ["chatmaster"], integ["handoff"]["setor_id"]), ({"whatsapp_id": "145", "timeout_ms": 20000, "digitando_timeout_ms": 10000, "queue_id": "0", "user_id": "100", "etiquetas": {"confirmado": 0, "cancelado": 0}}, 78))
         self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}} }", ler("workflows/shared/config.js"))
 
     def test_corrida_nao_repete_resposta(self):  # atendimentos de 2026-11-15: respostas duplicadas
@@ -762,7 +762,7 @@ class EntregarRajadaAgente(unittest.TestCase):
             # a causa gravada em falhas_agente.code: as quatro expressoes sao a mesma (muda so o N) e o corte e o do bvGErro
             exprs.append(rep.replace(f"'{n}'", "'N'").replace(f"$('Enviar {n}')", "$('Enviar N')"))
             self.assertEqual(self.nos[f"Enviar {n}"]["parameters"]["options"]["timeout"], "{{BV:NUM:chatmaster.timeout_ms}}")
-            self.assertEqual(self.nos[f"Digitando {n}"]["parameters"]["options"]["timeout"], "{{BV:NUM:graces.timeout_ms}}")
+            self.assertEqual(self.nos[f"Digitando {n}"]["parameters"]["options"]["timeout"], "{{BV:NUM:chatmaster.digitando_timeout_ms}}")
             for http in (f"Digitando {n}", f"Enviar {n}"):
                 p = self.nos[http]["parameters"]
                 self.assertIs(p["sendQuery"], False)
