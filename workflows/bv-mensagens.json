@@ -984,6 +984,381 @@
         1320,
         1400
       ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": "{{BV:NUM:reenvio.varredura_min}}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1700
+      ],
+      "id": "efd12fb9-e78f-534e-afa7-34c97ac0bb8d",
+      "name": "A cada reenvio"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT count(*)::int AS n FROM saidas_pendentes WHERE situacao = 'pendente' OR encerrada_em < now() - make_interval(days => $1::int) HAVING count(*) > 0",
+        "options": {
+          "queryReplacement": "={{ [{{BV:reenvio.retencao_dias}}] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        220,
+        1700
+      ],
+      "id": "2997dffa-40c9-52b9-9ca8-2a23d20c1097",
+      "name": "Ha reenvio?",
+      "credentials": {
+        "postgres": {
+          "id": "{{BV:postgres.credencial_id}}",
+          "name": "Postgres Barbearia Vila"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.chatmasterveloz.com/api/whatsapp-status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": "{{BV:NUM:graces.timeout_ms}}"
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        1700
+      ],
+      "id": "819e98c8-e330-5d62-8df0-2792f12f37f1",
+      "name": "Estado da conexao",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "{{BV:credenciais.chatmaster}}",
+          "name": "Barbearia Vila Chat Master"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "{{BV:INCLUDE:shared/alerta.js}}\n// estado lido ANTES de gastar tentativa: conexao fora (ou consulta que falhou) = nada e reivindicado agora; so o vencimento corre\nreturn [{ json: { conectada: bvAlertaConexao($input.first().json, '{{BV:chatmaster.whatsapp_id}}') === 'CONNECTED' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        1700
+      ],
+      "id": "65450af5-6ac6-5d40-a530-6c7170314f9e",
+      "name": "Conexao no ar"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH lim AS (DELETE FROM saidas_pendentes WHERE situacao <> 'pendente' AND encerrada_em < now() - make_interval(days => $5::int) RETURNING 1), venc AS (UPDATE saidas_pendentes s SET situacao = 'vencida', encerrada_em = now(), reservada_em = NULL WHERE s.situacao = 'pendente' AND s.validade_em <= now() RETURNING s.contato_id, s.turno_id, s.posicao, s.texto), fv AS (INSERT INTO falhas_agente (tipo, motivo, operacao, contato_id) SELECT 'chatmaster', 'reenvio_vencido', 'reenviar', v.contato_id FROM (SELECT DISTINCT contato_id, turno_id FROM venc) v RETURNING 1), des AS (UPDATE saidas_pendentes s SET situacao = 'descartada', encerrada_em = now(), reservada_em = NULL WHERE s.situacao = 'pendente' AND s.validade_em > now() AND EXISTS (SELECT 1 FROM mensagens m WHERE m.contato_id = s.contato_id AND m.criado_em > s.desde AND COALESCE(m.mensagem_id_canal, '') NOT LIKE 'out-' || s.turno_id::text || '-%') RETURNING 1), cand AS (SELECT s.id FROM saidas_pendentes s WHERE $1::boolean AND s.situacao = 'pendente' AND s.validade_em > now() AND s.criada_em <= now() - make_interval(secs => $6::int) AND s.tentativas < $2::int AND (s.reservada_em IS NULL OR s.reservada_em < now() - make_interval(mins => $3::int)) AND NOT EXISTS (SELECT 1 FROM saidas_pendentes a WHERE a.turno_id = s.turno_id AND a.posicao < s.posicao AND a.situacao = 'pendente') AND NOT EXISTS (SELECT 1 FROM mensagens m WHERE m.contato_id = s.contato_id AND m.criado_em > s.desde AND COALESCE(m.mensagem_id_canal, '') NOT LIKE 'out-' || s.turno_id::text || '-%') ORDER BY s.criada_em, s.posicao LIMIT $4::int FOR UPDATE OF s SKIP LOCKED), res AS (UPDATE saidas_pendentes s SET reservada_em = now(), tentativas = s.tentativas + 1 FROM cand WHERE s.id = cand.id RETURNING s.id, s.contato_id, s.turno_id, s.posicao, s.texto, s.envio, s.desde) SELECT 'tentar' AS acao, r.id, r.turno_id, r.posicao, r.texto, r.envio, r.desde, c.ticket_id FROM res r JOIN contatos c ON c.id = r.contato_id UNION ALL SELECT 'vencida', NULL::bigint, v.turno_id, v.posicao, v.texto, NULL::jsonb, NULL::timestamptz, c.ticket_id FROM venc v JOIN contatos c ON c.id = v.contato_id",
+        "options": {
+          "queryReplacement": "={{ [$json.conectada && '{{BV:reenvio.ativo}}' === 'True', {{BV:reenvio.max_tentativas}}, {{BV:reenvio.reserva_min}}, {{BV:reenvio.max_por_varredura}}, {{BV:reenvio.retencao_dias}}, {{BV:reenvio.espera_s}}] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        880,
+        1700
+      ],
+      "id": "ca2d1be1-7272-5c11-9da2-7a0887fac462",
+      "name": "Reivindicar reenvios",
+      "credentials": {
+        "postgres": {
+          "id": "{{BV:postgres.credencial_id}}",
+          "name": "Postgres Barbearia Vila"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "{{BV:INCLUDE:shared/mensagens.js}}\n// tentar: uma saida por vez e por turno (a ordem das posicoes), conferida no chamado antes de reenviar. vencida: nota interna para a equipe.\nconst l = $input.all().map((x) => x.json);\nconst tentar = l.filter((x) => x.acao === 'tentar').map((x) => ({ json: { acao: 'tentar', id: x.id, texto: x.texto, desde: x.desde, envio: x.envio,\n  get_path: Number(x.ticket_id) > 0 ? `/api/tickets/${Number(x.ticket_id)}/messages?limit=50&pageNumber=1` : '' }, pairedItem: 0 }));\nconst notas = bvMReenvioNota(l.filter((x) => x.acao === 'vencida')).map((nota) => ({ json: { acao: 'vencida', nota }, pairedItem: 0 }));\nreturn [...tentar, ...notas];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        1700
+      ],
+      "id": "233828f8-3e84-5d5c-85a4-82db7dd18d66",
+      "name": "Montar reenvio"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ff55fe3c-6bb8-5407-9563-7138851c0531",
+              "leftValue": "={{ String($json.acao === 'vencida') }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        1700
+      ],
+      "id": "c0edbf28-a6d8-51e8-8f0a-2bcdee50ca2b",
+      "name": "Vencida?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.chatmasterveloz.com/api/messages/internal/send",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendQuery": false,
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.nota) }}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        1600
+      ],
+      "id": "e83535cf-b158-5f8e-9332-84bc540651e1",
+      "name": "Enviar nota",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "{{BV:credenciais.chatmaster}}",
+          "name": "Barbearia Vila Chat Master"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3c7f8e56-c4ee-58c5-9d1d-bcac4f02bd63",
+              "leftValue": "={{ String(!!$json.get_path) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        1800
+      ],
+      "id": "625070fb-5fd9-5c18-929f-cd38d4b893b6",
+      "name": "Conferir?"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.chatmasterveloz.com{{ $json.get_path }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        1740
+      ],
+      "id": "e1da01df-bb4f-522a-a1ed-4b9ceb54301b",
+      "name": "Ler mensagens",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "{{BV:credenciais.chatmaster}}",
+          "name": "Barbearia Vila Chat Master"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "{{BV:INCLUDE:shared/mensagens.js}}\n// sem GET (sem chamado, erro, fora de 2xx ou corpo fora do formato) o bvMReenvio devolve sem_conferencia e nada e enviado\nconst p = $('Conferir?').item.json;\nconst r = p.get_path ? $input.item.json : null;\nconst st = r ? Number(r.statusCode || 0) : 0;\nconst resp = st >= 200 && st < 300 && r.body && typeof r.body === 'object' ? r.body : null;\nreturn { json: { ...p, ...bvMReenvio({ texto: p.texto, desde: p.desde }, resp) } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        1800
+      ],
+      "id": "05281e06-a600-5d96-8cb1-7417f229dda1",
+      "name": "Decidir reenvio"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ffc2f4a7-97b3-5525-92f7-9006d8594956",
+              "leftValue": "={{ String($json.acao === 'enviar') }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        1800
+      ],
+      "id": "2c8428c1-35f7-5493-851c-39e233af303a",
+      "name": "Reenviar?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.chatmasterveloz.com{{ $json.envio.path }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": "{{BV:NUM:chatmaster.timeout_ms}}",
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendQuery": false,
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.envio.body) }}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        1740
+      ],
+      "id": "995d2b7b-9d90-5437-8406-7dc119743703",
+      "name": "Reenviar",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "{{BV:credenciais.chatmaster}}",
+          "name": "Barbearia Vila Chat Master"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const p = $('Reenviar?').item.json;\nlet situacao = 'liberar', code = '', st = 0;\nif (p.acao === 'ja_entregue') situacao = 'ja_entregue';\nelse if (p.acao === 'sem_conferencia') code = 'SEM_CONFERENCIA';\nelse { st = Number($input.item.json.statusCode || 0); if (st >= 200 && st < 300) situacao = 'reenviada'; else code = st ? `HTTP_${st}` : 'SEM_RESPOSTA'; } // sem resposta: o proximo giro confere no GET antes de qualquer reenvio\nreturn { json: { id: p.id, situacao, code, status: st || '' } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        1800
+      ],
+      "id": "6df55b44-2291-524b-9daf-c70bc0fe37b1",
+      "name": "Resultado reenvio"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (UPDATE saidas_pendentes s SET situacao = CASE WHEN $2::text IN ('reenviada', 'ja_entregue') THEN $2::text ELSE s.situacao END, encerrada_em = CASE WHEN $2::text IN ('reenviada', 'ja_entregue') THEN now() END, reservada_em = CASE WHEN $3::text = 'SEM_RESPOSTA' THEN s.reservada_em ELSE NULL END WHERE s.id = $1::bigint AND s.situacao = 'pendente' RETURNING s.contato_id, s.turno_id, s.posicao, s.tipo, s.texto, s.lista, s.desde), m AS (INSERT INTO mensagens (contato_id, mensagem_id_canal, direcao, tipo, conteudo, lista) SELECT contato_id, 'out-' || turno_id::text || '-' || posicao::text, 'saida', tipo, texto, lista FROM u WHERE $2::text IN ('reenviada', 'ja_entregue') ON CONFLICT (mensagem_id_canal) DO NOTHING RETURNING 1), t AS (UPDATE turnos SET estado = 'concluido', concluido_em = now() WHERE $2::text IN ('reenviada', 'ja_entregue') AND turno_id = (SELECT turno_id FROM u) AND estado = 'falhou' AND NOT EXISTS (SELECT 1 FROM saidas_pendentes o WHERE o.turno_id = turnos.turno_id AND o.situacao = 'pendente' AND o.id <> $1::bigint) RETURNING contato_id), p AS (UPDATE mensagens SET processada_em = now() WHERE contato_id = (SELECT contato_id FROM t) AND direcao = 'entrada' AND processada_em IS NULL AND criado_em <= (SELECT desde FROM u) RETURNING 1), c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) SELECT contato_id, now() FROM t ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now() RETURNING 1), f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'chatmaster', 'reenvio_falhou', 'reenviar_' || u.posicao::text, NULLIF($3::text, ''), NULLIF($4::text, '')::int, u.contato_id FROM u WHERE $3::text <> '' RETURNING 1) SELECT (SELECT count(*) FROM u)::int AS u, (SELECT count(*) FROM t)::int AS t",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $json.situacao, $json.code, $json.status] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2860,
+        1800
+      ],
+      "id": "2afcf9dc-7a25-5729-9f8e-12d10b8b09ca",
+      "name": "Gravar reenvio",
+      "credentials": {
+        "postgres": {
+          "id": "{{BV:postgres.credencial_id}}",
+          "name": "Postgres Barbearia Vila"
+        }
+      }
     }
   ],
   "connections": {
@@ -1419,6 +1794,170 @@
         [
           {
             "node": "Envia retomada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada reenvio": {
+      "main": [
+        [
+          {
+            "node": "Ha reenvio?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ha reenvio?": {
+      "main": [
+        [
+          {
+            "node": "Estado da conexao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado da conexao": {
+      "main": [
+        [
+          {
+            "node": "Conexao no ar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conexao no ar": {
+      "main": [
+        [
+          {
+            "node": "Reivindicar reenvios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reivindicar reenvios": {
+      "main": [
+        [
+          {
+            "node": "Montar reenvio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar reenvio": {
+      "main": [
+        [
+          {
+            "node": "Vencida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vencida?": {
+      "main": [
+        [
+          {
+            "node": "Enviar nota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Conferir?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir?": {
+      "main": [
+        [
+          {
+            "node": "Ler mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decidir reenvio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler mensagens": {
+      "main": [
+        [
+          {
+            "node": "Decidir reenvio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decidir reenvio": {
+      "main": [
+        [
+          {
+            "node": "Reenviar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reenviar?": {
+      "main": [
+        [
+          {
+            "node": "Reenviar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado reenvio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reenviar": {
+      "main": [
+        [
+          {
+            "node": "Resultado reenvio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado reenvio": {
+      "main": [
+        [
+          {
+            "node": "Gravar reenvio",
             "type": "main",
             "index": 0
           }

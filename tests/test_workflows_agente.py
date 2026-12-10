@@ -800,7 +800,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         alerta = json.loads(ler("workflows/bv-alerta.json"))
         qa = next(n for n in alerta["nodes"] if n["name"] == "Checar banco")["parameters"]["query"]
         self.assertTrue(qa.endswith("FROM falhas_agente WHERE motivo = 'agente_falhou' AND criado_em > now() - make_interval(mins => $1::int)"))
-        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 3)  # leituras da tabela no alerta: agente_falhou e, em subconsultas, envio_falhou (P3) e agente|modelo_reserva (10/12)
+        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 4)  # leituras da tabela no alerta: agente_falhou e, em subconsultas, envio_falhou (P3), agente|modelo_reserva (10/12) e reenvio_vencido (P10)
         self.assertIn("motivo = 'agente|modelo_reserva' AND criado_em > now() - make_interval(mins => $2::int)) AS reservas", qa)
         self.assertIn("{{BV:alerta.modelo_reserva_limiar}}", json.dumps(alerta))
         self.assertIn("motivo = 'envio_falhou'", qa)
@@ -837,6 +837,12 @@ class EntregarRajadaAgente(unittest.TestCase):
             self.assertIn("DELETE FROM mensagens WHERE $5::text <> '' AND contato_id = $1::bigint AND mensagem_id_canal = 'out-' || $2::text || '-' || $3::text", q)
             self.assertIn("estado IN ('executada', 'parcial', 'incerta') AND atualizada_em >= (SELECT iniciado_em FROM turnos WHERE turno_id = $2::uuid)", q)
             self.assertIn("'|com_escrita'", q)
+            # P10 (D14): com reenvio.ativo a saida que falhou e as seguintes (nem tentadas) vao para saidas_pendentes, na ordem (posicao = ordinal);
+            # desligado, o INSERT nao roda e vale so a regra do P3. A regra de quando a saida e apagada do historico nao muda
+            self.assertIn("INSERT INTO saidas_pendentes (contato_id, turno_id, posicao, tipo, texto, lista, envio, desde, validade_em)", q)
+            self.assertIn("WITH ORDINALITY AS t(x, ord) WHERE $6::boolean AND t.ord >= $3::int ON CONFLICT (turno_id, posicao) DO NOTHING", q)
+            self.assertIn("now() + make_interval(mins => $8::int)", q)
+            self.assertEqual(sorted({int(x) for x in re.findall(r"\$(\d+)", q)}), list(range(1, 9)))
             rep = self.nos[f"Falha envio {n}"]["parameters"]["options"]["queryReplacement"]
             self.assertIn(f"$('Gatilho').first().json.turno_id, '{n}', ", rep)
             self.assertIn(f"$('Enviar {n}')", rep)
@@ -853,6 +859,9 @@ class EntregarRajadaAgente(unittest.TestCase):
             # contato simulado nunca chega ao HTTP: so a saida "real" (0) de Simulado vai ao digitando
             self.assertNotIn(f"Enviar {n}", self._destinos(f"Simulado {n}?")[1])
         self.assertEqual(len(set(exprs)), 1, exprs)
+        self.assertIn("'{{BV:reenvio.ativo}}' === 'True'", exprs[0])
+        self.assertIn("{{BV:reenvio.validade_min}}", exprs[0])
+        self.assertIn("lista: r.lista ? JSON.parse(r.lista) : null, envio: r.envio", exprs[0])  # o envio (path e corpo) sai pronto do no Saidas
         corte = ".replace(/[^\\w.-]/g, '').slice(0, 60)"
         self.assertIn(corte, exprs[0])
         self.assertIn(corte.replace("'", "'"), ler("workflows/shared/graces.js").split("function bvGErro")[1].split("\n}\n")[0])  # corpo do bvGErro, nao uma linha fixa

@@ -29,9 +29,9 @@ class SilencioPorMensagem(unittest.TestCase):
         cls.nome = "bvp9-" + uuid.uuid4().hex[:8]
         subprocess.run(["docker", "run", "-d", "--rm", "--name", cls.nome, "-e", "POSTGRES_PASSWORD=x", "-e", "POSTGRES_DB=t", IMG], check=True, capture_output=True)
         cls.addClassCleanup(subprocess.run, ["docker", "stop", cls.nome], capture_output=True)  # morre mesmo se a migracao falhar
+        # pela rede: o servidor provisorio do init da imagem so escuta o socket e cai antes do definitivo (1 em 4 rodadas falhava)
         for _ in range(60):
-            if subprocess.run(["docker", "exec", cls.nome, "pg_isready", "-U", "postgres", "-d", "t"], capture_output=True).returncode == 0 and \
-               subprocess.run(["docker", "exec", cls.nome, "psql", "-U", "postgres", "-d", "t", "-Atc", "select 1"], capture_output=True).returncode == 0:
+            if subprocess.run(["docker", "exec", cls.nome, "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", "t", "-Atc", "select 1"], capture_output=True).returncode == 0:
                 break
             subprocess.run(["sleep", "1"])
         for f in sorted(glob.glob(os.path.join(RAIZ, "db", "migrations", "*.sql"))):

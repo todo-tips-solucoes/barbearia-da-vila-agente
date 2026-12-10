@@ -224,7 +224,7 @@ class BvMensagens(Base, unittest.TestCase):
 
     def test_dois_agendadores(self):
         gat = [n for n in self.wf["nodes"] if n["type"] == "n8n-nodes-base.scheduleTrigger"]
-        self.assertEqual(len(gat), 5)  # varredura (legado), reconciliacao, sincronizacao com o Chat Master, retomada (16/11) e convite de volta (27/11)
+        self.assertEqual(len(gat), 6)  # varredura (legado), reconciliacao, sincronizacao com o Chat Master, retomada (16/11), convite de volta (27/11) e reenvio conferido (P10)
         j = json.dumps(self.wf)
         self.assertIn("{{BV:NUM:mensagens.varredura_s}}", j)
         self.assertIn("{{BV:NUM:mensagens.reconciliacao_min}}", j)
@@ -982,3 +982,139 @@ class Etapa5(unittest.TestCase):  # atendimentos de 17/11 e decisao do owner de 
         passo = lambda agenda: rodar("workflows/sub/bv-graces.json", "Passo", [{"statusCode": 200, "body": agenda}], dict(gat, **{"Tem chamada?": [{"st": r[0]["st"]}]}))
         self.assertEqual(passo(serie)[0]["req"], {"m": "DELETE", "path": "/agenda/serie", "qs": {"data": "2026-12-04"}})
         self.assertEqual(passo(serie[1:])[0]["final"]["resultado"]["code"], "agendamento_nao_encontrado")  # a ocorrencia recusada saiu da serie: nada e apagado
+
+
+class ReenvioConferido(CodeNodes):
+    """P10 (D14, I4): reenvio da resposta que falhou, conferido no Chat Master antes de enviar. Desligado por reenvio.ativo."""
+    ARQ = "workflows/bv-mensagens.json"
+    wf = json.load(open(os.path.join(RAIZ, ARQ), encoding="utf-8"))
+    nos = {n["name"]: n for n in wf["nodes"]}
+
+    def destinos(self, origem, saida=None):
+        s = self.wf["connections"][origem]["main"]
+        return [d["node"] for i, x in enumerate(s) for d in x if saida in (None, i)]
+
+    def test_gatilho_proprio_sem_ciclo_e_sem_agente(self):
+        self.assertEqual(self.nos["A cada reenvio"]["parameters"]["rule"]["interval"][0]["minutesInterval"], "{{BV:NUM:reenvio.varredura_min}}")
+        cadeia = ["A cada reenvio", "Ha reenvio?", "Estado da conexao", "Conexao no ar", "Reivindicar reenvios", "Montar reenvio", "Vencida?"]
+        for a, b in zip(cadeia, cadeia[1:]):
+            self.assertEqual(self.destinos(a), [b])
+        self.assertEqual((self.destinos("Vencida?", 0), self.destinos("Vencida?", 1)), (["Enviar nota"], ["Conferir?"]))
+        self.assertEqual((self.destinos("Conferir?", 0), self.destinos("Conferir?", 1)), (["Ler mensagens"], ["Decidir reenvio"]))
+        self.assertEqual(self.destinos("Reenviar?", 0), ["Reenviar"])  # so envia depois de o GET dizer 'enviar'
+        self.assertEqual(self.destinos("Reenviar?", 1), ["Resultado reenvio"])
+        self.assertEqual(self.destinos("Resultado reenvio"), ["Gravar reenvio"])
+        self.assertNotIn("Gravar reenvio", self.wf["connections"])  # ponta: sem volta a nenhum no (sem ciclo)
+        self.assertNotIn("Enviar nota", self.wf["connections"])
+        self.assertFalse([n for n in self.wf["nodes"] if "langchain" in n["type"]])  # sem no Agente no bv-mensagens
+        for n in ("Estado da conexao", "Ler mensagens", "Reenviar", "Enviar nota"):
+            self.assertEqual(self.nos[n]["onError"], "continueRegularOutput", n)
+        self.assertEqual(self.nos["Ler mensagens"]["parameters"]["method"], "GET")
+        self.assertEqual(self.nos["Reenviar"]["parameters"]["options"]["timeout"], "{{BV:NUM:chatmaster.timeout_ms}}")
+        # endpoints do chatmasterveloz-api/endpoints.json: lista do chamado, nota interna e status das conexoes
+        eps = {e["path"] for e in json.load(open(os.path.join(RAIZ, "chatmasterveloz-api", "endpoints.json"), encoding="utf-8"))["endpoints"] if e.get("path")}
+        self.assertIn("/api/tickets/{ticketId}/messages?limit=50&pageNumber=1", eps)
+        self.assertIn("/api/messages/internal/send", eps)
+        self.assertIn("/api/whatsapp-status", eps)
+        self.assertIn("/api/messages/internal/send", self.nos["Enviar nota"]["parameters"]["url"])
+        self.assertIn("/api/whatsapp-status", self.nos["Estado da conexao"]["parameters"]["url"])
+
+    def test_chave_desligada_e_sem_consulta_no_giro_vazio(self):
+        for amb, ativo in (("producao", False), ("integracao", True)):
+            c = json.load(open(os.path.join(RAIZ, "config", "ambientes", amb + ".json"), encoding="utf-8"))
+            self.assertIs(c["reenvio"]["ativo"], ativo, amb)
+            self.assertEqual(c["reenvio"]["validade_min"], 5)
+            self.assertEqual(c["alerta"]["reenvio_vencido_limiar"], 1)
+        q = self.nos["Ha reenvio?"]["parameters"]["query"]
+        self.assertNotIn("$1::boolean", q)  # vencimento e limpeza correm com a chave desligada; so a reivindicacao depende dela
+        self.assertTrue(q.endswith("HAVING count(*) > 0"))
+        self.assertIn("'{{BV:reenvio.ativo}}' === 'True'", self.nos["Reivindicar reenvios"]["parameters"]["options"]["queryReplacement"])
+
+    def test_reivindicacao_reserva_e_conexao_antes_da_tentativa(self):
+        q = self.nos["Reivindicar reenvios"]["parameters"]["query"]
+        # estado da conexao lido antes: fora do ar nao reivindica (nao gasta tentativa), so vence
+        self.assertIn("WHERE $1::boolean AND s.situacao = 'pendente' AND s.validade_em > now() AND s.criada_em <= now() - make_interval(secs => $6::int) AND s.tentativas < $2::int", q)
+        # reserva gravada na reivindicacao, sem corrida entre instancias
+        self.assertIn("FOR UPDATE OF s SKIP LOCKED", q)
+        self.assertIn("SET reservada_em = now(), tentativas = s.tentativas + 1", q)
+        self.assertIn("s.reservada_em IS NULL OR s.reservada_em < now() - make_interval(mins => $3::int)", q)
+        # uma posicao por vez em cada turno (a ordem da resposta); mensagem nova do cliente/equipe/agente descarta (resposta velha)
+        self.assertIn("a.turno_id = s.turno_id AND a.posicao < s.posicao AND a.situacao = 'pendente'", q)
+        self.assertIn("situacao = 'descartada'", q)
+        self.assertIn("m.criado_em > s.desde AND COALESCE(m.mensagem_id_canal, '') NOT LIKE 'out-' || s.turno_id::text || '-%'", q)
+        # vencida: registro para o alerta (sem texto) e linha devolvida para a nota interna; retencao das encerradas
+        self.assertIn("'reenvio_vencido'", q)
+        self.assertIn("DELETE FROM saidas_pendentes WHERE situacao <> 'pendente' AND encerrada_em < now() - make_interval(days => $5::int)", q)
+        self.assertNotIn("INSERT INTO mensagens", q)
+        # as quatro consultas leem o estado so pelos parametros (sem texto de cliente em lugar nenhum)
+        self.assertEqual(self.nos["Reivindicar reenvios"]["parameters"]["options"]["queryReplacement"].count("{{BV:reenvio."), 6)
+        self.assertIn("s.criada_em <= now() - make_interval(secs => $6::int)", q)  # carencia: o Chat Master pode entregar tarde
+
+    def test_conexao_no_ar_reusa_o_alerta(self):
+        js = lambda r: rodar("workflows/bv-mensagens.json", "Conexao no ar", [r])[0]["conectada"]
+        wid = CFG["chatmaster"]["whatsapp_id"]
+        self.assertIs(js({"whatsapps": [{"id": int(wid), "status": "CONNECTED"}]}), True)
+        self.assertIs(js({"whatsapps": [{"id": int(wid), "status": "DISCONNECTED"}]}), False)
+        self.assertIs(js({"whatsapps": []}), False)
+        self.assertIs(js({"error": {"message": "timeout"}}), False)  # consulta que falhou: nao envia
+
+    def test_montar_um_get_por_saida_e_nota_sem_texto_do_cliente(self):
+        linhas = [{"acao": "tentar", "id": 7, "turno_id": "t1", "posicao": 2, "texto": "Resumo", "envio": {"path": "/x", "body": {}}, "desde": "2026-12-10T12:00:00Z", "ticket_id": "55"},
+                  {"acao": "tentar", "id": 8, "turno_id": "t2", "posicao": 1, "texto": "Oi", "envio": {}, "desde": "2026-12-10T12:00:00Z", "ticket_id": None},
+                  {"acao": "vencida", "turno_id": "t3", "posicao": 2, "texto": "segunda", "ticket_id": "9"},
+                  {"acao": "vencida", "turno_id": "t3", "posicao": 1, "texto": "primeira", "ticket_id": "9"},
+                  {"acao": "vencida", "turno_id": "t4", "posicao": 1, "texto": "sem chamado", "ticket_id": None}]
+        r = rodar("workflows/bv-mensagens.json", "Montar reenvio", linhas)
+        self.assertEqual([x["get_path"] for x in r if x["acao"] == "tentar"], ["/api/tickets/55/messages?limit=50&pageNumber=1", ""])  # sem chamado: sem GET
+        notas = [x["nota"] for x in r if x["acao"] == "vencida"]
+        self.assertEqual(len(notas), 1)  # uma por chamado e turno; a sem chamado so tem o alerta
+        self.assertEqual(notas[0]["ticketId"], "9")
+        self.assertLess(notas[0]["body"].index("primeira"), notas[0]["body"].index("segunda"))
+
+    def test_decidir_e_resultado_nunca_enviam_sem_conferencia(self):
+        def decidir(p, get):
+            refs = {"Conferir?": [p]}
+            return rodar("workflows/bv-mensagens.json", "Decidir reenvio", [get if p["get_path"] else p], refs, each=True)
+        p = {"acao": "tentar", "id": 7, "texto": "Resumo", "desde": "2026-12-10T12:00:00Z", "get_path": "/api/tickets/55/messages?limit=50&pageNumber=1", "envio": {"path": "/x", "body": {"a": 1}}}
+        vazio = {"statusCode": 200, "body": {"messages": []}}
+        self.assertEqual(decidir(p, vazio)["acao"], "enviar")
+        for ruim in ({"statusCode": 500, "body": {"messages": []}}, {"statusCode": 0}, {"error": {"message": "x"}}, {"statusCode": 200, "body": "html"}, {"statusCode": 200, "body": {}}):
+            self.assertEqual(decidir(p, ruim)["acao"], "sem_conferencia", ruim)
+        self.assertEqual(decidir(dict(p, get_path=""), None)["acao"], "sem_conferencia")  # sem chamado, sem GET, sem envio
+
+        def resultado(acao, resp=None):
+            return rodar("workflows/bv-mensagens.json", "Resultado reenvio", [resp or {}], {"Reenviar?": [dict(p, acao=acao)]}, each=True)
+        self.assertEqual(resultado("ja_entregue"), {"id": 7, "situacao": "ja_entregue", "code": "", "status": ""})
+        self.assertEqual(resultado("sem_conferencia")["code"], "SEM_CONFERENCIA")
+        self.assertEqual(resultado("enviar", {"statusCode": 200})["situacao"], "reenviada")
+        self.assertEqual((resultado("enviar", {"statusCode": 502})["situacao"], resultado("enviar", {"statusCode": 502})["code"]), ("liberar", "HTTP_502"))
+        self.assertEqual(resultado("enviar", {"error": {}})["code"], "SEM_RESPOSTA")  # o proximo giro confere no GET antes de qualquer outro envio
+
+    def test_gravar_fecha_o_turno_como_o_concluir_turno(self):
+        q = self.nos["Gravar reenvio"]["parameters"]["query"]
+        for t in ("WHERE s.id = $1::bigint AND s.situacao = 'pendente'",
+                  "INSERT INTO mensagens (contato_id, mensagem_id_canal, direcao, tipo, conteudo, lista)",
+                  "'out-' || turno_id::text || '-' || posicao::text", "ON CONFLICT (mensagem_id_canal) DO NOTHING",
+                  "UPDATE turnos SET estado = 'concluido', concluido_em = now() WHERE", "AND estado = 'falhou' AND NOT EXISTS (SELECT 1 FROM saidas_pendentes o WHERE o.turno_id = turnos.turno_id AND o.situacao = 'pendente' AND o.id <> $1::bigint)",
+                  "INSERT INTO conversas (contato_id, ultima_entrada_em) SELECT contato_id, now() FROM t ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now()"):
+            self.assertIn(t, q)
+        # a mesma clausula do relogio que o Concluir turno e o Concluir falhou usam
+        ent = json.load(open(os.path.join(RAIZ, "workflows", "sub", "entregar-rajada.json"), encoding="utf-8"))
+        ct = next(n for n in ent["nodes"] if n["name"] == "Concluir falhou")["parameters"]["query"]
+        self.assertIn("ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now()", ct)
+        # fecha as entradas do turno (processada_em), como o Concluir turno: a mensagem ja respondida nao volta ao modelo
+        self.assertIn("p AS (UPDATE mensagens SET processada_em = now() WHERE contato_id = (SELECT contato_id FROM t) AND direcao = 'entrada' AND processada_em IS NULL AND criado_em <= (SELECT desde FROM u)", q)
+        # sem resposta do POST: a reserva fica (carencia antes de conferir de novo)
+        self.assertIn("reservada_em = CASE WHEN $3::text = 'SEM_RESPOSTA' THEN s.reservada_em ELSE NULL END", q)
+        usados = sorted({int(x) for x in re.findall(r"\$(\d+)", q)})
+        self.assertEqual(usados, [1, 2, 3, 4])
+
+    def test_nota_interna_para_equipe_e_alerta_pelo_bv_alerta(self):
+        self.assertEqual(self.nos["Enviar nota"]["parameters"]["jsonBody"], "={{ JSON.stringify($json.nota) }}")  # so ticketId e body (texto do agente)
+        alerta = json.load(open(os.path.join(RAIZ, "workflows", "bv-alerta.json"), encoding="utf-8"))
+        qa = next(n for n in alerta["nodes"] if n["name"] == "Checar banco")["parameters"]["query"]
+        self.assertIn("motivo = 'reenvio_vencido' AND criado_em > now() - make_interval(mins => $2::int)) AS vencidos", qa)
+        dj = json.dumps(alerta)
+        self.assertIn("{{BV:alerta.reenvio_vencido_limiar}}", dj)
+        self.assertIn("banco.vencidos", dj)
+
