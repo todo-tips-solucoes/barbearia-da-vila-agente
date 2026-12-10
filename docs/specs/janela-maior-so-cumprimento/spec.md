@@ -13,5 +13,6 @@ O cliente costuma mandar o "Oi" e, segundos depois, o pedido. Com 15 s o "Oi" é
 ## Limites conhecidos
 - A regra é por mensagem, não por rajada: um cumprimento que chega com um pedido ainda pendente também espera 30 s (caso raro, 15 s a mais, sem resposta errada). A regra por rajada exigiria nó novo.
 - "?" e "." sozinhos contam como cumprimento, porque seguem o predicado do código.
+- O predicado é estrito: "Bom dia 🙏", "Oi 😊", "Bom diaa" e "Oiee" (emoji ou letra repetida) não contam e seguem com 15 s; "Opa", "fala" e "🇧🇷" contam. Alargar mudaria também a regra da pergunta em aberto do agente; leia a eficácia em PROD com isso em mente.
 - Quem manda só o cumprimento passa a esperar cerca de 15 s a mais pela resposta.
 - `execucao.timeout_s` sobe de 320 para 335 s (30 + 150 + 140 = 320 não deixava folga para a limpeza). A chave vale também para `bv-mensagens`, `bv-graces`, `bv-confirmacao` e o `bv-vigia`: só um teto 15 s maior.

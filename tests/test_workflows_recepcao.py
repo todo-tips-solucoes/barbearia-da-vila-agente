@@ -101,8 +101,7 @@ class WorkflowRecepcao(unittest.TestCase):
     def test_janela_maior_so_no_cumprimento_sozinho(self):
         n, _ = self._grafo()
         amt = n["Esperar janela"]["parameters"]["amount"]
-        for t in ("msg.soSaudacao ?", "{{BV:buffer.janela_saudacao_s}}", "{{BV:buffer.janela_s}}"):
-            self.assertIn(t, amt)
+        self.assertEqual(amt, "={{ $('Normalizar').first().json.msg.soSaudacao ? {{BV:buffer.janela_saudacao_s}} : {{BV:buffer.janela_s}} }}")  # ramos invertidos reprovam
         for a in ("integracao", "producao"):
             b = json.load(open(os.path.join(RAIZ, "config", "ambientes", a + ".json"), encoding="utf-8"))["buffer"]
             self.assertTrue(b["janela_s"] <= b["janela_saudacao_s"] <= b["teto_s"] and b["janela_saudacao_s"] < 65, a)  # 65 s: o Wait passa a gravar a execucao

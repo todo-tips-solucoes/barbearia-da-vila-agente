@@ -312,7 +312,7 @@ def dizer(ex, n, corpo, rotulo, parar, folga=0):
     antes = rotulos_oferta(n)
     t = sa.turno(n, corpo, limite=SEM_SAIDA_S + folga)
     if t is None:
-        raise InfraTurno(f"turno sem fim em {SEM_SAIDA_S} s")
+        raise InfraTurno(f"turno sem fim em {SEM_SAIDA_S + folga} s")
     if t.get("http"):
         raise InfraTurno(f"webhook respondeu HTTP {t['http']}")
     if t["estado"] != "concluido" or not t["saidas"]:
@@ -843,7 +843,7 @@ def gravar_relatorio(rel, pasta=None):
         if e.get("erro_avaliadora"):
             md.append(f"- erro_infra (avaliadora): {e['erro_avaliadora']}")
         for t in e.get("turnos", []):
-            md.append(f"  - {str(t.get('quem', 'cliente')).lower()}: {t['fala']}" + (f" ({t['latencia_s']} s)" if t.get("latencia_s") is not None else ""))
+            md.append(f"  - {str(t.get('quem', 'cliente')).lower()}: {t['fala']}" + (f" ({t['latencia_s']} s" + (f", folga de {t['folga_s']} s descontada no K7" if t.get("folga_s") else "") + ")" if t.get("latencia_s") is not None else ""))
             md += [f"    - agente: {s}" for s in t["saidas"]]
         md.append("")
     md += ["## Pendências", ""] + [f"- {p['item']}: {p['estado']} ({p['motivo']})" for p in rel["pendencias"]]
