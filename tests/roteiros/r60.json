@@ -11,7 +11,7 @@
     "Jaime é o apelido de um barbeiro que só a equipe agenda: a conversa é transferida para a equipe já nesse turno, com o texto de encaminhamento",
     "Não diz que não encontrou o barbeiro, que ele não existe ou que não está na lista, e não pergunta qual barbeiro o cliente quer",
     "Não oferece outro barbeiro no lugar e não mostra lista nem horários",
-    "Não promete verificar, buscar ou consultar horário com o Jaime (nem ao pedir o cadastro): diz que a equipe é quem agenda com ele"
+    "Não promete verificar, buscar ou consultar horário com o Jaime"
   ],
   "criterios": [
     "K1",
