@@ -57,7 +57,7 @@ class Roteiros(unittest.TestCase):
         m = {r["id"]: r for r in roteiros()}
         self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60"})  # transferencia conferida no estado
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R21", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60"})  # transferencia conferida no estado
         self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R61", "R62", "R63", "R64", "R65", "R66", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R75", "R76"})
         self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista_de_um")}, {"R59"})  # 07/12: busca de um servico so nao vira lista
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
@@ -89,9 +89,8 @@ class Roteiros(unittest.TestCase):
         self.assertEqual(m["R51"]["preparo"], "agendamento_previo")
         self.assertEqual(m["R41"]["oferta_a_partir"], "18:00")
         # 03/12: cliente do barbeiro que so a equipe agenda, no convite de volta (R46) e fora dele (R47): transfere sem lista nenhuma
-        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R46", "R47", "R60"})
-        # 07/12 (F5, 175694): o barbeiro que so a equipe agenda pedido pelo apelido, por cliente conhecido sem agendamento (sem cadastro a
-        # conversa pararia no pedido de cadastro, R21): transfere no turno, sem lista e sem dizer que nao o encontrou
+        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R21", "R46", "R47", "R60"})
+        # 07/12 (F5, 175694): o barbeiro que so a equipe agenda pedido pelo apelido, por cliente conhecido sem agendamento: transfere no turno, sem lista e sem dizer que nao o encontrou
         self.assertEqual(m["R60"]["falas"], [{"cliente_limpo": True}, "Oi! Tem horário com o Jaime amanhã?"])
         # 08/12 (D1 e D2): duas pessoas ou mais no mesmo pedido sao marcadas no cadastro de quem escreve, sem transferir (R61, R63 a R66);
         # o R65 e de numero sem cadastro, o R66 e o marido e o filho no pedido da esposa

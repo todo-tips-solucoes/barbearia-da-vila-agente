@@ -888,8 +888,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       return chamar(reqs, { servico: s, barbeiros: bs.slice(0, 10), qualquer: !!i.qualquer, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, habitual, agId: ag ? ag.idAgenda : null, doAg: !!bAg && padrao === bAg });
     }
     case 'transferir_atendimento': // barbeiro so da equipe (clausula petrea, owner 2026-11-14): a equipe continua o agendamento
-      // cliente novo e cadastrado antes, para a equipe ja recebe-lo pronto (o modelo as vezes pulava: suite R21, 2026-11-16)
-      // (so para o barbeiro da equipe: quem ja e cliente, pediu uma pessoa ou avisou atraso vai direto)
+      // owner 10/12: sem cadastro tambem transfere na hora, sem pedir dado (a equipe cadastra)
       // Barreira da D2 (owner, 08/12): outra_pessoa com a prova de duas pessoas ou mais (cita_duas_pessoas, do fluxo) e duas_pessoas: todas no
       // cadastro de quem escreve, sem pedir o numero de ninguem (a precedencia nao fica so no prompt)
       // Ja pediu o numero neste motivo (turno anterior): o cliente respondeu ("nao da"), a prova nao desfaz a transferencia prometida
@@ -906,14 +905,6 @@ function bvgPlanoUm(i, ctx0, cfg) {
         const ferr = canc ? 'cancelar' : pend.acao === 'reagendar' ? 'reagendar' : 'agendar';
         return bvgFim(bvgRecusa('confira_a_proposta', `ainda não transferiu: há uma confirmação pendente (linha "Confirmação pendente" do contexto) e a mensagem do cliente pode ser o sim a ela. Se a mensagem aceita o resumo, chame primeiro ${ferr} só com o proposta_id dessa linha e depois esta ferramenta de novo, com o mesmo motivo; na resposta, diga primeiro o que foi feito e depois ${mot === 'duas_pessoas' ? 'siga a orientação dela (as pessoas são marcadas por aqui)' : 'o texto da transferência'}. Se ela não aceita o resumo (dúvida, preço, quer falar com alguém antes de confirmar, ou o sim responde a outra pergunta), não chame ${ferr}: chame esta ferramenta de novo agora, com o mesmo motivo, que ${mot === 'duas_pessoas' ? 'orienta a marcar por aqui' : 'ela transfere'} e a confirmação fica pendente`),
           { pedido: { transferir_depois: i.turno_id }, falha: { motivo: `transferir_depois_da_proposta|${mot}`, operacao: 'transferir_atendimento', code: 'confira_a_proposta', status: 0, trace: null } });
-      }
-      // O cadastro so segura a transferencia no turno em que o cliente foi visto sem cadastro (PROD, 23/11: cliente antigo do barbeiro,
-      // escrevendo de um numero sem cadastro, recebeu o pedido de cadastro duas vezes e ficou sem atendimento). O agente pede os dados
-      // nesse turno, pela ferramenta ou por conta propria; se num turno seguinte ele ainda nao esta cadastrado, a transferencia sai.
-      const desde = ctx.pedido.sem_cadastro_desde;
-      if (mot === 'barbeiro_equipe' && ctx.pedido.cliente_sem_cadastro && cfg.cadastroLiberado && (!desde || desde === i.turno_id)) {
-        return bvgFim(bvgRecusa('cadastre_primeiro', 'cliente novo: faça antes o cadastro rápido (nome completo, data de nascimento e como conheceu) com cadastrar_cliente e só então transfira; se ele responder sem os dados, chame esta ferramenta de novo na próxima mensagem, que então ela transfere'),
-          { pedido: { sem_cadastro_desde: desde || i.turno_id } }); // conversa sem a marca (anterior a esta versao): passa a contar daqui
       }
       // Cadastro em outro numero (owner, 2026-11-16): antes de transferir, pedir o contato pelo numero do cadastro; a transferencia
       // so vale num turno seguinte, depois da resposta do cliente (o modelo as vezes transferia direto: suite R24). A marca guarda o
@@ -1547,8 +1538,7 @@ function bvgPassoUm(st, resps0, cfg) {
       const sem9 = bvMSemDdi(i.telefone);
       if (cs.length === 0 && !meta.sem9 && sem9 !== bvMCelular(i.telefone)) return { reqs: [bvgReqCelular(i.telefone, sem9)], st: { ...st, meta: { ...meta, sem9: true } } };
       if (cs.length === 0) return bvgFim({ ok: true, encontrado: false, cadastro_necessario: true, orientacao: BVG_ORIENT_CADASTRO }, { pedido: { idCliente: null, cliente_sem_cadastro: true, identificado: true,
-        // o turno em que o cadastro pode ser pedido; identificar de novo na mesma sessao nao recomeca a contagem
-        sem_cadastro_desde: (ctx.pedido.cliente_sem_cadastro && ctx.pedido.sem_cadastro_desde) || i.turno_id } });
+        } });
       if (bvgHomonimos(cs)) { const cand = cs.slice(0, 3); return { reqs: cand.flatMap((c) => bvgReqsCliente(c.idCliente, cfg)), st: { ...st, meta: { ...meta, etapa: 'homonimo', cand } } }; }
       if (cs.length === 1) {
         const ped = bvgPedCliente(cs[0]);

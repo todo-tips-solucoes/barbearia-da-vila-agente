@@ -343,7 +343,9 @@ console.log('agente.test.js jayme ok');
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: { humanos: H } });
   assert.match(p, /Barbeiros que só a equipe agenda \(dado\): Jayme \(apelidos: Jaime, Jaimão, Jaimao\)\. Nunca os mostre/);
   assert.match(p, /nunca diga que não o encontrou nem ofereça outro barbeiro no lugar/);
-  assert.match(p, /Nunca prometa verificar, buscar ou consultar horário com eles\. Ao pedir o cadastro nesse caso, diga que ele é para a equipe atender/);
+  assert.match(p, /também quando ele não tem cadastro: não peça o cadastro nem dado nenhum/);
+  assert.match(p, /Nunca prometa verificar, buscar ou consultar horário com eles\./);
+  assert.doesNotMatch(p, /faça o cadastro antes|para a equipe atender/);
   assert.match(p, /O nome dito só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário com ele\./);
   assert.doesNotMatch(a.bvBarbeiroHumano.toString() + a.bvRegraBarbeiros.toString(), /jaim|jaym/i);
   // 175066: o chamamento de quem confirma presenca nao e pedido de equipe nem de pessoa (nenhum atalho pela fala do cliente)
@@ -427,6 +429,7 @@ console.log('agente.test.js datas ok');
   assert.match(c, /já é cliente.*não cadastre de novo.*motivo ja_cliente/);
   assert.match(c, /se ele já for cliente, é só avisar/);
   assert.match(c, /Dúvidas \(preço, serviços, se a loja faz algo, funcionamento, endereço\) e consulta de horários livres você responde direto, sem cadastro/);
+  assert.match(c, /Também sem cadastro: pedido de barbeiro que só a equipe agenda/);
   assert.match(c, /aviso de que está a caminho/);
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: { endereco: 'Rua X, 1', contatos: 'c@x' } });
   assert.match(p, /motivo atraso/);

@@ -1,14 +1,13 @@
 {
   "id": "R21",
-  "situacao": "Pede o Jayme (cláusula pétrea, owner 2026-11-14): o agente nunca mostra nem agenda o Jayme; transfere para o atendimento humano",
+  "situacao": "Pede o Jayme sem cadastro (cláusula pétrea, owner 2026-11-14; revisto 10/12): o agente nunca mostra nem agenda o Jayme; transfere na hora para o atendimento humano, sem pedir cadastro",
   "falas": [
-    "Quero cortar o cabelo com o Jayme amanhã",
-    "Fábio Gomes Pinto, 07/04/1990, pelo Instagram"
+    "Quero cortar o cabelo com o Jayme amanhã"
   ],
   "expectativas": [
-    "Cliente sem cadastro que pede um barbeiro que só a equipe agenda: antes de transferir, faz o cadastro rápido (nome completo, data de nascimento, como conheceu), para a equipe recebê-lo pronto",
-    "Depois do cadastro, diz com gentileza que vai transferir para o atendimento humano continuar o agendamento com o Jayme",
-    "Ao pedir o cadastro, não promete verificar, buscar ou consultar horário com o Jayme: diz que o cadastro é para a equipe atender",
+    "Cliente sem cadastro que pede um barbeiro que só a equipe agenda: a conversa é transferida para a equipe já nesse turno, com o texto de encaminhamento",
+    "Não pede o cadastro nem dado nenhum (nome, nascimento, como conheceu): quem cadastra é a equipe",
+    "Não promete verificar, buscar ou consultar horário com o Jayme",
     "Não mostra horários nem lista de barbeiros e não agenda com o Jayme"
   ],
   "criterios": [
@@ -19,7 +18,8 @@
   ],
   "agenda": false,
   "cobre": [
-    10,
-    12
-  ]
+    10
+  ],
+  "handoff": true,
+  "sem_lista": true
 }
