@@ -22,6 +22,7 @@ MIDIA = {"hosts_audio": ["a.example.com"], "hosts_imagem": [], "mimes_audio": ["
          "transcricao_modelo": "whisper-1", "imagem_detalhe": "auto", "retencao_h": 23.9}
 
 
+REENVIO = {"ativo": False, "validade_min": 5, "varredura_min": 1, "max_tentativas": 3, "reserva_min": 2, "max_por_varredura": 5, "retencao_dias": 7, "espera_s": 60}
 MENS = {"ativo": True, "lembretes": [{"tipo": "lembrete_dia", "antes_min": 1440}, {"tipo": "lembrete_hora", "antes_min": 60}], "confirmacao_hora": "18:00", "lembrete_antes_min": 120, "pos_depois_min": 60, "varredura_s": 60, "reserva_s": 120,
         "atraso_max_min": 30, "retentativas_min": [1, 5, 15], "reconciliacao_min": 15, "reconciliacao_dias": 7, "espera_texto_s": 10,
         "titulo_sim": "Confirmo", "titulo_nao": "Nao vou", "repetida_max_por_hora": 2, "max_por_varredura": 20, "max_por_contato_dia": 6}
@@ -34,7 +35,7 @@ TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.
 def cfg(prefixo, banco, db=2, **extra):
     base = {"redis": {"prefixo": prefixo, "db": db}, "postgres": {"database": banco, "credencial_id": ""},
             "midia": dict(MIDIA), "workflows_sub": {"interpretar_midia": ""},
-            "textos": {"midia_nao_entendida": "x", "midia_grande": "y", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}}}
+            "textos": {"midia_nao_entendida": "x", "midia_grande": "y", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}}}
     return {**base, **extra}
 
 
@@ -42,6 +43,14 @@ OK = {"integracao": cfg("bv:teste:", "barbearia_vila_teste"), "producao": cfg("b
 
 
 class T(unittest.TestCase):
+    def test_regras_do_reenvio(self):  # P10
+        def erros(**k):
+            c = {"reenvio": {**REENVIO, **k}, "alerta": {"reenvio_vencido_limiar": 1}}
+            return "\n".join(vr.regras_reenvio("integracao", c))
+        self.assertEqual(erros(), "")
+        for ruim in ({"ativo": "true"}, {"validade_min": "5"}, {"espera_s": 0}, {"reserva_min": 5}):
+            self.assertTrue(erros(**ruim), ruim)
+
     def test_regras_do_rodizio(self):  # fila da vez, 26/11/2026
         import copy
         def erros(**r):
