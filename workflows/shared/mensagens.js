@@ -347,6 +347,14 @@ function bvMLocal(iso, sep) {
   return new Date(t + bvMOffsetMs(t)).toISOString().slice(0, 16).replace('T', sep);
 }
 
+// Loja aberta agora? func = { '1'..'7' (segunda..domingo): [abre, fecha] 'HH:mm' }; dia ausente = fechada; sem func = aberta (texto de sempre)
+// shortcut: feriado e faixa que cruza a meia-noite nao entram; upgrade: lista de datas fechadas
+function bvMLojaAberta(agoraMs, func) {
+  if (!func || !Number.isFinite(new Date(agoraMs).getTime())) return true;
+  const l = bvMLocal(agoraMs, 'T'), f = func[new Date(`${l}:00Z`).getUTCDay() || 7], h = l.slice(11);
+  return Array.isArray(f) && h >= f[0] && h < f[1];
+}
+
 // Sincronizacao com o modulo de Agendamentos do Chat Master (owner, 2026-11-15). A tabela mensagens_agendadas segue a fonte unica;
 // o Chat Master e espelho visual e quem envia. So ha chamada quando algo difere (cria, atualiza horario/texto, apaga).
 // linhas: [{id, tipo, situacao, previsto_para (ISO), inicio, dados, canal_id, canal_previsto_para, canal_texto, contato_id, telefone,
@@ -771,4 +779,4 @@ function bvMReenvioNota(rows) {
     + x.partes.sort((a, b) => a.n - b.n).map((p) => '- ' + p.texto).join('\n') }));
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };
+if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMLojaAberta, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };

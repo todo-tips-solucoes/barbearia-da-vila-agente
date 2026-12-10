@@ -35,7 +35,7 @@ TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.
 def cfg(prefixo, banco, db=2, **extra):
     base = {"redis": {"prefixo": prefixo, "db": db}, "postgres": {"database": banco, "credencial_id": ""},
             "midia": dict(MIDIA), "workflows_sub": {"interpretar_midia": ""},
-            "textos": {"midia_nao_entendida": "x", "midia_grande": "y", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}}}
+            "handoff": {"funcionamento": {"1": ["12:00", "22:00"]}}, "textos": {"midia_nao_entendida": "x", "midia_grande": "y", "encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}}}
     return {**base, **extra}
 
 
@@ -104,6 +104,18 @@ class T(unittest.TestCase):
                              ([10, 20], ["2026-12-25", "2027-01-01"], 30, 5, [2, 3, 4, 5, 6], "10:00", "18:00", 3))
             self.assertEqual((c["convite"]["titulo_agendar"], c["convite"]["titulo_parar"]), ("Agendar horário", "Não receber mais"))
             self.assertIs(c["convite"]["ativo"], True)  # ligado nos dois: em producao nasceu desligado e o owner ligou em 30/11/2026, com o texto aprovado
+
+    def test_regras_do_encaminhamento(self):  # transferencia com a loja fechada, 10/12/2026
+        txt = {"encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c"}
+        def erros(f=None, **t):
+            return vr.regras_encaminhar("integracao", {"handoff": {"funcionamento": f if f is not None else {"1": ["12:00", "22:00"], "7": ["08:00", "18:00"]}}, "textos": {**txt, **t}})
+        self.assertEqual(erros(), [])
+        for ruim in ({"0": ["08:00", "22:00"]}, {"8": ["08:00", "22:00"]}, {"1": ["8:00", "22:00"]}, {"1": ["22:00", "08:00"]}, {"1": ["08:00", "08:00"]}, {"1": ["08:00"]}, {"1": "08:00"}, {"1": ["08:00", "24:00"]}):
+            self.assertTrue(erros(ruim), ruim)
+        self.assertTrue(vr.regras_encaminhar("producao", {"handoff": {}, "textos": txt}))
+        self.assertTrue(erros(encaminhar_fechada="d'agua"))
+        self.assertTrue(erros(encaminhar_aberta=""))
+        self.assertTrue(vr.regras_encaminhar("producao", {"handoff": {"funcionamento": {"1": ["08:00", "22:00"]}}, "textos": {"encaminhar_equipe": "a"}}))
 
     def test_regras_do_habitual(self):  # barbeiro habitual pelos ultimos atendimentos, 26/11/2026
         def erros(v):

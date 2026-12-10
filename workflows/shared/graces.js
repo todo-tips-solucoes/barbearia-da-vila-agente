@@ -659,8 +659,10 @@ const bvgReqsLivre = (pares) => [...pares.map((q) => ({ m: 'GET', path: '/agenda
 // A oferta zera (PROD, 07/12: o texto da transferencia saiu com a lista dos agendamentos lida no mesmo turno, "Ver opcoes").
 // pediu_numero: a transferencia encerra o pedido do numero do cadastro; qualquer volta da equipe (atendeu, devolveu, encerrou ou o
 // retorno do vigia) recomeca do pedido (C2, revisao da F1, 07/12)
+// Texto da transferencia: cabeca comum (a agulha do eco em bvEquipe) + cauda conforme a loja esteja aberta (handoff.funcionamento, sem chamada a Graces)
+const bvgTextoEquipe = (cfg) => { const t = cfg.textos || {}; return [t.encaminhar_equipe, bvMLojaAberta(Number.isFinite(cfg.agoraMs) ? cfg.agoraMs : Date.now(), cfg.handoff && cfg.handoff.funcionamento) ? t.encaminhar_aberta : t.encaminhar_fechada].filter(Boolean).join(' ') || undefined; };
 const bvgEncaminhar = (motivo, operacao, cfg) => bvgFim(
-  { ok: false, code: 'encaminhar_equipe', motivo, orientacao: 'a conversa foi transferida para a equipe, que continua por aqui: responda com o texto de encaminhamento (texto), sem dar nomes, detalhes nem outro contato', texto: cfg.textos && cfg.textos.encaminhar_equipe },
+  { ok: false, code: 'encaminhar_equipe', motivo, orientacao: 'a conversa foi transferida para a equipe, que continua por aqui: responda com o texto de encaminhamento (texto), sem dar nomes, detalhes nem outro contato', texto: bvgTextoEquipe(cfg) },
   { opcoes: {}, pedido: { handoff: true, pediu_numero: null }, handoff: { queueId: (cfg.handoff && cfg.handoff.setor_id) || 78 } /* setor do config (TESTE 78, PROD 106) */, falha: { motivo: `encaminhar_equipe|${motivo}`, operacao, code: 'encaminhar_equipe', status: 0, trace: null } });
 // Cliente do barbeiro que so a equipe agenda (pedido.ultimo.humano, gravado por identificar_cliente): agendamento NOVO e com a
 // equipe (owner, 03/12), inclusive trocar o servico. Remarcar e cancelar o que ja existe seguem as barreiras proprias.

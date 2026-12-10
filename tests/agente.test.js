@@ -1005,7 +1005,7 @@ console.log('agente.test.js retomada longa ok');
 {
   for (const t of ['Certo! Seu pedido ficou com a equipe por aqui.', 'Seu pedido segue com a equipe.', 'Já já alguém te responde por aqui, tá?', 'A equipe vai te responder em breve.',
     'A equipe te retorna assim que puder.', 'Vou passar você para a equipe da barbearia.', 'Já avisei a equipe.', 'Aguarde o retorno da equipe.', 'Isso fica com a equipe.', 'Um atendente vai te chamar.',
-    'A equipe entra em contato com você.']) assert.equal(a.bvPrometeEquipe(t), true, t);
+    'A equipe entra em contato com você.', 'A equipe te responde assim que a loja abrir.']) assert.equal(a.bvPrometeEquipe(t), true, t);
   // o que o agente pode dizer: o que ele nao consegue, o que a equipe ja disse, de quem e a responsabilidade
   for (const t of ['Por aqui não consigo agendar com esse barbeiro. Posso verificar horários com outro barbeiro hoje à tarde, se você quiser.',
     'Por aqui eu não consigo resolver essa situação com a equipe. Posso verificar outro horário para amanhã ou remarcar seu agendamento.',
