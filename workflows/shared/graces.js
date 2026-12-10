@@ -38,7 +38,7 @@ const BVG_ACOES = { agendar: 'agendar,trocar_servico,agendar_conjunto,reagendar'
 const BVG_PERIODOS = { manha: ['00:00', '12:00'], tarde: ['12:00', '18:00'], noite: ['18:00', '24:00'] };
 // O que o cliente pediu de horario (periodo e hora minima), pelo inicio: a mesma regra na busca de um servico e na sequencia.
 const bvgNoPedido = (meta) => { const f = meta.periodo && BVG_PERIODOS[meta.periodo]; return (hh) => (!f || (hh >= f[0] && hh < f[1])) && (!meta.aPartir || hh >= meta.aPartir); };
-const bvgQuando = (meta, temNoDia) => (temNoDia && meta.aPartir ? `a partir das ${meta.aPartir} nesse dia` : temNoDia && meta.periodo ? `de ${meta.periodo} nesse dia` : 'nesse dia');
+const bvgQuando = (meta, temNoDia, fim = 'nesse dia') => (temNoDia && meta.aPartir ? `a partir das ${meta.aPartir} ${fim}` : temNoDia && meta.periodo ? `de ${meta.periodo} ${fim}` : fim);
 // Hora aproximada dita pelo cliente (owner, 2026-10-28): so inicios ate horarios.margem_min (60) dela; sem nenhum, os 2 mais proximos de cada lado.
 const bvgMargemMin = (cfg) => Number((cfg.horarios || {}).margem_min) || 60;
 const bvgAvisoPerto = (hora) => `não há horário perto das ${hora}; a lista traz os mais próximos: diga isso com as suas palavras ("às ${hora} não tem"), sem falar em minutos nem em "início"`;
@@ -394,7 +394,7 @@ const bvgDia = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const bvgDiaSem = (d) => bvDiaSemana(String(d)); // "sexta-feira, 20/11": o resumo leva o dia da semana pronto
 // Busca de horarios do turno (pedido.busca). `chave` identifica a busca: a mesma busca repetida (retentativa do agente) roda de novo.
 const bvgChaveBusca = (i) => [i.data, i.id_opcao_barbeiro, i.qualquer ? 1 : '', i.id_opcao_servico || i.servico_nome, (i.id_opcoes_servicos || []).join(','), i.id_opcao,
-  i.id_opcao_agendamento, i.periodo, i.hora, i.a_partir].map((x) => (x === undefined || x === null ? '' : String(x))).join('|').slice(0, 200);
+  i.id_opcao_agendamento, i.periodo, i.hora, i.a_partir, i.dias].map((x) => (x === undefined || x === null ? '' : String(x))).join('|').slice(0, 200);
 const bvgBusca = (i, n, extra = {}) => ({ turno: i.turno_id, n, livre: null, hora: false, outros: false, chave: bvgChaveBusca(i), ...extra });
 // Agendamentos que o agente enxerga: em PROD o barbeiro de teste so aparece para contato de teste.
 const bvgAgsVisiveis = (lista, cfg) => (Array.isArray(lista) ? lista : []).filter((a) => a && a.idAgenda && (cfg.ambiente !== 'producao' || cfg.testeLiberado || (a.idProfissional !== cfg.testeId && !/\bteste\b/i.test(String(a.profissional || '')))));
@@ -653,6 +653,14 @@ function bvgLivre(grade, ocupResp) {
   const cabe = (t) => { const fim = bvgSomaMin(t, minutos); return base ? t >= hs[0] && fim > t && fim <= fecha && oc.every((o) => fim <= o.horaInicio || t >= o.horaFim) : hs.includes(t); };
   return { minutos, cabe, inicios: base ? [...new Set([...hs, ...oc.map((o) => o.horaFim).filter(cabe)])].sort() : hs };
 }
+// "Outro dia com ele" (owner, 10/12): quantos dias seguintes a busca olha de uma vez (2 GETs por dia, dentro de max_consultas_estagio); 0 = desligado.
+const bvgDiasAdiante = (cfg) => { const g = cfg.graces || {}; return Math.max(0, Math.min(Number(g.outro_dia_dias) || 0, Math.floor((g.max_consultas_estagio || 20) / 2))); };
+// as n datas depois de `base`, nunca antes de hoje
+function bvgProximosDias(base, n, agoraMs) {
+  const soma = (d, k) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
+  const hoje = Number.isFinite(agoraMs) ? bvHojeSP(agoraMs) : '', ini = soma(base, 1) > hoje ? soma(base, 1) : hoje;
+  return Array.from({ length: n }, (_, k) => soma(ini, k));
+}
 const bvgReqsLivre = (pares) => [...pares.map((q) => ({ m: 'GET', path: '/agenda/horarios-livres', qs: q })), ...pares.map((q) => ({ m: 'GET', path: '/agenda/horarios', qs: q }))];
 // Encaminhar a equipe (research Decision 6): pedido.handoff=true ANTES da transferencia (fail-closed); a chamada
 // updateAPI {ticketId, queueId} fica no Code node (ticketId do estado da conversa, nunca do modelo) apos a sonda S5.
@@ -735,6 +743,17 @@ function bvgPlanoUm(i, ctx0, cfg) {
       return chamar([{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], { servico: s, escolhido: ctx.pedido.barbeiro || null });
     }
     case 'horarios_livres': {
+      // "Outro dia com ele" (owner, 10/12): o id do item refaz a busca que falhou (servico, barbeiro e periodo do item, nunca do modelo)
+      // nos proximos dias de uma vez (i.dias, derivado, fora de BVG_CAMPOS); com o dia dito pelo cliente vale a busca comum desse dia.
+      // Antes de dia_nao_bate: o id nao e modo de encadeamento.
+      const od = i.id_opcao ? bvgResolver(i.id_opcao, 'decisao_sem_horario', ctx) : null;
+      if (od && od.acao === 'outro_dia' && od.data) {
+        delete i.id_opcao;
+        if (i.dia_dito === undefined) {
+          for (const k of ['id_opcao_servico', 'servico_nome', 'id_opcoes_servicos', 'id_opcao_barbeiro', 'hora', 'periodo', 'a_partir', 'id_opcao_agendamento']) delete i[k];
+          Object.assign(i, { qualquer: false, data: od.data, dias: bvgDiasAdiante(cfg), ...(od.periodo ? { periodo: od.periodo } : {}), ...(od.a_partir ? { a_partir: od.a_partir } : {}), ...(od.ag ? { id_opcao_agendamento: od.ag } : {}) });
+        }
+      }
       // Dia dito x data (M05): se o cliente disse um dia da semana e a data nao e esse dia, nada e buscado; a data certa e a do codigo.
       // Nao vale para remarcacao (id de agendamento ou recusa em pauta): o dia dito costuma ser o do agendamento de origem.
       const dito = Number.isFinite(ctx.agoraMs) && i.data && i.dia_dito !== undefined && !i.id_opcao_agendamento && !bvgRecusado(ctx) ? i.dia_dito : null;
@@ -848,8 +867,8 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // Remarcar para um dia em que o cliente ja tem o mesmo servico (PROD, 08/12: o agente disse que o horario dele mesmo "nao estava
       // disponivel"): pergunta uma vez, sem buscar. Outra ocorrencia achada pelo inicio (bvgMesmaMarca), nao pelo id: a serie repete o
       // idAgenda. A marca e uma por dia de destino (pedido.remarcar_dia_visto) e some depois de qualquer escrita (limpaCom).
-      const jaNoDia = ag && i.data && !String(ctx.pedido.remarcar_dia_visto || '').includes(i.data)
-        && (Array.isArray(ctx.pedido.futuros) ? ctx.pedido.futuros : []).find((f) => f && f.idServico === ag.idServico && String(f.horaInicio).slice(0, 10) === i.data && !bvgMesmaMarca(bvgMarcaRec(ag), f));
+      const jaTem = (d) => ag && (Array.isArray(ctx.pedido.futuros) ? ctx.pedido.futuros : []).find((f) => f && f.idServico === ag.idServico && String(f.horaInicio).slice(0, 10) === d && !bvgMesmaMarca(bvgMarcaRec(ag), f));
+      const jaNoDia = !i.dias && i.data && !String(ctx.pedido.remarcar_dia_visto || '').includes(i.data) && jaTem(i.data);
       if (jaNoDia) return bvgFim({ ok: true, ja_tem_no_dia: true, orientacao: `nada foi buscado: nesse dia o cliente já tem ${jaNoDia.servico || 'o mesmo serviço'} às ${String(jaNoDia.horaInicio).slice(11, 16)}, que não é o que ele quer remarcar. Pergunte uma vez, em texto e sem citar barbeiro, se ele quer manter esse e remarcar o outro para o mesmo dia ou se prefere outro dia; com a resposta, chame horarios_livres de novo com os mesmos parâmetros` }, { pedido: { remarcar_dia_visto: [ctx.pedido.remarcar_dia_visto, i.data].filter(Boolean).join(',') } });
       const ult = ctx.pedido.ultimo || {};
       const s = ag ? { idServico: ag.idServico, nome: ag.servico, opcao_id: 'ag' } : bvgServicoDe(i, ctx, ult);
@@ -857,7 +876,13 @@ function bvgPlanoUm(i, ctx0, cfg) {
       const soUm = ag ? null : bvgSoUmDosDois(i, ctx, s, i.data);
       if (soUm) return soUm;
       // Clausula petrea: servico a mais no dia de um agendamento com barbeiro so da equipe e cliente dele; quem atende e a equipe.
-      if (!ag && bvgNoDia(ctx.pedido, i.data, s.idServico).some((f) => bvBarbeiroHumano({ idProfissional: f.idProfissional }, cfg.humanos))) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg);
+      const comHumano = (d) => !ag && bvgNoDia(ctx.pedido, d, s.idServico).some((f) => bvBarbeiroHumano({ idProfissional: f.idProfissional }, cfg.humanos));
+      if (comHumano(i.data)) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg);
+      // Proximos dias: so os que as barreiras por dia deixam passar; os mesmos predicados da busca de um dia. Sem nenhum, nada e consultado.
+      const datas = i.dias ? bvgProximosDias(i.data, i.dias, ctx.agoraMs).filter((d) => !jaTem(d) && !comHumano(d)) : [i.data];
+      if (i.dias && !datas.length) return bvgFim({ ok: true, total: 0, orientacao: 'nada foi buscado nos próximos dias; pergunte qual outro dia ele prefere' });
+      const reqsDatas = (b) => bvgReqsLivre(datas.map((d) => ({ idServico: s.idServico, idProfissional: b.idProfissional, data: d })));
+      const diasMeta = i.dias ? { dias: datas } : {};
       // Remarcar mantem o barbeiro (atendimentos de 2026-11-15): a busca ia a todos os barbeiros e a proposta trocava o barbeiro em
       // silencio (quase sempre para o primeiro da lista). Vale o barbeiro do agendamento, ou o que o cliente escolheu para esta
       // remarcacao; outros barbeiros so com qualquer=true. Barbeiro so da equipe: encaminha. O de teste (TESTE) segue para a uniao.
@@ -866,7 +891,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
         const b = esc || { idProfissional: ag.idProfissional, apelido: String(ag.profissional || '').trim() };
         if (bvBarbeiroHumano(b, cfg.humanos)) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg);
         if (bvFiltrarBarbeiros([b], cfg.testeId, cfg.testeLiberado, cfg.humanos).length) {
-          return chamar(bvgReqsLivre([{ idServico: s.idServico, idProfissional: b.idProfissional, data: i.data }]), { servico: s, barbeiros: [b], qualquer: false, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, agId: ag.idAgenda });
+          return chamar(reqsDatas(b), { servico: s, barbeiros: [b], qualquer: false, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, agId: ag.idAgenda, ...diasMeta });
         }
       }
       // Reagendar com qualquer barbeiro: barbeiros do servico do agendamento neste passo (poupa duas rodadas do modelo, R8).
@@ -882,10 +907,10 @@ function bvgPlanoUm(i, ctx0, cfg) {
       if (!i.qualquer && !i.id_opcao_barbeiro && !padrao) return bvgFim(bvgRecusa('barbeiro_nao_escolhido', 'pergunte com qual barbeiro (listar_barbeiros) ou use qualquer'));
       const bs = bvgBarbeiros(i.qualquer ? (ctx.pedido.barbeiros || []) : [bvgBarbeiroDe(i, ctx, padrao)].filter(Boolean), cfg, ctx.rodizio); // a fila vale antes do corte de 10
       if (!bs.length) return bvgFim(i.qualquer ? bvgRecusa('barbeiros_nao_listados', 'chame listar_barbeiros antes') : bvgOpcaoInvalida());
-      const reqs = bvgReqsLivre(bs.slice(0, 10).map((b) => ({ idServico: s.idServico, idProfissional: b.idProfissional, data: i.data })));
+      const reqs = i.dias ? reqsDatas(bs[0]) : bvgReqsLivre(bs.slice(0, 10).map((b) => ({ idServico: s.idServico, idProfissional: b.idProfissional, data: i.data })));
       // habitual: o barbeiro veio do historico (os mais frequentes), nao de uma escolha nesta conversa (sem horario com ele, o passo mostra os outros)
       const habitual = !i.qualquer && !i.id_opcao_barbeiro && !ctx.pedido.barbeiro && !!padrao;
-      return chamar(reqs, { servico: s, barbeiros: bs.slice(0, 10), qualquer: !!i.qualquer, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, habitual, agId: ag ? ag.idAgenda : null, doAg: !!bAg && padrao === bAg });
+      return chamar(reqs, { servico: s, barbeiros: bs.slice(0, 10), qualquer: !!i.qualquer, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, habitual, agId: ag ? ag.idAgenda : null, doAg: !!bAg && padrao === bAg, ...diasMeta });
     }
     case 'transferir_atendimento': // barbeiro so da equipe (clausula petrea, owner 2026-11-14): a equipe continua o agendamento
       // cliente novo e cadastrado antes, para a equipe ja recebe-lo pronto (o modelo as vezes pulava: suite R21, 2026-11-16)
@@ -1623,6 +1648,29 @@ function bvgPassoUm(st, resps0, cfg) {
         { opcoes: of, pedido: { servico: meta.servico, barbeiros: of.itens.filter((x) => x.valor.idProfissional).map((x) => ({ opcao_id: x.id, ...x.valor })), qualquer_opcao: (of.itens.find((x) => x.valor.qualquer) || {}).id || null, horario: null } });
     }
     case 'horarios_livres': {
+      // Proximos dias de "Outro dia com ele": o primeiro dia com horario no pedido vira a busca comum desse dia (mesma cauda: oferta,
+      // rec, colado, busca). Dia fechado (400) so e pulado; falha de outro tipo antes do achado fica registrada.
+      if (meta.dias) {
+        const n = meta.dias.length, b0 = meta.barbeiros[0];
+        const grade = (k) => ok200(resps[k]) && resps[k].body && Array.isArray(resps[k].body.horarios);
+        const k = meta.dias.findIndex((_, x) => grade(x) && bvgLivre(resps[x].body, resps[n + x]).inicios.some(bvgNoPedido(meta)));
+        const ruim = resps.slice(0, k < 0 ? n : k).find((r) => !ok200(r) && bvGErro(r, op).tipo !== 'parametro_invalido');
+        if (k >= 0) {
+          const r = bvgPassoUm({ ...st, meta: { ...meta, dias: null, data: meta.dias[k] } }, [resps0[k], resps0[n + k]], cfg);
+          const res = r.final.resultado, e = r.final.efeitos;
+          res.orientacao = `próximo dia com horário de ${b0.apelido}: ${bvgDiaSem(meta.dias[k])}. Diga qual é o dia e mande a lista dele; se ele quiser outro dia, busque de novo` + (res.orientacao ? '; ' + res.orientacao : '');
+          return ruim ? bvgFim(res, { ...e, falha: bvGErro(ruim, op).falha }) : r;
+        }
+        if (ruim || !resps.slice(0, n).some((_, x) => grade(x))) return falha(op, ruim || r0);
+        // nenhum dia: a decisao volta sem "Outro horario no dia" e o "Outro dia com ele" avanca (o proximo toque parte do ultimo dia visto)
+        const ultimo = meta.dias[n - 1];
+        const alt = (ctx.opcoes.itens || []).filter((x) => x.valor.acao !== 'outro_horario').map((x) => ({ rotulo: x.rotulo, valor: x.valor.acao === 'outro_dia' ? { ...x.valor, data: ultimo } : x.valor }));
+        const decisao = alt.length > 1 ? bvMontarOferta('decisao_sem_horario', alt, cfg) : null;
+        const od = decisao && decisao.itens.find((x) => x.valor.acao === 'outro_dia');
+        return bvgFim({ ok: true, total: 0, ...(decisao ? { opcoes: decisao.itens.map((x) => ({ id: x.id, rotulo: x.rotulo })) } : {}),
+          orientacao: `${b0.apelido} não tem horário ${bvgQuando(meta, true, `até ${bvgDiaSem(ultimo)}`)} (você só consultou ele). Diga isso e ${decisao ? 'pergunte o que ele prefere; as opções vão em lista junto' : 'pergunte qual outro dia ele prefere'}${od ? `; se ele pedir para olhar mais dias, chame horarios_livres de novo com id_opcao ${od.id} e a data ${ultimo}` : ''}` },
+        { opcoes: decisao || {}, pedido: { busca: bvgBusca(i, 0) }, ...(ruim ? { falha: bvGErro(ruim, op).falha } : {}) });
+      }
       if (meta.etapa === 'ag_prof') {
         const bs = bvgBarbeiros(lista, cfg, ctx.rodizio, 'idProfissional')
           .filter((b) => b.idProfissional !== meta.semId).slice(0, 10); // semId: o barbeiro habitual, ja consultado e sem horario
@@ -1681,10 +1729,11 @@ function bvgPassoUm(st, resps0, cfg) {
       if (!horas.length && soUm) {
         // "Ver outros barbeiros" so quando o servico tem mais de um (ha servico que so um barbeiro faz: o toque levava a "dia lotado")
         const unico = (ctx.pedido.barbeiros || []).length === 1 && ctx.pedido.servico && ctx.pedido.servico.idServico === s.idServico;
-        const alt = [...outroHorario, { rotulo: 'Outro dia com ele', valor: { acao: 'outro_dia' } },
+        const alt = [...outroHorario, { rotulo: 'Outro dia com ele', valor: bvgDiasAdiante(cfg) > 0 ? { acao: 'outro_dia', data: meta.data, ag: i.id_opcao_agendamento || null, periodo: meta.periodo || null, a_partir: meta.aPartir || null } : { acao: 'outro_dia' } },
           ...(unico ? [] : [{ rotulo: 'Ver outros barbeiros', valor: { acao: 'outros_barbeiros', data: meta.data, ag: i.id_opcao_agendamento || null } }])];
         if (alt.length > 1) decisao = bvMontarOferta('decisao_sem_horario', alt, cfg);
-        res.orientacao = `${soUm.apelido} não tem horário ${quando} (você só consultou ele: não diga que o dia está lotado). Diga isso e ${decisao ? 'pergunte o que ele prefere; as opções vão em lista junto' : 'pergunte qual outro dia ele prefere'}`;
+        const od = decisao && decisao.itens.find((x) => x.valor.acao === 'outro_dia' && x.valor.data);
+        res.orientacao = `${soUm.apelido} não tem horário ${quando} (você só consultou ele: não diga que o dia está lotado). Diga isso e ${decisao ? 'pergunte o que ele prefere; as opções vão em lista junto' : 'pergunte qual outro dia ele prefere'}${od ? `; se ele pediu qualquer dia ou o primeiro que tiver, não pergunte: chame horarios_livres de novo com id_opcao ${od.id} e a mesma data (${meta.data}), que a ferramenta busca os próximos dias dele de uma vez` : ''}`;
       } else if (!horas.length && todas.length) {
         decisao = bvMontarOferta('decisao_sem_horario', [...outroHorario, { rotulo: 'Outro dia', valor: { acao: 'outro_dia' } }], cfg);
         res.orientacao = `sem horário livre ${meta.aPartir ? `a partir das ${meta.aPartir}` : `de ${meta.periodo}`} nesse dia. Diga isso e pergunte o que ele prefere; as opções vão em lista junto`;
@@ -2103,4 +2152,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvgLivre, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO };
+if (typeof module !== 'undefined') module.exports = { bvgLivre, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias };
