@@ -965,6 +965,8 @@ function bvgTocaHumano(i, ctx, cfg, hp) { // hp: o horario da proposta pendente 
 // vale para o agendar depois do cadastro, na mesma opcao e oferta.
 const bvgProvaToque = (t, i, ctx) => !!t && !!ctx.opcoes.em && t === `${i.id_opcao_horario}@${ctx.opcoes.em}` && ['horario', 'sequencia'].includes(ctx.opcoes.tipo);
 // Turno de retorno (08/12): a prova guardada e de antes da equipe; so vale a do turno (i.toque, que o Preparar ja zera no retorno).
+// Toque da oferta atual em OUTRO horario que o id pedido (M02, 10/12): o modelo trocou o id; nada e proposto nem gravado com ele.
+const bvgToqueOutro = (i, ctx) => !!i.toque && !!ctx.opcoes.em && ['horario', 'sequencia'].includes(ctx.opcoes.tipo) && String(i.toque).endsWith(`@${ctx.opcoes.em}`) && !bvgProvaToque(i.toque, i, ctx);
 const bvgTocou = (i, ctx, cfg, data) => (bvgProvaToque(i.toque, i, ctx) || (ctx.pedido.retorno !== i.turno_id && bvgProvaToque(ctx.pedido.toque_cadastro, i, ctx)))
   && Array.isArray(ctx.pedido.futuros) && !bvgNaJanela(ctx.pedido.futuros, data, cfg) && ctx.pedido.direta !== i.turno_id;
 // Janela da confirmacao (owner, 05/12; reve a de 28/11 so para o toque): o toque nao grava direto quando o cliente ja tem agendamento
@@ -1142,6 +1144,7 @@ function bvgFase1(i, ctx, cfg, chamar) {
   if (i.operacao === 'agendar' && antigo && agAnt.pacote) return bvgFim(bvgRecusa('pacote_equipe', 'esse agendamento é do pacote do cliente e trocar o serviço por aqui faria ele perder a sessão: ofereça passar para a equipe e, se ele aceitar, chame transferir_atendimento com motivo pacote'));
   if (i.operacao === 'agendar') {
     if (!h || (i.substitui_id_opcao_agendamento && !antigo)) return bvgFim(bvgOpcaoInvalida());
+    if (!hp && !antigo && bvgToqueOutro(i, ctx)) return bvgFim(bvgRecusa('toque_outro_horario', `o cliente tocou em outro horário da lista (id ${String(i.toque).slice(0, -ctx.opcoes.em.length - 1)}) e este id_opcao_horario não é o dele: nada foi proposto nem marcado. Chame agendar de novo com o id do horário que ele tocou`));
     const soUm = antigo ? null : bvgSoUmDosDois(i, ctx, { nome: h.servico, idServico: h.idServico }, h.data);
     if (soUm) return soUm;
     // indicado: o barbeiro foi posto pelo sistema (fila da vez); vai a propostas.dados e dali ao Contexto (rodizio), nunca ao cliente nem ao modelo
@@ -1994,6 +1997,8 @@ function bvgPassoEscrita(st, resps, cfg) {
     // agendamento do proprio cliente. Termina como feito, sem segundo POST (a agenda do cliente e a linha de base, lida neste estagio).
     const meu = meta.direta ? bvgNova(d, meta, (resps[1] || {}).body) : null;
     if (meu) return feita(meu.idAgenda, true);
+    // Fora do toque (resumo + sim): o horario ocupado pelo agendamento do proprio cliente (mesmo barbeiro, servico e inicio) nao e "tomado" (M02, 10/12).
+    if (!meta.direta && p.acao === 'agendar' && bvgNova(d, { ...meta, base: [] }, (resps[1] || {}).body)) return termina('falhou', { ok: false, code: 'ja_marcado', orientacao: 'esse horário já está marcado para o cliente, com o mesmo barbeiro e serviço: nada foi marcado de novo. Confirme com ele o que está na agenda (meus_agendamentos) e não ofereça outro horário por causa disso' }, { opcoes: {} });
     if (!livre) { // US1-4: horario tomado -> falhou + novas opcoes do mesmo dia
       const hs = r0.status === 200 && Array.isArray(r0.body && r0.body.horarios) ? r0.body.horarios.filter((x) => /^\d{2}:\d{2}$/.test(x)) : [];
       const of = bvMontarOferta('horario', hs.map((hh) => ({ rotulo: hh, valor: { data: d.data, hora: hh, idProfissional: d.idProfissional, apelido: d.barbeiro, idServico: d.idServico, servico: d.servico, preco: d.valor, ...(d.indicado ? { indicado: true } : {}), ...(p.acao === 'reagendar' ? { rec: bvgMarcaRec(d) } : {}) } })), cfg); // a reoferta do mesmo barbeiro guarda as marcas da proposta
