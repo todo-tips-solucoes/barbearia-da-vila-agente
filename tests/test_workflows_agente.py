@@ -147,7 +147,9 @@ class BvGraces(unittest.TestCase):
         self.assertIn("ct AS (UPDATE contatos SET como_conheceu = $18::text", persistir)  # 0011: como conheceu, so por parametro
         self.assertEqual(persistir.count("("), persistir.count(")"))  # CTE a mais quebrou o SQL inteiro (2026-11-14)
         # mensagens-agendadas 3.1.2: cancela pendentes, insere por idAgenda sem duplicar, fora da lista de escrita nasce cancelada
-        for trecho in ("mc AS (UPDATE mensagens_agendadas", "ma AS (INSERT INTO mensagens_agendadas", "ON CONFLICT (graces_agendamento_id, tipo) WHERE situacao = 'pendente' DO UPDATE",
+        for trecho in ("mc AS (UPDATE mensagens_agendadas", "ma AS (INSERT INTO mensagens_agendadas", "ON CONFLICT (graces_agendamento_id, tipo, inicio) WHERE situacao = 'pendente' DO UPDATE",
+                       "(x.inicio IS NULL OR m.inicio = x.inicio::timestamp)", "y.inicio::timestamp = m.inicio",  # M17: chave por ocorrencia, nao por idAgenda
+                      
                        "'fora_da_lista'", "y.motivo IS NULL", "m.situacao <> 'pendente'",
                        "m.situacao = 'pendente' AND m.reservada_em IS NULL AND NOT EXISTS",  # item 9: reservada nao e cancelada (o envio grava)
                        "me AS (UPDATE mensagens_agendadas m SET motivo = x.motivo",  # item 3: confirmacao ja enviada fica encerrada

@@ -34,6 +34,13 @@ class Esquema(unittest.TestCase):
         self.assertIn("ALTER TABLE handoffs ADD COLUMN IF NOT EXISTS encerrado_por text CHECK (encerrado_por IN ('vigia','retorno'));", m)
         self.assertIn("ALTER TABLE mensagens ADD COLUMN IF NOT EXISTS lista jsonb;", m)
 
+    def test_chave_por_ocorrencia_0022(self):  # M17: serie recorrente, uma linha pendente por ocorrencia
+        m = open("db/migrations/0022_chave_por_ocorrencia.sql").read()
+        instrucoes = [l for l in m.splitlines() if l and not l.startswith("--")]
+        self.assertEqual(instrucoes, [
+            "CREATE UNIQUE INDEX IF NOT EXISTS mensagens_agendadas_pendente_ocorrencia_idx ON mensagens_agendadas (graces_agendamento_id, tipo, inicio) NULLS NOT DISTINCT WHERE situacao = 'pendente';",
+            "DROP INDEX IF EXISTS mensagens_agendadas_pendente_unico_idx;"])  # cria antes de derrubar; sem dados mexidos (nem UPDATE nem DELETE)
+
     def test_saidas_pendentes_0021(self):  # P10: resposta que falhou, guardada para o reenvio conferido
         m = open("db/migrations/0021_saidas_pendentes.sql").read()
         for t in ("CREATE TABLE IF NOT EXISTS saidas_pendentes (", "contato_id bigint NOT NULL REFERENCES contatos(id) ON DELETE CASCADE",

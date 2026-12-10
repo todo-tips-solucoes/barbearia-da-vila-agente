@@ -136,9 +136,35 @@ assert.deepEqual([rc.sem_contato, rc.criar, rc.novos_contatos], [['B'], [], []])
   // com o contato criado, a rodada seguinte cria os lembretes
   assert.equal(bvMReconciliar([agenda[0]], [], [...cts, { id: 2, telefone: '5511977776666' }], now, { ...cfg, criar_contatos: true }).criar.length, 3);
 }
-// item 7: recorrente (mesmo idAgenda 2x na janela): pulado e registrado, nunca 2 `criar` com a mesma chave; pendente dele nao vira orfa
-rc = bvMReconciliar([it('R', '2026-10-21T14:00:00'), it('R', '2026-10-24T14:00:00')], [{ id: 31, graces_agendamento_id: 'R', tipo: 'lembrete', situacao: 'pendente', previsto_para: '2026-10-21T15:00:00Z', inicio: '2026-10-21T14:00:00' }], cts, now, cfg);
-assert.deepEqual([rc.criar, rc.cancelar, rc.recorrente], [[], [], ['R']]);
+// serie (M17, migracao 0022): cada ocorrencia da serie ganha as suas linhas, marcadas `recorrente`; sem `cancelar`
+const serie = [it('R', '2026-10-21T14:00:00'), it('R', '2026-10-24T14:00:00')];
+const progR = (ini) => bvMProgramar({ inicio: ini, fim: ini.replace('14:00', '15:00') }, now, cfg).programar;
+rc = bvMReconciliar(serie, [], cts, now, cfg);
+assert.deepEqual([rc.criar.length, rc.cancelar, rc.criar.every((x) => x.recorrente === true)], [6, [], true]); // 3 tipos por ocorrencia
+assert.deepEqual([...new Set(rc.criar.map((x) => x.horaInicio))].sort(), ['2026-10-21T14:00:00', '2026-10-24T14:00:00']);
+assert.equal(bvMReconciliar([it('R', '2026-10-21T14:00:00')], [], cts, now, cfg).criar.some((x) => x.recorrente), false); // uma so na janela: sem marca
+// de novo, com as linhas ja pendentes: nada a criar nem cancelar
+const linhasR = serie.flatMap((x, k) => progR(x.horaInicio).map((p, i) => ({ id: 100 + k * 10 + i, graces_agendamento_id: 'R', tipo: p.tipo, situacao: 'pendente', previsto_para: p.previsto_para, inicio: x.horaInicio })));
+rc = bvMReconciliar(serie, linhasR, cts, now, cfg);
+assert.deepEqual([rc.criar, rc.cancelar], [[], []]);
+// uma ocorrencia some: so as linhas dela saem (orfa); a outra fica
+rc = bvMReconciliar(serie, linhasR.concat([{ id: 900, graces_agendamento_id: 'R', tipo: 'lembrete', situacao: 'pendente', previsto_para: '2026-10-26T15:00:00Z', inicio: '2026-10-26T14:00:00' }]), cts, now, cfg);
+assert.deepEqual(rc.cancelar, [{ id: 900, motivo: 'orfa' }]);
+// a mesma ocorrencia repetida na resposta entra uma vez so (o upsert recusa duas linhas da mesma chave)
+rc = bvMReconciliar([it('A', '2026-10-22T14:00:00'), it('A', '2026-10-22T14:00:00')], [], cts, now, cfg);
+assert.deepEqual(rc.criar.map((x) => x.tipo).sort(), ['confirmacao', 'lembrete', 'pos_atendimento']);
+// mesmo inicio com outro previsto_para: so criar (o upsert substitui a linha da mesma chave), sem cancelar
+rc = bvMReconciliar([it('A', '2026-10-22T14:00:00')], [{ id: 7, graces_agendamento_id: 'A', tipo: 'lembrete', situacao: 'pendente', previsto_para: '2026-10-22T14:30:00Z', inicio: '2026-10-22T14:00:00' }], cts, now, cfg);
+assert.deepEqual([rc.cancelar, rc.criar.some((x) => x.tipo === 'lembrete')], [[], true]);
+// nono digito: contato de 12 digitos casa com a agenda de 13 e o inverso; fixo nao ganha o 9; com dois contatos vale o primeiro da lista
+rc = bvMReconciliar([it('A', '2026-10-22T14:00:00')], [], [{ id: 3, telefone: '551188887777' }], now, cfg);
+assert.deepEqual(rc.criar.map((x) => x.contato_id), [3, 3, 3]);
+rc = bvMReconciliar([{ ...it('A', '2026-10-22T14:00:00'), ddiCelular: '55', celularCliente: '(11) 8888-7777' }], [], [{ id: 4, telefone: '5511988887777' }], now, cfg);
+assert.equal(rc.criar.length, 3); // agenda sem o 9, contato com 13
+rc = bvMReconciliar([it('A', '2026-10-22T14:00:00')], [], [{ id: 3, telefone: '551188887777' }, { id: 4, telefone: '5511988887777' }], now, cfg);
+assert.deepEqual([...new Set(rc.criar.map((x) => x.contato_id))], [3]);
+rc = bvMReconciliar([{ ...it('F', '2026-10-22T14:00:00'), celularCliente: '(11) 3333-4444' }], [], [{ id: 5, telefone: '5511933334444' }], now, cfg);
+assert.deepEqual([rc.criar, rc.sem_contato], [[], ['F']]); // fixo de 10 digitos nao vira celular
 console.log('mensagens.test.js ok');
 
 // decisao do envio

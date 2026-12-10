@@ -240,47 +240,58 @@ function bvMToqueSistema(msg, cfg) {
 // agenda: itens de /agenda/completa achatados [{idAgenda,idProfissional,horaInicio,horaFim,idStatusAgenda,ddiCelular,celularCliente,nomeServico,profissional}];
 // linhas: mensagens_agendadas [{id,graces_agendamento_id,tipo,situacao,previsto_para,inicio}]; contatos: [{id,telefone}].
 // Nao recria o que ja tem linha (enviada/falhou/cancelada) do mesmo idAgenda, tipo e previsto_para.
-// Devolve { cancelar:[{id,motivo}], criar:[{...item, contato_id, tipo, previsto_para}], sem_contato:[idAgenda], novos_contatos:[telefone], recorrente:[idAgenda] }.
+// Devolve { cancelar:[{id,motivo}], criar:[{...item, contato_id, tipo, previsto_para, recorrente?}], sem_contato:[idAgenda], novos_contatos:[telefone] }.
 // Sem contato (PROD, 27/11: em 7 dias, 70% das falhas sem_contato eram bloqueio de agenda ou agendamento sem nada a programar, e o
 // resto virava contato na mesma rodada): so conta a entrada que tem cliente e tem lembrete a criar. Com cfg.criar_contatos (PROD;
 // owner, 2026-11-15, opcao A: cliente do balcao que nunca falou no WhatsApp) o celular valido vai para novos_contatos (so digitos,
 // como o webhook manda) e o lembrete nasce na rodada seguinte; sem_contato fica para quem nao pode virar contato.
-// shortcut: idAgenda que aparece mais de uma vez na janela (serie recorrente) e pulado e registrado (`recorrente`): a chave unica e
-// (idAgenda, tipo) e duas ocorrencias derrubariam o upsert; recorrente com uma so ocorrencia na janela nao e detectavel (a /completa nao
-// traz `recorrente`). Upgrade: chave por (idAgenda, inicio) numa migracao.
+// Chave por ocorrencia (migracao 0022): a serie recorrente tem varias ocorrencias com o mesmo idAgenda e cada uma ganha a sua linha
+// (idAgenda, tipo, inicio); a mesma ocorrencia repetida na resposta entra uma vez so (o upsert recusa duas linhas da mesma chave).
+// Contato por bvMCelular: o cadastro com 13 digitos casa com o contato de 12 (sem o nono digito); com dois contatos do mesmo celular
+// vale o primeiro da lista (o Ler estado ordena pelo que falou por ultimo). Linha cujo agendamento mudou de horario (uma ocorrencia
+// viva so) sai como `reagendada`; serie que perdeu uma ocorrencia ou sumiu da janela sai como `orfa`, com o limite de sempre.
+// shortcut: o formato da serie na /agenda/completa nao foi medido (a ocorrencia pode vir com id proprio no dia); upgrade: medir em PROD.
 function bvMReconciliar(agenda, linhas, contatos, agora, cfg) {
   const t0 = new Date(agora).getTime();
   const limite = t0 + (cfg.reconciliacao_dias || 7) * 86400000;
-  const out = { cancelar: [], criar: [], sem_contato: [], novos_contatos: [], recorrente: [] };
-  const vivos = new Set();
-  const cancelados = new Set();
+  const out = { cancelar: [], criar: [], sem_contato: [], novos_contatos: [] };
   const iso = (v) => new Date(v).toISOString();
-  const vezes = {};
-  for (const it of agenda) vezes[it.idAgenda] = (vezes[it.idAgenda] || 0) + 1;
+  const minuto = (v) => String(v).slice(0, 16);
+  const porTel = new Map();
+  for (const x of contatos) if (!porTel.has(bvMCelular(x.telefone))) porTel.set(bvMCelular(x.telefone), x);
+  const ocs = new Map(); // idAgenda -> ocorrencias vivas, por inicio ate o minuto
   for (const it of agenda) {
     if (it.idStatusAgenda === 9) continue; // nao compareceu: nada a programar
-    vivos.add(it.idAgenda);
-    if (vezes[it.idAgenda] > 1) { if (!out.recorrente.includes(it.idAgenda)) out.recorrente.push(it.idAgenda); continue; }
-    const tel = bvMDig(it.ddiCelular) + bvMDig(it.celularCliente);
-    const c = tel.length > bvMDig(it.ddiCelular).length ? contatos.find((x) => bvMDig(x.telefone) === tel) : null;
-    if (!c && !it.idCliente && !it.nomeCliente && !bvMDig(it.celularCliente)) continue; // bloqueio de agenda ("Prof. Ausente"): sem cliente
-    const { programar } = bvMProgramar({ inicio: it.horaInicio, fim: it.horaFim }, agora, cfg);
-    let falta = false;
-    for (const p of programar) {
-      const meus = linhas.filter((l) => l.graces_agendamento_id === it.idAgenda && l.tipo === p.tipo);
-      if (meus.some((l) => l.situacao !== 'pendente' && iso(l.previsto_para) === p.previsto_para)) continue;
-      const pend = meus.find((l) => l.situacao === 'pendente');
-      if (pend && iso(pend.previsto_para) === p.previsto_para) continue;
-      if (!c) { falta = true; continue; }
-      if (pend && !cancelados.has(pend.id)) { cancelados.add(pend.id); out.cancelar.push({ id: pend.id, motivo: 'reagendada' }); }
-      out.criar.push({ ...it, contato_id: c.id, tipo: p.tipo, previsto_para: p.previsto_para });
-    }
-    if (falta && cfg.criar_contatos && /^\d{12,13}$/.test(tel)) { if (!out.novos_contatos.includes(tel)) out.novos_contatos.push(tel); }
-    else if (falta) out.sem_contato.push(it.idAgenda);
+    if (!ocs.has(it.idAgenda)) ocs.set(it.idAgenda, new Map());
+    const o = ocs.get(it.idAgenda);
+    if (!o.has(minuto(it.horaInicio))) o.set(minuto(it.horaInicio), it);
   }
-  for (const l of linhas) { // pendente cujo agendamento sumiu da janela: orfa
-    if (l.situacao === 'pendente' && !vivos.has(l.graces_agendamento_id) && !cancelados.has(l.id)
-        && bvMLocalParaInstante(bvMParseLocal(l.inicio)) <= limite) out.cancelar.push({ id: l.id, motivo: 'orfa' });
+  for (const [idAgenda, o] of ocs) {
+    for (const it of o.values()) {
+      const tel = bvMDig(it.ddiCelular) + bvMDig(it.celularCliente);
+      const c = tel.length > bvMDig(it.ddiCelular).length ? porTel.get(bvMCelular(tel)) : null;
+      if (!c && !it.idCliente && !it.nomeCliente && !bvMDig(it.celularCliente)) continue; // bloqueio de agenda ("Prof. Ausente"): sem cliente
+      const { programar } = bvMProgramar({ inicio: it.horaInicio, fim: it.horaFim }, agora, cfg);
+      let falta = false;
+      for (const p of programar) {
+        const meus = linhas.filter((l) => l.graces_agendamento_id === idAgenda && l.tipo === p.tipo && (!l.inicio || minuto(l.inicio) === minuto(it.horaInicio))); // sem inicio: linha antiga, vale pelo idAgenda
+        if (meus.some((l) => l.situacao !== 'pendente' && iso(l.previsto_para) === p.previsto_para)) continue;
+        const pend = meus.find((l) => l.situacao === 'pendente');
+        if (pend && iso(pend.previsto_para) === p.previsto_para) continue;
+        if (!c) { falta = true; continue; }
+        // outro previsto_para na mesma ocorrencia: o upsert do Aplicar substitui a linha (mesma chave), sem cancelar
+        out.criar.push({ ...it, contato_id: c.id, tipo: p.tipo, previsto_para: p.previsto_para, ...(o.size > 1 ? { recorrente: true } : {}) });
+      }
+      if (falta && cfg.criar_contatos && /^\d{12,13}$/.test(tel)) { if (!out.novos_contatos.includes(tel)) out.novos_contatos.push(tel); }
+      else if (falta) out.sem_contato.push(idAgenda);
+    }
+  }
+  for (const l of linhas) { // pendente cuja ocorrencia nao esta mais viva
+    if (l.situacao !== 'pendente') continue;
+    const o = ocs.get(l.graces_agendamento_id);
+    if (o && (!l.inicio || o.has(minuto(l.inicio)))) continue;
+    if (o && o.size === 1) out.cancelar.push({ id: l.id, motivo: 'reagendada' }); // horario mudou: a nova linha nasce no mesmo Aplicar
+    else if (bvMLocalParaInstante(bvMParseLocal(l.inicio)) <= limite) out.cancelar.push({ id: l.id, motivo: 'orfa' });
   }
   return out;
 }

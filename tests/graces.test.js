@@ -853,7 +853,7 @@ assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', data: '2026
   // cancelar: so cancela as pendentes
   const pc = conferido(f2({ operacao: 'cancelar' }, prop('cancelar', dadosCanc)));
   r = g.bvGPasso(pc.st, [ok({ sucesso: true })], cfg).final;
-  assert.deepEqual(r.efeitos.mensagens, { criar: [], cancelar: [{ idAgenda: dadosCanc.idAgenda, motivo: 'cancelada_agente' }] });
+  assert.deepEqual(r.efeitos.mensagens, { criar: [], cancelar: [{ idAgenda: dadosCanc.idAgenda, motivo: 'cancelada_agente', inicio: dadosCanc.horaInicio }] });
   // falha na Graces: nenhum efeito em mensagens
   r = g.bvGPasso(wr().st, [resp(409, { code: 'CONFLITO' })], cfg).final;
   assert.equal(r.efeitos.mensagens, undefined);
@@ -4493,3 +4493,13 @@ console.log('graces.test.js segunda analise ok');
   assert.doesNotMatch(rb.orientacao, /Chame horarios_livres/);
   console.log('graces.test.js dia da semana x data ok');
 }
+
+// M17: o cancelamento da linha de lembrete leva o inicio da ocorrencia (serie); sem inicio valido, cai no idAgenda
+{
+  const meta = { prof: 'b1' }, d = { idAgenda: 's1', horaInicio: '2026-10-22T14:00:00', data: '2026-10-29', hora: '15:00', servico: 'corte', minutos: 30 };
+  assert.deepEqual(g.bvgMsgs({ acao: 'reagendar', dados: d }, meta, null).cancelar, [{ idAgenda: 's1', motivo: 'reagendada', inicio: '2026-10-22T14:00:00' }]);
+  assert.deepEqual(g.bvgMsgs({ acao: 'cancelar', dados: d }, meta, null).cancelar, [{ idAgenda: 's1', motivo: 'cancelada_agente', inicio: '2026-10-22T14:00:00' }]);
+  assert.deepEqual(g.bvgMsgs({ acao: 'trocar_servico', dados: { ...d, antigo: { idAgenda: 's0', horaInicio: '2026-10-29T15:00:00' } } }, meta, 'n9').cancelar, [{ idAgenda: 's0', motivo: 'cancelada_agente', inicio: '2026-10-29T15:00:00' }]);
+  for (const horaInicio of [undefined, '', 'lixo']) assert.deepEqual(g.bvgMsgs({ acao: 'cancelar', dados: { ...d, horaInicio } }, meta, null).cancelar, [{ idAgenda: 's1', motivo: 'cancelada_agente' }]);
+}
+console.log('graces.test.js cancelamento por ocorrencia ok');
