@@ -172,5 +172,58 @@ class SilencioPorMensagem(PgDescartavel):
             self.assertEqual(bool(r), retorna, t)
 
 
+    # M14 (10/12): barbeiro que so a equipe agenda nao volta ao agente; a equipe e reavisada uma vez
+    def parado(self, t, motivo, ultima="cliente", mins=70, hmin=90, equipe=None, texto="oi, tudo certo"):
+        self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('{t}',{t},{H},'{ultima}',now()-interval '{mins} min')")
+        self.sql(f"INSERT INTO handoffs(contato_id,motivo,iniciado_em) SELECT id,'{motivo}',now()-interval '{hmin} min' FROM contatos WHERE telefone='{t}'")
+        if equipe:
+            self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-m{t}','saida','texto','{texto}',now()-interval '{equipe} min' FROM contatos WHERE telefone='{t}'")
+
+    def vigia(self, flag=True):
+        return [l.split("|") for l in self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag]).splitlines()]
+
+    def test_vigia_barbeiro_da_equipe_fica_e_reavisa_ate_a_equipe_responder(self):
+        for flag in (True, False):
+            for motivo, equipe, texto, esperado in (
+                ("barbeiro_humano", None, "", ("f", "t")),           # sem fala da equipe: fica e reavisa
+                ("barbeiro_humano", 100, "oi", ("f", "t")),          # fala anterior ao handoff nao conta
+                ("barbeiro_humano", 80, "vou verificar", ("f", "t")),  # promessa pendente nao e resposta
+                ("barbeiro_humano", 80, "oi, tudo certo", ("t", "f")),  # equipe respondeu depois do handoff: volta como hoje
+                ("nao_resolvi", None, "", ("t", "f")),               # outro motivo: volta como hoje
+            ):
+                self.sql("TRUNCATE contatos CASCADE;")
+                self.parado("5500000000901", motivo, equipe=equipe, texto=texto)
+                l = self.vigia(flag)
+                self.assertEqual(len(l), 1, (motivo, equipe, flag))
+                self.assertEqual((l[0][5], l[0][6]), esperado, (motivo, equipe, flag))
+
+    def test_vigia_barbeiro_da_equipe_ja_reavisado_ou_no_prazo_nao_aparece_e_equipe_por_ultimo_encerra(self):
+        self.parado("5500000000901", "barbeiro_humano_reavisado")
+        self.parado("5500000000902", "barbeiro_humano", mins=30, hmin=40)  # dentro do prazo
+        self.assertEqual(self.vigia(), [])
+        self.sql("TRUNCATE contatos CASCADE;")
+        self.parado("5500000000903", "barbeiro_humano", ultima="equipe", equipe=76)
+        self.assertEqual([(l[5], l[6]) for l in self.vigia()], [("f", "f")])  # encerra calado, sem reaviso
+
+    def test_marcar_reaviso_vale_uma_vez_e_a_conversa_segue_na_fila_humana(self):
+        self.parado("5500000000901", "barbeiro_humano")
+        self.sql("UPDATE contatos SET fila_ultima_de='cliente' WHERE telefone='5500000000901'")
+        cid = int(self.sql("SELECT id FROM contatos WHERE telefone='5500000000901'"))
+        a = self.run_q("bv-vigia", "Marcar reaviso", [cid]).split("|")
+        self.assertEqual((a[0], a[1], a[3]), (str(cid), "5500000000901", "t"))
+        self.assertEqual(self.run_q("bv-vigia", "Marcar reaviso", [cid]), "")  # rodada sobreposta: nao avisa de novo
+        self.assertEqual(self.vigia(), [])  # nao encerra, nao volta, nao reavisa
+        self.assertEqual(self.sql("SELECT situacao, motivo, (SELECT fila_id FROM contatos WHERE id=contato_id) FROM handoffs"), f"aberto|barbeiro_humano_reavisado|{H}")
+
+    def test_vigia_reavisos_nao_ocupam_a_vaga_de_retorno(self):
+        for flag in (True, False):
+            self.sql("TRUNCATE contatos CASCADE;")
+            for i in range(1, 7):
+                self.parado(f"550000000090{i}", "barbeiro_humano", mins=70 + i)  # 6 parados: 5 por rodada
+            self.parado("5500000000910", "nao_resolvi", mins=90)
+            l = self.vigia(flag)
+            self.assertEqual(sorted((x[5], x[6]) for x in l), [("f", "t")] * 5 + [("t", "f")], flag)
+
+
 if __name__ == "__main__":
     unittest.main()
