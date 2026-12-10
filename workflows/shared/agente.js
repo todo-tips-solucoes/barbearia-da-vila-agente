@@ -101,10 +101,13 @@ function bvAssuntoPergunta(texto) {
 // A lista cabe sob esse texto? So a de barbeiro cai, e so sob pergunta de dia ou horario.
 const bvListaCabe = (tipo, texto) => tipo !== 'barbeiro' || bvAssuntoPergunta(texto) !== 'horario';
 
-const bvConvite = (cfg) => (cfg.textos && cfg.textos.convite_agendar) || 'Quer que eu já veja um horário pra você?';
+// Fechos fixos que o codigo acrescenta a lista (bvCompor): fonte unica, tambem usada para nao conta-los como pergunta repetida (bvPerguntas).
+const BV_FECHO_CONVITE = 'Quer que eu já veja um horário pra você?', BV_FECHO_DECISAO = 'O que você prefere?', BV_FECHO_LISTA = 'Qual fica melhor pra você?';
+const BV_FECHOS = [BV_FECHO_CONVITE, BV_FECHO_DECISAO, BV_FECHO_LISTA];
+const bvConvite = (cfg) => (cfg.textos && cfg.textos.convite_agendar) || BV_FECHO_CONVITE;
 
 // Pergunta que fecha a lista quando o texto do modelo nao pergunta: lista de decisao pede a decisao, nao "qual fica melhor".
-const bvPerguntaDecisao = (tipo) => (/^(?:decisao_|modo_encadeamento$)/.test(String(tipo)) ? 'O que você prefere?' : '');
+const bvPerguntaDecisao = (tipo) => (/^(?:decisao_|modo_encadeamento$)/.test(String(tipo)) ? BV_FECHO_DECISAO : '');
 // aguardaConfirmacao: o turno criou uma proposta (o texto e o resumo com o pedido de confirmacao).
 function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmacao = false, repetePergunta = false) {
   const { max_mensagens: maxMsg, max_chars_mensagem: maxChars } = cfg.saida;
@@ -190,7 +193,7 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
     // lista de precos (R2) fecha no convite para agendar; as demais, na pergunta de escolha
     // so lista de servicos: lista de horarios com preco no texto pede a escolha, nao "quer que eu veja um horario?" (teste do owner, 2026-10-22)
     const preco = oferta.tipo === 'servico' && (itens.some((i) => /R\$\s?\d/.test(i.rotulo)) || saida.some((m) => /R\$\s?\d/.test(m.texto)));
-    if (!ult.texto.includes('?')) ult.texto = `${ult.texto.replace(/\s+são\s*:\s*$/i, ' são estes:').replace(/:\s*$/, '.')} ${preco ? bvConvite(cfg) : (bvPerguntaDecisao(oferta.tipo) || (cfg.textos && cfg.textos.pergunta_lista) || 'Qual fica melhor pra você?')}`;
+    if (!ult.texto.includes('?')) ult.texto = `${ult.texto.replace(/\s+são\s*:\s*$/i, ' são estes:').replace(/:\s*$/, '.')} ${preco ? bvConvite(cfg) : (bvPerguntaDecisao(oferta.tipo) || (cfg.textos && cfg.textos.pergunta_lista) || BV_FECHO_LISTA)}`;
     if (diaOf) { const fs = bvFrases(ult.texto); fs.splice(Math.max(0, fs.findLastIndex((f) => f.includes('?'))), 0, diaOf); ult.texto = fs.join(' '); }
     Object.assign(ult, { tipo: 'lista', opcoes: lista(itens.slice(0, maxIt)) });
     for (let k = 1; k < nListas; k++) {
@@ -646,14 +649,16 @@ function bvContextoOferta(opcoes) {
   return t;
 }
 // Laco (item 18; suite R38, 18/11): a regra "a mesma pergunta no maximo duas vezes" era so texto e o modelo repetia a pergunta sem fim.
-// bvPerguntas: a ultima pergunta de cada bloco de mensagens do agente (entre duas falas do cliente), em ordem.
+// bvPerguntas: a ultima pergunta de cada bloco de mensagens do agente (entre duas falas do cliente), em ordem. O fecho fixo da lista
+// (BV_FECHOS) nao e pergunta do modelo: contado, armava a linha do laco na primeira resposta digitada (PROD, 08/12). A lista repetida
+// segue contando em bvVezesDaLista. shortcut: textos.pergunta_lista/convite_agendar trocados na config nao entram (nao existem hoje).
 function bvPerguntas(historico) {
   const out = [];
   let atual = null;
   for (const h of Array.isArray(historico) ? historico : []) {
     if (!h) continue;
     if (h.direcao !== 'saida' || h.equipe) { if (atual) out.push(atual); atual = null; continue; }
-    const qs = bvFrases(String(h.conteudo || '')).filter((f) => f.includes('?'));
+    const qs = bvFrases(String(h.conteudo || '')).filter((f) => f.includes('?') && !BV_FECHOS.includes(f));
     if (qs.length) atual = qs[qs.length - 1];
   }
   if (atual) out.push(atual);

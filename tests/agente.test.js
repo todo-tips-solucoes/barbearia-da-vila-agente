@@ -621,7 +621,22 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(a.bvVezesDaPergunta([...h1, e('x'), s('Qual serviço você quer?'), e('y'), s(q)]), 1);
   assert.equal(a.bvVezesDaPergunta([...h1, e('o meu'), { direcao: 'saida', equipe: true, tipo: 'texto', conteudo: q }]), 1);
   // "Seguem mais opções:" (continuacao de lista) nao e pergunta
-  assert.deepEqual(a.bvPerguntas([s('Qual fica melhor pra você?', 'lista'), s('Seguem mais opções:', 'lista')]), ['Qual fica melhor pra você?']);
+  assert.deepEqual(a.bvPerguntas([s('Qual horário você quer mudar?', 'lista'), s('Seguem mais opções:', 'lista')]), ['Qual horário você quer mudar?']);
+  // fecho fixo da lista (bvCompor) nao conta como a mesma pergunta: lista duas vezes sob o fecho nao arma o laco por pergunta
+  {
+    const fecho = 'Qual fica melhor pra você?', lista = (t) => s(`Tenho estes horários. ${t}`, 'lista');
+    const hf = [e('quero cortar'), lista(fecho), e('amanhã'), lista(fecho)];
+    assert.deepEqual(a.bvPerguntas(hf), []);
+    assert.equal(a.bvVezesDaPergunta(hf), 0);
+    assert.equal(a.bvLaco(hf, {}), '');
+    for (const f of ['Quer que eu já veja um horário pra você?', 'O que você prefere?']) assert.equal(a.bvVezesDaPergunta([e('a'), lista(f), e('b'), lista(f)]), 0, f);
+    // a pergunta do modelo repetida continua contando, mesmo com o fecho no meio; a lista repetida continua armando o laco
+    assert.equal(a.bvVezesDaPergunta([e('a'), s(q, 'lista'), e('b'), lista(fecho), e('c'), s(q, 'lista')]), 2);
+    const of = { em: '2026-11-18T21:00:00.000Z' };
+    const hl = [e('a'), { ...lista(fecho), criado_em: '2026-11-18T21:01:00.000Z' }, e('b'), { ...lista(fecho), criado_em: '2026-11-18T21:02:00.000Z' }];
+    assert.equal(a.bvVezesDaLista(hl, of), 2);
+    assert.match(a.bvLaco(hl, of), /a lista de opções atual já foi enviada duas vezes/);
+  }
   // a segunda vez da mesma pergunta leva a lista junto, se a primeira saiu com lista
   assert.equal(a.bvRepetePergunta('Entendi! ' + q, h1), true);
   assert.equal(a.bvRepetePergunta('Qual dia você prefere?', h1), false);
