@@ -102,6 +102,22 @@ def regras_mensagens(amb, c):
     return erros
 
 
+def regras_reenvio(amb, c):
+    """P10: reenvio.ativo boolean; limites inteiros em faixa; a reserva cabe dentro da validade."""
+    r, erros = c.get("reenvio", {}), []
+    if not isinstance(r.get("ativo"), bool):
+        erros.append(f"{amb}: reenvio.ativo deve ser boolean")
+    for k in ("validade_min", "varredura_min", "max_tentativas", "reserva_min", "max_por_varredura", "retencao_dias", "espera_s"):
+        if not (isinstance(r.get(k), int) and not isinstance(r.get(k), bool) and r[k] > 0):
+            erros.append(f"{amb}: reenvio.{k} deve ser inteiro > 0")
+    if not erros and r["reserva_min"] >= r["validade_min"]:
+        erros.append(f"{amb}: reenvio.reserva_min deve ser menor que reenvio.validade_min")
+    lim = c.get("alerta", {}).get("reenvio_vencido_limiar")
+    if not (isinstance(lim, int) and not isinstance(lim, bool) and lim >= 1):
+        erros.append(f"{amb}: alerta.reenvio_vencido_limiar deve ser inteiro >= 1")
+    return erros
+
+
 def regras_rodizio(amb, c):
     """Fila da vez (26/11/2026): graces.rodizio.ligado (boolean) e janela_dias (inteiro 1..365) nos dois ambientes."""
     r = c.get("graces", {}).get("rodizio")
@@ -215,6 +231,7 @@ def verificar(cfgs, infra):
     for amb, c in cfgs.items():
         erros += regras_midia(amb, c)
         erros += regras_mensagens(amb, c)
+        erros += regras_reenvio(amb, c)
         erros += regras_rodizio(amb, c)
         erros += regras_habitual(amb, c)
         erros += regras_convite(amb, c)

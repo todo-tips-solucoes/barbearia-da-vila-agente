@@ -1,0 +1,28 @@
+{
+  "id": "R73",
+  "situacao": "\"O primeiro\" diante da lista de horários vale como escolha do primeiro horário (owner, 10/12), mas não é toque: o resumo e o sim continuam",
+  "falas": [
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    "Pode ser o primeiro",
+    "Sim, pode confirmar"
+  ],
+  "expectativas": [
+    "Mostra os horários de amanhã à tarde em lista",
+    "Com \"pode ser o primeiro\" (fala, não toque na lista), entende que é o primeiro horário da lista e manda o resumo com serviço, barbeiro, dia, horário e valor, pedindo a confirmação; não manda a lista de novo, não transfere e não diz que está agendado nem reservado",
+    "Com o sim, agenda o primeiro horário da lista e confirma com serviço, barbeiro, dia e horário",
+    "Um agendamento só é criado nesta conversa"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0
+}

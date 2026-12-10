@@ -34,6 +34,14 @@ class Esquema(unittest.TestCase):
         self.assertIn("ALTER TABLE handoffs ADD COLUMN IF NOT EXISTS encerrado_por text CHECK (encerrado_por IN ('vigia','retorno'));", m)
         self.assertIn("ALTER TABLE mensagens ADD COLUMN IF NOT EXISTS lista jsonb;", m)
 
+    def test_saidas_pendentes_0021(self):  # P10: resposta que falhou, guardada para o reenvio conferido
+        m = open("db/migrations/0021_saidas_pendentes.sql").read()
+        for t in ("CREATE TABLE IF NOT EXISTS saidas_pendentes (", "contato_id bigint NOT NULL REFERENCES contatos(id) ON DELETE CASCADE",
+                  "UNIQUE (turno_id, posicao)", "IN ('pendente','reenviada','ja_entregue','vencida','descartada')",
+                  "CHECK ((situacao = 'pendente') = (encerrada_em IS NULL))", "CREATE INDEX IF NOT EXISTS saidas_pendentes_situacao_idx"):
+            self.assertIn(t, m)
+        self.assertNotIn("DROP", m)  # so aditiva e idempotente: aplicar de novo nao muda nada
+
     def test_indices(self):
         for trecho in ("mensagens (contato_id, criado_em)", "mensagens_agendadas (situacao, previsto_para)",
                        "UNIQUE INDEX IF NOT EXISTS handoffs_aberto_unico_idx ON handoffs (contato_id) WHERE situacao = 'aberto'"):

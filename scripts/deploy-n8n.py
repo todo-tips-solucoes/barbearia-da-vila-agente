@@ -136,7 +136,18 @@ def criar(api, cfg, arq_cfg, nome, wf):
     return wid
 
 
-def main(argv=None, raiz=RAIZ, api=None):
+def migracoes_pendentes(ambiente):
+    """Migracoes de db/migrations ainda nao aplicadas (ou editadas depois de aplicadas) no banco do ambiente."""
+    import _vps
+    import migrar
+    try:
+        novas, div = migrar.planejar(migrar.BANCO["teste" if ambiente == "integracao" else "producao"], _vps.psql)
+    except (RuntimeError, _vps.Recusado) as e:
+        raise Falha(f"nao consegui conferir as migracoes do banco: {e}") from e
+    return [n for _, n, _, _ in novas] + div
+
+
+def main(argv=None, raiz=RAIZ, api=None, pendentes=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("ambiente", choices=list(ARQ))
     ap.add_argument("--confirmar-id")
@@ -177,6 +188,12 @@ def main(argv=None, raiz=RAIZ, api=None):
             if "bv-recepcao" in nomes and not (cfg.get("webhook", {}).get("path") and cfg.get("chatmaster", {}).get("whatsapp_id")):
                 print("producao recusada: webhook.path e chatmaster.whatsapp_id devem estar preenchidos.", file=sys.stderr)
                 return 2
+        # migracao antes do deploy (P10, 10/12): sem a tabela nova, o SQL do Falha envio N falha inteiro e a barreira do P3 cai
+        falta = [] if a.criar else (pendentes or migracoes_pendentes)(a.ambiente)
+        if falta:
+            print(f"{a.ambiente} recusada: migracao pendente no banco ({', '.join(falta)}); aplique antes com scripts/migrar.py"
+                  f" --alvo {'teste' if a.ambiente == 'integracao' else 'producao'}.", file=sys.stderr)
+            return 2
         for nome in nomes:
             arq = os.path.join(raiz, "workflows", ("sub/" + nome.replace("_", "-") if nome in subs else nome) + ".json")
             with open(arq, encoding="utf-8") as f:

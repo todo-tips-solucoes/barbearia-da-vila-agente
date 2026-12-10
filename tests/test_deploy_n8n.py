@@ -50,11 +50,35 @@ class T(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d)
 
-    def run_main(self, argv, api):
+    def run_main(self, argv, api, pendentes=lambda amb: []):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            rc = dep.main(argv, self.d, api)
+            rc = dep.main(argv, self.d, api, pendentes)
         return rc, out.getvalue(), err.getvalue()
+
+    def test_migracao_pendente_recusa_sem_tocar_no_n8n(self):  # P10, 10/12: a 0021 antes do entregar-rajada
+        api, vistos = FakeApi(), []
+        rc, _, err = self.run_main(["integracao"], api, lambda amb: vistos.append(amb) or ["0021_saidas_pendentes.sql"])
+        self.assertEqual((rc, api.chamadas, vistos), (2, [], ["integracao"]))
+        self.assertIn("0021_saidas_pendentes.sql", err)
+        self.assertIn("--alvo teste", err)
+        os.environ["BV_DEPLOY_PRODUCAO_AUTORIZADO"] = "sim"
+        api = FakeApi()
+        rc, _, err = self.run_main(["producao", "--confirmar-id", "wfP"], api, lambda amb: ["0021_x.sql"])
+        self.assertEqual((rc, api.chamadas), (2, []))
+        self.assertIn("--alvo producao", err)
+
+    def test_migracoes_pendentes_le_o_banco_do_ambiente(self):
+        import migrar
+        vistos = []
+        orig = migrar.planejar
+        migrar.planejar = lambda banco, psql: vistos.append(banco) or ([("0021", "0021_x.sql", "h", "")], ["0003_y.sql"])
+        try:
+            self.assertEqual(dep.migracoes_pendentes("integracao"), ["0021_x.sql", "0003_y.sql"])
+            self.assertEqual(dep.migracoes_pendentes("producao"), ["0021_x.sql", "0003_y.sql"])
+        finally:
+            migrar.planejar = orig
+        self.assertEqual(vistos, ["barbearia_vila_teste", "barbearia_vila"])
 
     def test_tres_deploys_um_workflow_sem_post(self):
         api = FakeApi()
