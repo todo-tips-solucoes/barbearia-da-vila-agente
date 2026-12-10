@@ -1362,9 +1362,9 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
             self.assertLess(ex["turno_timeout_s"], lk["ttl_s"])
             self.assertGreaterEqual(lk["espera_s"] * lk["tentativas"], lk["ttl_s"])
             # quem esperou a posse inteira e rodou um turno inteiro ainda cabe na execucao da recepcao
-            self.assertLessEqual(c["buffer"]["janela_s"] + lk["espera_s"] * lk["tentativas"] + ex["turno_timeout_s"], ex["timeout_s"])
+            self.assertLessEqual(c["buffer"]["janela_saudacao_s"] + lk["espera_s"] * lk["tentativas"] + ex["turno_timeout_s"], ex["timeout_s"])
             # a marca da ultima mensagem tem de durar a rajada inteira (teto) mais uma janela
-            self.assertGreaterEqual(c["redis"]["ttl"]["ultima_s"], c["buffer"]["teto_s"] + c["buffer"]["janela_s"])
+            self.assertGreaterEqual(c["redis"]["ttl"]["ultima_s"], c["buffer"]["teto_s"] + c["buffer"]["janela_saudacao_s"])
 
     def test_orcamento_de_tempo_do_agente_com_reserva(self):  # 10/12: pior caso de um turno que falha por inteiro cabe no teto do turno
         ag = next(n for n in self.rajada["nodes"] if n["name"] == "Agente")

@@ -1,4 +1,4 @@
-import glob, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
+import glob, shutil, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
 from unittest import mock
 sys.path.insert(0, "scripts")
 _sp = importlib.util.spec_from_file_location("suite_validacao", "scripts/suite-validacao.py")
@@ -202,6 +202,16 @@ class Veredito(unittest.TestCase):
     def test_turno_26s_reprova_so_o_roteiro(self):
         self.assertEqual(sv.veredito(ex(lat=(5, 33))), "reprovado")
         self.assertEqual(sv.veredito(ex(lat=(32,))), "aprovado")
+
+    def test_cumprimento_sozinho_desconta_a_janela_maior(self):
+        e = ex(lat=(40,))
+        e["turnos"][0]["folga_s"] = 15
+        self.assertEqual(sv.veredito(e), "aprovado")
+        self.assertEqual(sv.veredito(ex(lat=(40,))), "reprovado")
+        if shutil.which("node"):
+            b = sv.sa.CFG["buffer"]
+            self.assertEqual(sv.folga_saudacao("Oi, boa tarde!"), b["janela_saudacao_s"] - b["janela_s"])
+            self.assertEqual(sv.folga_saudacao("Oi, quero marcar"), 0)
 
     def test_falha_deterministica_e_infra(self):
         self.assertEqual(sv.veredito(ex(det=["K6"])), "reprovado")
@@ -452,7 +462,7 @@ class ClienteEquipe(unittest.TestCase):  # owner, 03/12: cliente do barbeiro que
     def executar(self, **roteiro):
         """`executar` de verdade, com o banco e o webhook trocados por mocks: cada fala comum vira um turno com lista de horarios."""
         r = dict(id="R46", situacao="x", criterios=[], agenda=False, **roteiro)
-        turno = lambda ex, n, corpo, rotulo, parar: ex["turnos"].append(dict(fala=rotulo, saidas=["ok"], latencia_s=1.0, turno_id="t", estado="concluido", oferta=["09:00 Pedro"]))
+        turno = lambda ex, n, corpo, rotulo, parar, folga=0: ex["turnos"].append(dict(fala=rotulo, saidas=["ok"], latencia_s=1.0, turno_id="t", estado="concluido", oferta=["09:00 Pedro"]))
         with mock.patch.object(sv, "dizer", side_effect=turno), mock.patch.object(sv, "cliente_equipe") as passo, \
                 mock.patch.object(sv.sa, "evento", return_value={}), mock.patch.object(sv.sa, "estado", return_value={"pedido": {}, "opcoes": {}}), \
                 mock.patch.object(sv.sa, "cid", return_value=None), mock.patch.object(sv.sa, "sql", side_effect=AssertionError("banco")), \

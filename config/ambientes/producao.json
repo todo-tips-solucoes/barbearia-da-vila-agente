@@ -46,6 +46,7 @@
   },
   "buffer": {
     "janela_s": 15,
+    "janela_saudacao_s": 30,
     "teto_s": 60
   },
   "lock": {
@@ -61,7 +62,7 @@
     "max_kb": 2048
   },
   "execucao": {
-    "timeout_s": 320,
+    "timeout_s": 335,
     "turno_timeout_s": 140
   },
   "agente": {
