@@ -1485,11 +1485,11 @@ console.log('graces.test.js motivos de transferencia ok');
     'pro meu filho e minha esposa leva ele', 'é pro meu neto, filho da minha filha', 'bom dia meninas, queria um horário pro meu filho', 'boa tarde meninos, tem horário hoje?',
     'quero remarcar os 3 agendamentos', 'pode cancelar os 3', 'nos 3 próximos sábados', 'quais os 3 primeiros dígitos?', 'os 3 serviços', 'pode ser às 3',
     'Queria marcar pro meu filho de 10 anos', 'Eu queria marcar pro meu filho', 'queria marcar pra mim um horário pro meu filho', 'meu filho e eu levo ele',
-    'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou',
-    // lacunas conhecidas (M11, 10/12), fixadas como estao: sem a pessoa de quem escreve e a outra juntas no vocabulario, a prova nao dispara;
-    // quem decide e o modelo e a barreira so orienta. Se a prova passar a cobrir, mover estas duas falas para `devem`
-    'nós dois, amanhã à tarde', 'meu filho e o amigo dele, sábado'];
-  for (const fala of nao) assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
+    'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou'];
+  // lacunas conhecidas (M11, 10/12), fixadas como estao: sem a pessoa de quem escreve e a outra juntas no vocabulario, a prova nao dispara;
+  // quem decide e o modelo e a barreira so orienta. Se a prova passar a cobrir, mover estas duas falas para `devem`
+  const lacunas = ['nós dois, amanhã à tarde', 'meu filho e o amigo dele, sábado'];
+  for (const fala of [...nao, ...lacunas]) assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
   assert.equal(entrada({ operacao: 'horarios_livres', data: '2026-12-08', qualquer: true, texto_cliente: fPai }).cita_duas_pessoas, undefined); // so a transferencia le a prova
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', motivo: 'duas_pessoas', cita_duas_pessoas: true }, cfg).resultado.code, 'campo_desconhecido'); // derivado, nao entra de fora
   // sem a prova e sem sinal, o motivo sozinho tambem nao transfere; com sinal (pediu a equipe, laco, oferta aceita), transfere como os outros motivos

@@ -229,7 +229,7 @@ def m9():
     def lembrete_dia(n):  # como em PROD: lembrete de 24 h e texto agendado no Chat Master, enviado ha 2 h, e nao entra em `mensagens`
         cid, i, ag = confirmacao_aberta(n)
         sa.sql(f"UPDATE mensagens_agendadas SET tipo='lembrete_dia', enviada_em=now() - interval '2 hours', previsto_para=now() - interval '2 hours' WHERE id={i}; "
-               f"DELETE FROM mensagens WHERE contato_id={cid};")
+               f"DELETE FROM mensagens WHERE contato_id={cid}; DELETE FROM propostas WHERE contato_id={cid};")
         sa.semear(n, varios, {"tipo": "cliente", "itens": [{"id": "1", "rotulo": "Um", "valor": {"idCliente": "x1", "nome": "Um", "primeiroNome": "Um"}}, {"id": "2", "rotulo": "Dois", "valor": {"idCliente": "x2", "nome": "Dois", "primeiroNome": "Dois"}}]})
         return cid, i, ag
     cid, i, ag = lembrete_dia(502)

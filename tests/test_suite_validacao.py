@@ -1,9 +1,27 @@
-import glob, importlib.util, json, os, re, sys, threading, time, unittest
+import glob, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
 from unittest import mock
 sys.path.insert(0, "scripts")
 _sp = importlib.util.spec_from_file_location("suite_validacao", "scripts/suite-validacao.py")
 sv = importlib.util.module_from_spec(_sp)
 _sp.loader.exec_module(sv)
+
+def _sem_saida(*a, **k):
+    raise AssertionError("teste unitario tentou sair para rede ou banco (M11)")
+
+
+_guardas = []
+
+
+def setUpModule():  # nenhum teste deste arquivo pode tocar o TESTE: ssh/psql e HTTP levantam erro
+    for alvo, nome in ((sv.sa._vps, "_ssh"), (urllib.request, "urlopen")):
+        _guardas.append(mock.patch.object(alvo, nome, _sem_saida))
+        _guardas[-1].start()
+
+
+def tearDownModule():
+    for g in _guardas:
+        g.stop()
+
 
 ROT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roteiros")
 
@@ -20,7 +38,7 @@ class Roteiros(unittest.TestCase):
         ids = [int(r["id"][1:]) for r in sorted(roteiros(), key=lambda r: int(r["id"][1:]))]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual([i for i in ids if i < 54], list(range(1, 54)))
-        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 71)) | {72, 76})  # plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado
+        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 71)) | {72, 76})  # plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco); R71 reservado
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -283,6 +301,7 @@ class Limpeza(unittest.TestCase):
         with mock.patch.object(sv, "checar_precondicoes", return_value=[]), mock.patch.object(sv.sa, "verificar_implantado"), \
                 mock.patch.object(sv._smoke, "carregar_env"), mock.patch.object(sv, "referencia_graces", return_value=""), \
                 mock.patch.object(sv, "rodar", return_value=[ex()]), mock.patch.object(sv, "gravar_relatorio", return_value="/tmp/x"), \
+                mock.patch.object(sv, "pendencias", return_value=[]), \
                 mock.patch.object(sv, "limpar", return_value=dict(ok=False, acao_manual="fazer X")):
             self.assertEqual(sv.main([]), 3)
 
@@ -299,10 +318,10 @@ class Relatorio(unittest.TestCase):
 
 class SmokeMensagensContatos(unittest.TestCase):
     def test_cenarios_nao_dividem_contato(self):
-        # m7 e m9 usavam o 509: o contato guarda linhas e mensagens do cenario anterior (so cai no fim) e o m9 do smoke completo levava ~41 s
+        # m7 e m9 usavam o 509: o contato guardava a proposta pendente da recusa do m7 (so cai no fim), o 'Sim' do m9 ia ao agente e o passo levava ~41 s
         src = open("scripts/smoke-mensagens.py", encoding="utf-8").read()
         usados = {}
-        for nome in ("m1", "m2", "m3", "m4", "m6", "m7", "m8", "m9", "m10"):
+        for nome in re.findall(r"^def (m\d+)\(\):", src, re.M):
             corpo = re.search(rf"^def {nome}\(\):\n(.*?)(?=^def |^CENARIOS)", src, re.S | re.M).group(1)
             for n in set(re.findall(r"\b(50\d|51\d)\b", corpo)):
                 usados.setdefault(n, []).append(nome)
