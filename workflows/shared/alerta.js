@@ -18,8 +18,10 @@ function bvAlertaConexao(resp, whatsappId) {
 // 2026-11-22); sem isso, 12 horas fora davam 12 alertas de lembrete. Quando a conexao volta, as listas perdidas na janela ainda contam.
 // reservas: turnos da janela de repetir_min que o modelo de reserva atendeu (agente|modelo_reserva; ausente = nao avaliado); alerta ja com
 // cfg.reserva_limiar delas: o principal pode estar fora e ninguem saberia (owner, 2026-12-10).
+// vencidos: respostas cujo reenvio conferido (P10) venceu sem entrega na janela de repetir_min (falhas_agente reenvio_vencido; ausente = nao
+// avaliado); alerta ja com cfg.reenvio_limiar: a equipe recebeu a nota interna no chamado e o cliente segue sem a resposta.
 // -> [{tipo, texto, reserva}]. reserva: a conexao da loja esta fora, entao TODO alerta desta rodada sai pela conexao reserva.
-function bvAlertaDecidir(falhas, cfg, conexao, lembretes, envios, reservas) {
+function bvAlertaDecidir(falhas, cfg, conexao, lembretes, envios, reservas, vencidos) {
   const fora = conexao != null && conexao !== 'CONNECTED';
   const out = [];
   if (fora) out.push({ tipo: 'whatsapp', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: o WhatsApp da loja está fora do ar no Chat Master (estado: ${conexao}). Os clientes ficam sem resposta até reconectar.` });
@@ -27,11 +29,12 @@ function bvAlertaDecidir(falhas, cfg, conexao, lembretes, envios, reservas) {
   else if (Number(falhas) >= cfg.limiar) out.push({ tipo: 'agente', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${falhas} falhas do agente nos últimos ${cfg.janela_min} min. Pode ser cota ou gasto da OpenAI.` });
   if (!fora && Number(lembretes) >= 1) out.push({ tipo: 'lembrete', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(lembretes)} lembrete(s) de 24 h não saíram nos últimos ${cfg.repetir_min} min. Confira o n8n (bv-mensagens) e o Chat Master.` });
   if (!fora && envios && Number(envios.total) >= cfg.envio_limiar) out.push({ tipo: 'envio', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(envios.total)} resposta(s) do agente não chegaram ao cliente nos últimos ${cfg.repetir_min} min, ${Number(envios.escrita)} em turno com escrita na agenda. Confira o Chat Master e os atendimentos.` });
+  if (vencidos != null && Number(vencidos) >= cfg.reenvio_limiar) out.push({ tipo: 'reenvio', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(vencidos)} resposta(s) do agente não foram entregues nem reenviadas nos últimos ${cfg.repetir_min} min (o reenvio venceu). A nota interna com o texto está no chamado.` });
   if (reservas != null && Number(reservas) >= cfg.reserva_limiar) out.push({ tipo: 'modelo_reserva', texto: `[Barbearia da Vila ${cfg.rotulo}] Alerta: ${Number(reservas)} turno(s) do agente rodaram no modelo de reserva nos últimos ${cfg.repetir_min} min. O modelo principal pode estar recusando ou fora do ar na OpenAI.` });
   return out.map((a) => ({ ...a, reserva: fora }));
 }
 
-// envio e modelo_reserva: 1 min de folga na repeticao, para o atraso de milissegundos de uma rodada nao empurrar a falha para fora da janela de leitura (repetir_min).
+// envio, reenvio e modelo_reserva: 1 min de folga na repeticao, para o atraso de milissegundos de uma rodada nao empurrar a falha para fora da janela de leitura (repetir_min).
 // estado: staticData do workflow ({ultimo: {tipo: ms}, whatsappVoltou}). Repete o mesmo tipo so depois de repetir_min.
 // WhatsApp fora do ar: um alerta por queda (owner, 2026-11-22: a conexao pode ficar fora por decisao dele); so volta a
 // alertar depois de a conexao ser vista no ar de novo (conexao: bvAlertaConexao desta rodada).
@@ -40,7 +43,7 @@ function bvAlertaFiltrar(alertas, estado, agoraMs, cfg, conexao) {
   if (conexao === 'CONNECTED') estado.whatsappVoltou = true;
   return alertas.filter((a) => {
     const t = estado.ultimo[a.tipo];
-    if (t && (agoraMs - t < cfg.repetir_min * 60000 - (a.tipo === 'envio' || a.tipo === 'modelo_reserva' ? 60000 : 0) || (a.tipo === 'whatsapp' && !estado.whatsappVoltou))) return false;
+    if (t && (agoraMs - t < cfg.repetir_min * 60000 - (a.tipo === 'envio' || a.tipo === 'modelo_reserva' || a.tipo === 'reenvio' ? 60000 : 0) || (a.tipo === 'whatsapp' && !estado.whatsappVoltou))) return false;
     estado.ultimo[a.tipo] = agoraMs;
     if (a.tipo === 'whatsapp') estado.whatsappVoltou = false;
     return true;

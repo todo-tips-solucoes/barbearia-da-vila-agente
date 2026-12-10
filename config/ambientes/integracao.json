@@ -298,6 +298,7 @@
     "falhas_agente_limiar": 3,
     "modelo_reserva_limiar": 5,
     "envio_falhou_limiar": 1,
+    "reenvio_vencido_limiar": 1,
     "janela_min": 10,
     "repetir_min": 60,
     "reserva": {
@@ -350,6 +351,15 @@
     ],
     "resposta_max_min": 720,
     "apos_min_urgente": 20
+  },
+  "reenvio": {
+    "ativo": true,
+    "validade_min": 5,
+    "varredura_min": 1,
+    "max_tentativas": 3,
+    "reserva_min": 2,
+    "max_por_varredura": 5,
+    "retencao_dias": 7
   },
   "taxa": {
     "max_por_minuto": 30
