@@ -639,9 +639,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'mensagem', 'mensagem|graces_confirmacao', 'confirmar_junto', $1::text, $2::int, $3::bigint WHERE $2::int NOT BETWEEN 200 AND 299 AND $2::int <> 409 RETURNING 1",
+        "query": "INSERT INTO falhas_agente (tipo, motivo, operacao, code, status_http, contato_id) SELECT 'mensagem', 'mensagem|graces_confirmacao', 'confirmar_junto', $1::text, $2::int, $3::bigint WHERE ($2::int NOT BETWEEN 200 AND 299 AND $2::int <> 409) OR ($2::int BETWEEN 200 AND 299 AND $4::boolean) RETURNING 1",
         "options": {
-          "queryReplacement": "={{ [$json.statusCode ? 'HTTP_' + $json.statusCode : 'SEM_RESPOSTA', Number($json.statusCode || 0), $('Desfecho').first().json.contato_id] }}"
+          "queryReplacement": "={{ [$json.statusCode ? 'HTTP_' + $json.statusCode : 'SEM_RESPOSTA', Number($json.statusCode || 0), $('Desfecho').first().json.contato_id, !!($json.body && $json.body.sucesso === false)] }}"
         }
       },
       "id": "607c1998-e745-52a3-adeb-79c2f5280ab2",
