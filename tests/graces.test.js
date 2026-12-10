@@ -4179,7 +4179,14 @@ console.log('graces.test.js segunda analise ok');
   for (const outro of [{ idProfissional: 'pedro' }, { idServico: 'sv-barba' }, { horaInicio: `${D}T15:00:00` }]) assert.equal(passo(reval, [ok({ horarios: ['15:20'] }), ok([{ ...meu, ...outro }]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
   // so no caminho direto: na fase 2 de sempre (sim ao resumo) o horario tomado segue reofertando
   const f2n = g.bvGPlano(ent({ toque: undefined, id_opcao_horario: undefined, proposta_id: '33333333-3333-4333-8333-333333333333', texto_cliente: 'sim' }), { pedido: ped(), proposta: { id: '33333333-3333-4333-8333-333333333333', acao: 'agendar', dados: reval.st.meta.proposta.dados } }, c);
-  assert.equal(passo(f2n, [ok({ horarios: ['15:20'] }), ok([meu]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
+  // (M02) fora do toque o agendamento do proprio cliente nesse inicio, barbeiro e servico e "ja marcado", sem POST; o dos outros segue reofertando
+  const jm = passo(f2n, [ok({ horarios: ['15:20'] }), ok([meu]), ok({ horarios: [] })]).final;
+  assert.deepEqual([jm.resultado.code, jm.resultado.ok, jm.resultado.opcoes], ['ja_marcado', false, undefined]);
+  // o 174868: o horario esta ocupado por agendamento dele de OUTRO servico (a Graces ja o tem como tomado): tambem e "ja marcado", com servico e barbeiro da agenda
+  const jo = passo(f2n, [ok({ horarios: [] }), ok([{ ...meu, idServico: 'sv-barba', descricaoServico: 'barba' }]), ok({ horarios: [] })]).final;
+  assert.deepEqual([jo.resultado.code, jo.resultado.opcoes], ['ja_marcado', undefined]);
+  assert.match(jo.resultado.orientacao, /barba/);
+  for (const outro of [{ idProfissional: 'pedro' }, { horaInicio: `${D}T15:00:00` }]) assert.equal(passo(f2n, [ok({ horarios: ['15:20'] }), ok([{ ...meu, ...outro }]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
 
   // 5b) rede contra o duplicado com a agenda relida NA HORA de gravar (os futuros do pedido podem estar vazios por falha de leitura na
   // identificacao, ou velhos): outro agendamento futuro do cliente, ou agenda nao lida -> nenhum POST; os futuros sao atualizados e a
@@ -4218,8 +4225,18 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual([seqN.reqs.length, passo(seqN, SEQ_LIVRE).reqs[0].m], [4, 'POST']);
 
   // 6) a prova e do codigo: id diferente do tocado, oferta diferente (em), oferta de outro tipo ou sem carimbo -> resumo
-  assert.deepEqual(resumo(plano({ toque: `2@${EM}` })), HOJE);
-  assert.deepEqual(resumo(plano({ id_opcao_horario: '2' })), HOJE);
+  // (M02) toque da oferta atual em OUTRO horario que o id pedido: recusa com orientacao, sem resumo, sem proposta e sem escrita
+  const rec = plano({ toque: `2@${EM}` });
+  assert.equal(rec.reqs, undefined);
+  assert.deepEqual([rec.final.resultado.code, rec.final.resultado.aguardando_confirmacao, !!(rec.final.efeitos || {}).proposta_nova], ['toque_outro_horario', undefined, false]);
+  assert.match(rec.final.resultado.orientacao, /id 2\)/);
+  assert.equal(rec.final.efeitos.falha.motivo, 'graces|toque_outro_horario'); // fica registro da barreira (como mesmo_servico)
+  // a oferta de sequencia tem a mesma barreira (antes da proposta agendar_conjunto)
+  const sqo = { tipo: 'sequencia', em: EM, itens: ['1', '2'].map((id) => ({ id, rotulo: `1${id}:00`, valor: { data: D, itens: [{ idServico: 'sv-corte', servico: 'corte adulto', idProfissional: 'kiel', apelido: 'Kiel', hora: `1${id}:00`, minutos: 40, valor: 90 }] } })) };
+  const rs = plano({ id_opcao_horario: '2', toque: `1@${EM}` }, { opcoes: sqo });
+  assert.deepEqual([rs.reqs, rs.final.resultado.code], [undefined, 'toque_outro_horario']);
+  assert.equal(plano({ id_opcao_horario: '2' }).final.resultado.code, 'toque_outro_horario'); // o modelo trocou o id: nunca resume outro horario
+  assert.deepEqual(resumo(plano({ id_opcao_horario: '2', toque: undefined })), HOJE); // sem toque o id do modelo segue pelo resumo
   assert.deepEqual(resumo(plano({ toque: '1@2026-12-04T14:00:00.000Z' })), HOJE);
   assert.deepEqual(resumo(plano({ toque: '1@undefined' }, { opcoes: { ...of, em: undefined } })), HOJE);
   // meus_agendamentos no meio trocou a oferta: o horario ainda resolve pelo pedido (horarios_oferta), mas a oferta atual nao e a tocada

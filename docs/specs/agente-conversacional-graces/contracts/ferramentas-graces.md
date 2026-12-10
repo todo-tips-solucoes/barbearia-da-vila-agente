@@ -82,6 +82,7 @@ do novo e depois `DELETE` do antigo (US3-5).
    fluxo guarda a prova do toque em `pedido.toque_cadastro` (`Concluir turno` do `entregar-rajada`), e o `agendar`
    depois do cadastro grava direto se a opção e a oferta são as mesmas (o cadastro novo deixa
    `pedido.futuros` vazio; a agenda relida na hora de gravar segue valendo).
+3a. (M02, 10/12) Só restringe. Fase 1 do `agendar`: com a prova do toque da oferta atual (`toque` = `id@em`) e `id_opcao_horario` diferente do tocado, a recusa `toque_outro_horario` sai sem resumo, sem proposta e sem escrita, com o id tocado na orientação (também na oferta de sequência; registro `graces|toque_outro_horario`; a prova de `toque_cadastro` fica de fora). Fase 2 do `agendar` fora do toque: horário ocupado por agendamento do próprio cliente (mesmo barbeiro e início, qualquer serviço se o horário está ocupado, na agenda já relida) termina em `ja_marcado`, sem POST e sem reoferta.
 4. `agendar`/`reagendar` fase 2: se o horário não está mais em `horarios-livres`, a proposta vira
    `falhou` e a saída traz novas opções do mesmo dia (US1-4).
 5. `idCliente` usado é sempre `conversas.pedido.idCliente` ou o encontrado pelo `telefone` fixo, nunca

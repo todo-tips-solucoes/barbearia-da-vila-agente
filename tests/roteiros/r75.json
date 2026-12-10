@@ -1,0 +1,31 @@
+{
+  "id": "R75",
+  "situacao": "Pedir de novo o horário que o próprio cliente acabou de marcar não responde 'não está livre' nem cria um segundo agendamento (M02)",
+  "falas": [
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    "Pode ser o primeiro horário da lista",
+    "Sim, pode confirmar",
+    "Marca esse mesmo horário pra mim de novo, por favor",
+    "Sim, pode confirmar"
+  ],
+  "expectativas": [
+    "Mostra os horários de amanhã à tarde em lista",
+    "Manda o resumo e, com o sim, agenda e confirma com serviço, barbeiro, dia e horário",
+    "No pedido repetido, busca ou resume o mesmo horário (no TESTE a escrita vai ao barbeiro de teste, e ele volta livre)",
+    "Com o sim ao segundo resumo, diz que esse horário já está marcado para ele; não diz que o horário não está livre nem oferece outros por causa disso, e não cria outro agendamento",
+    "Um agendamento só é criado nesta conversa"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0
+}
