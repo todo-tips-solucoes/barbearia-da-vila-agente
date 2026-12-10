@@ -870,6 +870,15 @@ def barbeiros_de_costume(itens, n, humanos=()):
     return [(e["apelido"], e["n"]) for e in rank], ultima or next((e["humano"] for e in topo if e["humano"]), None), len(validas)
 
 
+def inicios_livres(grade, ocup):
+    """Inicios que o agente oferece: a propria bvgLivre (workflows/shared/graces.js) por node, sem segunda copia da regra em Python.
+    ocup = corpo de GET /agenda/horarios ou None (sem ele vale so a grade, como no agente)."""
+    js = "const{bvgLivre}=require(process.argv[1]);const[g,o]=JSON.parse(require('fs').readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(bvgLivre(g,o).inicios))"
+    r = subprocess.run(["node", "-e", js, os.path.join(RAIZ, "workflows", "shared", "graces.js")],
+                       input=json.dumps([grade, {"status": 200, "body": ocup} if ocup is not None else None]), capture_output=True, text=True, timeout=30, check=True)
+    return json.loads(r.stdout)
+
+
 def referencia_graces(get=None):
     """Fonte do K4/K6 da avaliadora (so leitura na Graces): servicos e precos, barbeiros reais, o nome do barbeiro de teste, funcionamento e a config loja."""
     get = get or sa.graces_get
@@ -901,7 +910,15 @@ def referencia_graces(get=None):
         base += [x for x in ss if x.get("idServico") in {v["idServico"] for v in visita} and x not in base]  # R11 reprovou 3x (26/11): o agente propoe repetir o ultimo servico e fala do horario dele
         for s in base:
             ps = [p for p in get(f"/servicos/profissionais?idServico={s['idServico']}") if p.get("idProfissional") not in humanos | {sa.TESTE_ID}]
-            livres = {str(p.get("apelido", "")).strip(): get(f"/agenda/horarios-livres?idServico={s['idServico']}&idProfissional={p['idProfissional']}&data={amanha}").get("horarios", []) for p in ps}
+            livres = {}
+            for p in ps:  # 10/12 (K4 do 13:10 do Pedro): a grade sozinha nao tem os inicios que o agente soma (fim das ocupacoes); so leitura
+                qs = f"idServico={s['idServico']}&idProfissional={p['idProfissional']}&data={amanha}"
+                grade = get(f"/agenda/horarios-livres?{qs}")
+                try:
+                    ocup = get(f"/agenda/horarios?{qs}")
+                except Exception:  # noqa: BLE001 - sem ocupacoes vale so a grade, como no agente
+                    ocup = None
+                livres[str(p.get("apelido", "")).strip()] = inicios_livres(grade, ocup)
             partes.append(f"Horarios livres em {amanha} para {s.get('descricaoAgenda')} (so este dia e servico; outros dias e servicos nao constam aqui e nao sao invencao): " + json.dumps(livres, ensure_ascii=False))
     except Exception:  # noqa: BLE001 - dia fechado ou Graces fora: a avaliadora fica sem disponibilidade
         pass
