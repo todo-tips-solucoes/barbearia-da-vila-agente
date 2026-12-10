@@ -1475,7 +1475,11 @@ console.log('graces.test.js motivos de transferencia ok');
     // camada estendida (D2): parentes novos, plurais, "N cadeiras", "N pessoas", "para os N", par ligado
     'os meus filhos 2 cadeiras', 'para meu marido e meu filho', 'para os 3, vc tem horário?', 'meus dois filhos', 'pro meu filho e pro meu sobrinho',
     'horário para 3 pessoas', 'pros 3', 'corte pra minha esposa + meu filho', 'eu e meu marido amanhã', 'pro meu enteado e meu filho', 'meu filho de 8 e o de 12',
-    'queria horário pros meus netos', 'meu marido e meu filho, sexta à tarde', 'preciso de duas cadeiras amanhã', 'tem horário para os dois?'];
+    'queria horário pros meus netos', 'meu marido e meu filho, sexta à tarde', 'preciso de duas cadeiras amanhã', 'tem horário para os dois?',
+    // D9 (10/12): "nos dois" sem acento e colega com "dele/dela"
+    'nós dois, amanhã à tarde', 'meu filho e o amigo dele, sábado', 'pra nós dois', 'nós 2', 'nós dois amanhã à tarde', 'pra nós dois às 15h', 'meu filho e um amigo',
+    'minha filha e a amiga dela', 'meu filho e o primo dele', 'meu filho e o irmão dele',
+    'Oi! Queria marcar corte juvenil pro meu filho e o amigo dele amanhã à tarde, um corte pra cada, pode ser com qualquer barbeiro'];
   for (const fala of devem) {
     assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, true, fala);
     recusaDuas(tr({ motivo: 'duas_pessoas', texto_cliente: fala, sinais: sinaisDe(fala) })); // com a prova e sem sinal: orienta a marcar, nao transfere
@@ -1485,10 +1489,12 @@ console.log('graces.test.js motivos de transferencia ok');
     'pro meu filho e minha esposa leva ele', 'é pro meu neto, filho da minha filha', 'bom dia meninas, queria um horário pro meu filho', 'boa tarde meninos, tem horário hoje?',
     'quero remarcar os 3 agendamentos', 'pode cancelar os 3', 'nos 3 próximos sábados', 'quais os 3 primeiros dígitos?', 'os 3 serviços', 'pode ser às 3',
     'Queria marcar pro meu filho de 10 anos', 'Eu queria marcar pro meu filho', 'queria marcar pra mim um horário pro meu filho', 'meu filho e eu levo ele',
-    'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou'];
-  // lacunas conhecidas (M11, 10/12), fixadas como estao: sem a pessoa de quem escreve e a outra juntas no vocabulario, a prova nao dispara;
-  // quem decide e o modelo e a barreira so orienta. Se a prova passar a cobrir, mover estas duas falas para `devem`
-  const lacunas = ['nós dois, amanhã à tarde', 'meu filho e o amigo dele, sábado'];
+    'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou',
+    'nós dois vamos pensar', 'nós dois podemos ir amanhã?', 'eu e você', 'meu filho', 'pode ser nos dois dias', 'nos dois horários', 'nos dois primeiros horários',
+    'nos 20 de dezembro', 'meu filho e a mãe dele', 'meu filho e o tio dele', 'meu filho e o avô dele', 'meu filho e o amigo vai levar', 'tenho um filho e uma filha', 'o amigo do meu filho'];
+  // lacunas conhecidas (D9, 10/12), fixadas como estao: a prova nao dispara; quem decide e o modelo e a barreira so orienta.
+  // Se a prova passar a cobrir, mover para `devem`
+  const lacunas = ['eu e um amigo, sábado', 'nós dois às 15h', 'nós dois queremos cortar amanhã', 'meu filho e os amigos dele', 'meu filho e o coleguinha dele'];
   for (const fala of [...nao, ...lacunas]) assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
   assert.equal(entrada({ operacao: 'horarios_livres', data: '2026-12-08', qualquer: true, texto_cliente: fPai }).cita_duas_pessoas, undefined); // so a transferencia le a prova
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', motivo: 'duas_pessoas', cita_duas_pessoas: true }, cfg).resultado.code, 'campo_desconhecido'); // derivado, nao entra de fora
@@ -1519,6 +1525,9 @@ console.log('graces.test.js motivos de transferencia ok');
   const dO = tr({ motivo: 'outra_pessoa', texto_cliente: 'para meu marido e meu filho', sinais: sinaisDe('para meu marido e meu filho') });
   recusaDuas(dO);
   assert.equal(dO.efeitos.pedido, undefined); // nenhuma marca de pediu_numero
+  const dO3 = tr({ motivo: 'outra_pessoa', texto_cliente: 'meu filho e o amigo dele, sábado', sinais: sinaisDe('meu filho e o amigo dele, sábado') });
+  recusaDuas(dO3);
+  assert.equal(dO3.efeitos.pedido, undefined);
   const dO2 = tr({ motivo: 'outra_pessoa', texto_cliente: 'quero marcar pro meu marido', sinais: sinaisDe('quero marcar pro meu marido') });
   assert.equal(dO2.resultado.code, 'peca_o_numero_do_cadastro');
   assert.deepEqual(passou(tr({ motivo: 'outra_pessoa', texto_cliente: 'para meu marido e meu filho', sinais: JSON.stringify({ pediu_equipe: true }) })), ['encaminhar_equipe', true, true]); // com o pedido da equipe, transfere
@@ -1539,7 +1548,7 @@ console.log('graces.test.js motivos de transferencia ok');
     'vocês cortam cabelo de crianças?', 'obrigada, meus filhos adoraram', 'tenho dois filhos mas hoje é só pro mais velho'])
     assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
   // paridade: o que BVG_OUTRA_PESSOA cita (singular) e o que o plural cita esta na lista unica de parentes
-  for (const w of ['filho', 'filha', 'sobrinho', 'neta', 'pai', 'irmao', 'amiga']) assert.equal(new RegExp(`^${g.BVG_PAR_BASE}$`).test(w), true, w);
+  for (const w of ['filho', 'filha', 'sobrinho', 'neta', 'pai', 'irmao', 'amiga', 'amigo', 'prima']) assert.equal(new RegExp(`^${g.BVG_PAR_BASE}$`).test(w), true, w);
   for (const w of ['filhos', 'sobrinhas', 'netos', 'amigos']) assert.equal(new RegExp(`^${g.BVG_PAR_PLURAL}$`).test(w), true, w);
   // ja pediu o numero (turno anterior): a prova no turno seguinte nao desfaz a transferencia prometida
   {
