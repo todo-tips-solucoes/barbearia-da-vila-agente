@@ -20,7 +20,7 @@ class Roteiros(unittest.TestCase):
         ids = [int(r["id"][1:]) for r in sorted(roteiros(), key=lambda r: int(r["id"][1:]))]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual([i for i in ids if i < 54], list(range(1, 54)))
-        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72})  # plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado
+        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72})  # plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 = silencio por mensagem (P9)
 
     def test_criterios_validos(self):
         for r in roteiros():

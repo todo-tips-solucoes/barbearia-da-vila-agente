@@ -57,7 +57,7 @@ SEGREDOS = ("CHATMASTER_TOKEN_TESTE", "OPENAI_API_KEY", "OPENAI_API_KEY_TESTE", 
 # (dec: evita colisao e limpeza cruzada entre os dois smokes; >= 520 e o telefone do cliente de teste)
 CONTATOS_LIVRES = [*range(510, 520), *range(490, 500), *range(480, 490), *range(470, 480)]
 FILA_HUMANA = sa.CFG["handoff"]["setor_id"]
-FILA_AGENTE = 1  # a mesma que o smoke-agente.evento() usa para o chamado do agente
+FILA_AGENTE = sa.FILA_AGENTE
 FILA_AGENDA = 520
 # R58 (nome do contato, D5): contato simulado da conta do Chat Master do TESTE, criado na medicao da F2 (07/12; a API nao apaga contato).
 # O id dele e o unico de teste.contato_nome_ids: o TESTE nao troca o nome de nenhum outro contato.
@@ -337,7 +337,7 @@ def equipe(ex, n, texto, parar, aparelho=False):
     ident = int(time.time() * 1000)
     fila = FILA_AGENTE if aparelho else FILA_HUMANA
     b.update(sender=sa.tel(n), token_origin=sa.TOKEN, queueId=fila)
-    b["mensagem"].update(body=texto, id=ident, queueId=fila, **({"fromApp": True} if aparelho else {}))
+    b["mensagem"].update(body=texto, id=ident, queueId=fila, **({"fromApp": True, "userId": None} if aparelho else {}))
     s, _ = sa.post(b)
     if s != 200 or not _esperar(f"SELECT 1 FROM mensagens WHERE contato_id={sa.cid(n)} AND mensagem_id_canal = 'equipe-{ident}';", 20):
         raise InfraTurno(f"mensagem da equipe nao foi registrada (HTTP {s})")

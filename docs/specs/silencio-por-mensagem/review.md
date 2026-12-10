@@ -16,7 +16,9 @@ Segurança: o token do webhook continua sendo conferido antes de tudo; o registr
 
 ## Pergunta ao owner (decisão de produto)
 
-"Remarcar" do lembrete com o contato segurado pela equipe: a resposta ao lembrete por lista (sim, não, remarcar, cancelar mesmo) passa pelo `bv-confirmacao` e não depende da fila; mas o texto que o cliente escrever depois ("remarca para sábado") fica calado enquanto a equipe segura o contato. Recomendação: quem responde é a equipe (ela já está na conversa e o contato só fica segurado por até 60 min sem interação). Alternativa, mais cara: soltar o contato quando a mensagem do cliente for resposta a uma lista de lembrete. Segue a recomendação se o owner não disser o contrário.
+"Remarcar" e "Cancelar mesmo" do lembrete com o contato segurado pela equipe: so o sim e o nao (ids `bvc:<id>:s|n`) passam pelo `bv-confirmacao`. O toque em "Remarcar" ou "Cancelar mesmo" volta ao agente como texto igual ao titulo (`bvMReconhecer` so aceita `bvc:`) e o `Decidir silencio` cala pelo `contatos.fila_id`: o proprio toque fica sem resposta (o agendamento segue na Graces e o chamado nao aparece na fila humana do painel). Duas saidas, para o owner: (a) a equipe responde, com aviso a ela; (b) o toque numa lista de decisao do lembrete solta o contato (mais cara). Sem decisao, a chave fica desligada em PROD; cobrir com teste o caminho escolhido antes de liga-la.
+
+Achado da revisao adversarial (10/12), a decidir com o owner: o `R28` ("quando a conversa volta, responde o preco") devolve o chamado da fila humana para a do agente. Agora a marca vence em `handoff.encerrar_apos_min` (`fila_interacao_em`), mas dentro do prazo o contato segue segurado e o R28 reprova no TESTE com a chave ligada. Ajustar o R28 (ou aceitar que a D13 vale tambem aí) antes de publicar no TESTE.
 
 ## Nós a validar pela sessão principal
 

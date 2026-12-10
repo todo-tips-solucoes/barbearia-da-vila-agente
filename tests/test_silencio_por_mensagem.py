@@ -28,6 +28,7 @@ class SilencioPorMensagem(unittest.TestCase):
     def setUpClass(cls):
         cls.nome = "bvp9-" + uuid.uuid4().hex[:8]
         subprocess.run(["docker", "run", "-d", "--rm", "--name", cls.nome, "-e", "POSTGRES_PASSWORD=x", "-e", "POSTGRES_DB=t", IMG], check=True, capture_output=True)
+        cls.addClassCleanup(subprocess.run, ["docker", "stop", cls.nome], capture_output=True)  # morre mesmo se a migracao falhar
         for _ in range(60):
             if subprocess.run(["docker", "exec", cls.nome, "pg_isready", "-U", "postgres", "-d", "t"], capture_output=True).returncode == 0 and \
                subprocess.run(["docker", "exec", cls.nome, "psql", "-U", "postgres", "-d", "t", "-Atc", "select 1"], capture_output=True).returncode == 0:
@@ -35,10 +36,6 @@ class SilencioPorMensagem(unittest.TestCase):
             subprocess.run(["sleep", "1"])
         for f in sorted(glob.glob(os.path.join(RAIZ, "db", "migrations", "*.sql"))):
             cls.sql(open(f, encoding="utf-8").read())
-
-    @classmethod
-    def tearDownClass(cls):
-        subprocess.run(["docker", "stop", cls.nome], capture_output=True)
 
     @classmethod
     def sql(cls, s):
@@ -56,7 +53,7 @@ class SilencioPorMensagem(unittest.TestCase):
         return self.sql(f"PREPARE q AS {self.no(wf, nome)}; EXECUTE q({','.join(_lit(a) for a in args)}); DEALLOCATE q;")
 
     def cliente(self, tel, fila, flag):
-        self.run_q("bv-recepcao", "Upsert contato", [tel, 1, None, fila, H, flag])
+        self.run_q("bv-recepcao", "Upsert contato", [tel, 1, None, fila, H, flag, 60])
 
     def equipe(self, tel, id_, flag, aparelho=False, texto="oi da equipe"):
         return self.run_q("bv-recepcao", "Registrar equipe", [tel, H, id_, texto, 9, flag, aparelho])
@@ -79,6 +76,28 @@ class SilencioPorMensagem(unittest.TestCase):
         self.assertEqual(self.estado("551"), f"{H}|cliente")
         self.cliente("551", A, False)  # chave desligada: como antes
         self.assertEqual(self.estado("551"), f"{A}|-")
+
+    def test_marca_vence_com_o_prazo_e_chamado_que_volta_da_fila_humana_real(self):
+        self.cliente("558", A, True)
+        self.sql("UPDATE contatos SET fila_id = %d, fila_ultima_de = 'equipe', fila_interacao_em = now() WHERE telefone='558'" % H)
+        self.cliente("558", A, True)  # dentro do prazo (60 min): segura
+        self.assertEqual(self.estado("558"), f"{H}|cliente")
+        self.sql("UPDATE contatos SET fila_interacao_em = now() - interval '61 minutes' WHERE telefone='558'")
+        self.cliente("558", A, True)  # marca vencida (e contato sem ticket no vigia): libera o agente
+        self.assertEqual(self.estado("558"), f"{A}|-")
+
+    def test_aparelho_ate_5_s_com_contato_ja_segurado_conta(self):
+        self.cliente("559", A, True)
+        self.equipe("559", "b1", True, True)  # segura (sem entrada recente)
+        self.entrada("559", "in-9")
+        self.equipe("559", "b2", True, True, "outra fala")  # o contato ja esta na fila humana: nao e ausencia
+        self.assertEqual(self.sql("SELECT count(*) FROM mensagens WHERE mensagem_id_canal = 'equipe-b2'"), "1")
+
+    def test_fala_da_equipe_sem_texto_renova_a_fila_humana_com_a_chave(self):
+        self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('560',1,{H},'cliente',now()-interval '30 minutes')")
+        self.run_q("bv-recepcao", "Registrar equipe", ["560", H, None, None, 9, True, False])
+        self.assertEqual(self.estado("560"), f"{H}|equipe")
+        self.assertEqual(self.sql("SELECT fila_interacao_em > now() - interval '1 minute' FROM contatos WHERE telefone='560'"), "t")
 
     def test_evento_repetido_nao_renova_a_fila(self):
         self.cliente("552", A, True)
@@ -113,6 +132,7 @@ class SilencioPorMensagem(unittest.TestCase):
         for i in range(1, 8):
             self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('56{i}',{100 + i},{H},'cliente',now()-interval '{70 + i} min')")
         self.sql("INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone IN ('566','567')")
+        self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-v'||id,'saida','texto','oi',now()-interval '80 min' FROM contatos")
         def rodada(flag):
             out = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag])
             return [l.split("|")[1] for l in out.splitlines()]
@@ -121,18 +141,18 @@ class SilencioPorMensagem(unittest.TestCase):
         self.assertEqual(len({"566", "567"} & set(self.sql(f"SELECT telefone FROM contatos WHERE ticket_id IN ({','.join(com)})").split())), 1)
         self.assertEqual(len(rodada(False)), 1)  # chave desligada: 1 por rodada para quem tem o cliente por ultimo, como antes
 
-    def test_encerramento_so_devolve_retorno_de_transferencia_aberta(self):
-        for flag, esperado in ((True, ["572"]), (False, ["571", "572"])):
-            self.sql("TRUNCATE contatos CASCADE;")
-            for t in ("571", "572"):
-                self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('{t}',1,{H},'cliente',now())")
-            self.sql("INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone='572'")
-            achados = []
-            for t in ("571", "572"):
-                cid = int(self.sql(f"SELECT id FROM contatos WHERE telefone='{t}'"))
-                if self.run_q("bv-vigia", "Gravar encerramento", [cid, 200, "cliente", H, False, "[]", flag]).count("|") >= 2:
-                    achados.append(t)
-            self.assertEqual(achados, esperado, flag)
+    def test_retorna_so_com_transferencia_aberta_ou_equipe_que_nunca_falou(self):
+        for t, hf, fala, retorna in (("571", False, True, False), ("572", True, True, True), ("573", False, False, True)):
+            self.sql("TRUNCATE contatos CASCADE;")  # um por vez: 1 retorno por rodada
+            self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('{t}',{t},{H},'cliente',now()-interval '70 min')")
+            if hf:
+                self.sql(f"INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone='{t}'")
+            if fala:
+                self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-r{t}','saida','texto','oi',now()-interval '80 min' FROM contatos WHERE telefone='{t}'")
+            l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True]).split("|")
+            self.assertEqual(l[5], "t" if retorna else "f", t)
+            r = self.run_q("bv-vigia", "Gravar encerramento", [int(l[0]), 200, "cliente", H, False, "[]", retorna])  # mesmo retorna
+            self.assertEqual(bool(r), retorna, t)
 
 
 if __name__ == "__main__":
