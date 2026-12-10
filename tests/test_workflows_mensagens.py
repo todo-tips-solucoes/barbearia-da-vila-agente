@@ -834,6 +834,8 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("AND motivo = 'barbeiro_humano' RETURNING contato_id", mq["query"])
         self.assertNotIn("$2", mq["query"])
         self.assertNotIn("alwaysOutputData", nos["Marcar reaviso"])
+        # o n8n (ordem v1) roda primeiro a saida mais alta do canvas: o ramo novo fica abaixo, para o fluxo ja provado (encerrar) rodar antes
+        self.assertGreater(nos["Marcar reaviso"]["position"][1], nos["Encerrar atendimento"]["position"][1])
         self.assertIn("bvMAvisoEquipe(", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertIn("{{BV:textos.aviso_equipe}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertTrue(p["query"].endswith(") z WHERE z.ordem <= CASE WHEN z.retorna THEN 1 ELSE 5 END ORDER BY z.ordem"))

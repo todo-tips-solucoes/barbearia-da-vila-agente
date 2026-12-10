@@ -940,7 +940,7 @@ console.log('graces.test.js ultimo atendimento ok');
   rj = g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), { pedido: { idCliente: 'c1' } }, cj).final;
   assert.equal(rj.resultado.code, 'encaminhar_equipe');
   assert.equal(rj.efeitos.pedido.handoff, true);
-  assert.equal(rj.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_humano');
+  assert.equal(rj.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_equipe'); // so a palavra do modelo: sem prova, nao e barbeiro_humano (M14)
   { // Cliente do barbeiro so da equipe (owner, 03/12; pedido.ultimo.humano): horario NOVO e com a equipe, por barreira em codigo, na
     // busca (nenhuma chamada a agenda), na fase 1 e na fase 2. Remarcar e cancelar o que existe e as consultas seguem. Sem
     // ultimo.humano, nada muda: cada caso roda tambem com o cliente comum, e o que ele recebe esta na ultima coluna.
@@ -1256,7 +1256,7 @@ console.log('graces.test.js remarcacao com qualquer barbeiro ok');
     assert.match(t('barbeiro_equipe', visto(T2)).resultado.orientacao, /chame esta ferramenta de novo na próxima mensagem/);
     const tr = t('barbeiro_equipe', visto(T1)); // turno seguinte: transfere, mesmo que o agente tenha pedido o cadastro por conta propria
     assert.equal(tr.resultado.code, 'encaminhar_equipe');
-    assert.equal(tr.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_humano');
+    assert.equal(tr.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_equipe'); // sem prova do codigo: nao grava barbeiro_humano (M14)
     assert.equal(t(undefined, visto(T1)).resultado.code, 'encaminhar_equipe'); // sem motivo = barbeiro da equipe
     // conversa sem a marca (anterior a esta versao): a primeira chamada pede o cadastro e marca; a de um turno seguinte transfere
     const p1 = t('barbeiro_equipe');
@@ -1299,7 +1299,14 @@ console.log('graces.test.js remarcacao com qualquer barbeiro ok');
   assert.equal(t('nao_resolvi', undefined, depois).resultado.texto, base);
   assert.equal(t('qualquer coisa', undefined, depois).efeitos.falha.motivo, 'encaminhar_equipe|nao_resolvi'); // valor desconhecido
   assert.equal(t('qualquer coisa').efeitos.falha.motivo, 'transferir_sem_sinal|nao_resolvi'); // e sem sinal nao transfere
-  assert.equal(t(null, { pedido: {} }).efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_humano'); // sem motivo: clausula do Jayme, como antes
+  assert.equal(t(null, { pedido: {} }).efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_equipe'); // sem motivo e sem prova: transfere, mas o motivo e o da palavra do modelo
+  // M14 (10/12): barbeiro_humano (o vigia deixa a conversa na fila humana) so com prova do codigo: cliente do barbeiro da equipe ou fala que o cita
+  const ch = { ...aberto, humanos: [{ id: 'jay', nome: 'Jayme', apelidos: ['Jaime'] }] };
+  const mh = (ctx, extra) => g.bvGPlano(g.bvGNormalizar({ contato_id: '7', telefone: '+5511999998888', turno_id: T2, ambiente: 'integracao', operacao: 'transferir_atendimento', motivo: 'barbeiro_equipe', ...extra }, ch).in, ctx, ch).final.efeitos.falha.motivo;
+  assert.equal(mh({ pedido: { idCliente: 'c1', ultimo: { humano: 'Jayme' } } }), 'encaminhar_equipe|barbeiro_humano');
+  assert.equal(mh({ pedido: { idCliente: 'c1' } }, { texto_cliente: 'quero cortar com o Jaime' }), 'encaminhar_equipe|barbeiro_humano');
+  assert.equal(mh({ pedido: { idCliente: 'c1' } }, { texto_cliente: 'quero falar com alguem' }), 'encaminhar_equipe|barbeiro_equipe');
+  assert.equal(mh({ pedido: { idCliente: 'c1' } }), 'encaminhar_equipe|barbeiro_equipe');
 }
 console.log('graces.test.js motivos de transferencia ok');
 
