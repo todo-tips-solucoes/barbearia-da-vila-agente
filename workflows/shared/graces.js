@@ -319,22 +319,22 @@ const bvgCitaDuasPessoas = (t) => {
 };
 // Prova do numero antigo (owner, 10/12): a fala traz um telefone com DDD diferente do deste WhatsApp, ou diz que nao usa mais o numero do cadastro
 // (ou que so usa este). So o booleano sai daqui: o numero dito nunca e guardado nem buscado na Graces (FR-020). Fala de terceiro (loja, barbeiro) nao vale.
-const BVG_NUM = '(?:numero|celular|telefone|fone|chip|linha|whats(?:app)?|zap)';
+const BVG_FONE = '(?:numero|celular|telefone|fone|chip|linha|whats(?:app)?|zap)';
 const BVG_NUM_ART = '(?:(?:o|a|esse|essa|este|esta|aquele|aquela|meu|minha)\\s+){0,2}';
 const BVG_NUM_FONE = /(?<![\d/,])(?<!\d:)(?:\+?55[\s.-]{0,3})?\(?0?([1-9]{2})\)?[\s.-]{0,3}(9[\s.-]?\d{4}|[2-9]\d{3})[\s.-]?(\d{4})(?![\d/:])/g;
 // depois do objeto: de terceiro ("de vcs", "da loja", "dele", "da minha esposa") e variantes que nao sao o numero ("fixo", "business") nao valem; "do (meu) cadastro" e "do celular antigo" valem
-const BVG_NUM_FIM = `\\b(?!\\s+(?:fixo|business|dele|dela|deles|delas)\\b)(?!\\s+d[aeo]s?\\s+(?!(?:(?:meu|minha)\\s+)?(?:cadastro|${BVG_NUM.slice(3, -1)})\\b)\\w)`;
+const BVG_NUM_FIM = `\\b(?!\\s+(?:fixo|business|dele|dela|deles|delas)\\b)(?!\\s+d[aeo]s?\\s+(?!(?:(?:meu|minha)\\s+)?(?:cadastro|${BVG_FONE.slice(3, -1)})\\b)\\w)`;
 const BVG_NUM_NEG = '(?:nao|n|nn|naum)';
 const BVG_NUM_USO = `(?:uso|tenho|utilizo|(?:estou|to|tou)\\s+(?:mais\\s+)?(?:usando|com))`;
 const BVG_NUM_DECL = [
-  new RegExp(`\\b${BVG_NUM_NEG}\\s+${BVG_NUM_USO}\\s+(?:mais\\s+)?(?:acesso\\s+(?:a|ao)\\s+)?${BVG_NUM_ART}${BVG_NUM}(?:\\s+mais\\b)?${BVG_NUM_FIM}`),
+  new RegExp(`\\b${BVG_NUM_NEG}\\s+${BVG_NUM_USO}\\s+(?:mais\\s+)?(?:acesso\\s+(?:a|ao)\\s+)?${BVG_NUM_ART}${BVG_FONE}(?:\\s+mais\\b)?${BVG_NUM_FIM}`),
   // objeto antes do verbo: "esse numero eu nao uso mais", "o numero que ta no cadastro eu nao tenho mais"
-  new RegExp(`\\b${BVG_NUM_ART}${BVG_NUM}\\b(?:(?!voces|vcs|\\bvc\\b|loja|barbearia|dele|dela)[^.!?;]){0,30}?\\b${BVG_NUM_NEG}\\s+${BVG_NUM_USO}\\s+mais\\b`),
-  new RegExp(`\\b(?:so|agora\\s+so)\\s+(?:uso|tenho|utilizo)\\s+(?:este|esse|esta|essa)(?:\\s+${BVG_NUM}(?:\\s+(?:agora|mesmo|hoje|atualmente|aqui))?|\\s+(?:agora|hoje|atualmente|aqui))(?=\\s*(?:[,.!?;:]|$))`),
+  new RegExp(`\\b${BVG_NUM_ART}${BVG_FONE}\\b(?:(?!voces|vcs|\\bvc\\b|loja|barbearia|dele|dela)[^.!?;]){0,30}?\\b${BVG_NUM_NEG}\\s+${BVG_NUM_USO}\\s+mais\\b`),
+  new RegExp(`\\b(?:so|agora\\s+so)\\s+(?:uso|tenho|utilizo)\\s+(?:este|esse|esta|essa)(?:\\s+${BVG_FONE}(?:\\s+(?:agora|mesmo|hoje|atualmente|aqui))?|\\s+(?:agora|hoje|atualmente|aqui))(?=\\s*(?:[,.!?;:]|$))`),
   new RegExp(`\\bagora\\s+so\\s+(?:uso|tenho|utilizo)\\s+(?:este|esse|esta|essa)\\b`),
   new RegExp(`(?<!\\b(?:nao|nunca|n)\\s+)\\b(?:mudei|troquei|perdi)\\s+(?:de\\s+|d?o\\s+|meu\\s+)*(?:o\\s+)?(?:numero|celular|telefone|fone|chip|zap|whats(?:app)?)\\b${BVG_NUM_FIM}`),
   /\bmeu\s+(?:numero|celular|telefone|chip)\s+mudou\b/,
-  new RegExp(`\\b(?:perdi|nao\\s+tenho\\s+mais)\\s+${BVG_NUM_ART}${BVG_NUM}\\s+antigo\\b`)];
+  new RegExp(`\\b(?:perdi|nao\\s+tenho\\s+mais)\\s+${BVG_NUM_ART}${BVG_FONE}\\s+antigo\\b`)];
 const BVG_NUM_MESMO = /\bo\s+mesmo\b|\bmesmo\s+(?:numero|celular|chip|whats)|\bcontinua\b/; // "troquei de celular mas o numero e o mesmo"
 const bvgNumeroAntigo = (texto, telefone) => {
   const { t } = bvFala(texto);

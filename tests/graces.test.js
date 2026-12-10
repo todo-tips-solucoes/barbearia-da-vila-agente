@@ -4529,7 +4529,7 @@ console.log('graces.test.js segunda analise ok');
   }
   // so ja_cliente; as barreiras de antes seguem; so a transferencia ganha a prova; de fora e campo desconhecido
   assert.equal(tr({ motivo: 'outra_pessoa', texto_cliente: SIM[0] }).resultado.code, 'peca_o_numero_do_cadastro');
-  assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento', motivo: 'barbeiro_equipe', texto_cliente: SIM[0] }), { pedido: { idCliente: 'c1', cliente_sem_cadastro: true }, agora_ms: 0 }, { ...pc, cadastroLiberado: true }).final.resultado.code, 'cadastre_primeiro');
+  assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento', motivo: 'barbeiro_equipe', texto_cliente: SIM[0] }), { pedido: { idCliente: 'c1', cliente_sem_cadastro: true }, agora_ms: 0 }, { ...pc, cadastroLiberado: true }).final.resultado.code, 'encaminhar_equipe') // sem cadastro transfere na hora desde 10/12 (M15); a prova do numero antigo nao muda isso;
   assert.equal(entrada({ operacao: 'meus_agendamentos', texto_cliente: SIM[0] }).numero_antigo, undefined);
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', numero_antigo: true }, cfg).resultado.code, 'campo_desconhecido');
   // fala adversa de 600 caracteres: sem custo
