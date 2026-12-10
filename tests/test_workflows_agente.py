@@ -1251,6 +1251,7 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
         env = self.graces["Enviar aviso equipe"]
         self.assertEqual([env.get("onError"), env.get("retryOnFail"), env["parameters"]["url"]], ["continueRegularOutput", None, "=https://api.chatmasterveloz.com{{ $json.req.path }}"])  # envio nunca e repetido sozinho
         self.assertEqual(self.graces["Saida"]["parameters"].get("mode", "runOnceForAllItems"), "runOnceForAllItems")  # dois avisos, uma saida so
+        self.assertEqual(env["parameters"]["options"]["timeout"], "{{BV:NUM:chatmaster.timeout_ms}}")  # o limite do aviso e o do Chat Master, nao o da Graces
         js = self.graces["Aviso equipe"]["parameters"]["jsCode"]
         self.assertNotIn("$fromAI", js)
         self.assertIn("{{BV:handoff.avisar_numeros}}", js)

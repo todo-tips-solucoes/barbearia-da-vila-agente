@@ -607,7 +607,7 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
-          "timeout": "{{BV:NUM:graces.timeout_ms}}",
+          "timeout": "{{BV:NUM:chatmaster.timeout_ms}}",
           "response": {
             "response": {
               "fullResponse": true,
