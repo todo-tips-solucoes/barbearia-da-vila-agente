@@ -1407,3 +1407,46 @@ console.log('agente.test.js retomada longa ok');
   assert.match(p, /Depois de transferir, responda só com o texto que a ferramenta devolveu, sem frase sua antes; as exceções são quando uma ferramenta deste turno devolveu feito \(agendado, remarcado ou cancelado\): diga primeiro, em uma frase, o que foi feito e depois o texto da transferência; e o motivo duas_pessoas, em que a frase antes do texto resume o pedido\./);
   console.log('agente.test.js transferencia com sinal ok');
 }
+
+// "O primeiro" diante da lista de horarios (owner, 10/12): escolha do 1o item, com resumo e sim; nunca a prova do toque
+{
+  const ag = require('../workflows/shared/agente.js');
+  const of = (tipo = 'horario') => ({ tipo, em: '2026-12-10T14:00:00.000Z', itens: [{ id: '1', rotulo: '15:00 Kiel' }, { id: '2', rotulo: '15:40 Kiel' }] });
+  const lista = { direcao: 'saida', tipo: 'lista', conteudo: 'Qual horário?', criado_em: '2026-12-10T14:30:00.000Z' }; // a lista desta oferta ja saiu
+  const it = (...t) => t.map((c) => ({ tipo: 'texto', conteudo: c, recebida_em: '2026-12-10T15:00:00.000Z' }));
+  const id = (t, o = of(), h = [lista]) => { const p = ag.bvPrimeiroHorario(it(t), o, h); return p && p.id; };
+  for (const t of ['o primeiro', 'Pode ser o primeiro', 'A primeira opção!', 'pode ser o primeiro que você sugerir', 'Oi, quero o primeiro horário da lista', 'primeiro',
+    'pode marcar o primeiro', 'marca o primeiro', 'agenda o primeiro', 'pode ser no primeiro', 'o primeiro tá ótimo', 'pode ser o primeiro então']) assert.equal(id(t), '1', t);
+  for (const t of ['tanto faz', 'você que sabe', 'qualquer um', 'o primeiro às 16h', 'o primeiro de amanhã', 'pode ser o primeiro com o Kiel', 'o último', 'o segundo', '1', 'primeiro eu quero saber o preço',
+    'o primeiro?', 'o primeiro que tem?', 'sim, o primeiro', 'ok pode ser o primeiro', 'isso, o primeiro mesmo']) assert.equal(id(t), null, t);
+  assert.equal(id('o primeiro', of('sequencia')), '1'); // cabelo e barba: lista de sequencias
+  assert.equal(id('o primeiro', of('barbeiro')), null); // so lista de horarios
+  assert.equal(id('o primeiro', { ...of(), itens: [] }), null); // sem lista aberta
+  assert.equal(id('o primeiro', null), null);
+  assert.equal(id('o primeiro', of(), []), null); // oferta guardada, lista nunca enviada
+  assert.equal(id('o primeiro', of(), [{ ...lista, criado_em: '2026-12-10T13:00:00.000Z' }]), null); // so a lista de oferta anterior
+  assert.equal(id('o primeiro', of(), [{ ...lista, conteudo: 'Segue.' }]), null); // lista sem pergunta nao conta
+  // corrida: a mensagem chegou antes da ultima saida (a resposta nao lida pode ter trazido outra lista)
+  assert.equal(id('o primeiro', of(), [lista, { direcao: 'saida', tipo: 'texto', conteudo: 'Outra lista', criado_em: '2026-12-10T15:00:05.000Z' }]), null);
+  // rajada: o horario dito na mesma rajada nao e coberto pelo "o primeiro"
+  assert.equal(ag.bvPrimeiroHorario(it('pode ser às 15:40', 'o primeiro'), of(), [lista]), null);
+  // a linha manda o resumo e o sim; nao e toque (sem prova, bvToqueDireto vazio)
+  const e = ag.bvEscolhaNaLista(it('pode ser o primeiro'), of(), '', [lista]);
+  assert.match(e.linha, /escolheu o primeiro horário da lista, "15:00 Kiel" \(dado; id 1\): chame agendar com id_opcao_horario 1 neste turno.*Só agende depois do sim\. Se ela devolver outra coisa/);
+  assert.doesNotMatch(e.linha, /devolve feito|escolha final/);
+  assert.equal(ag.bvEscolhaNaLista(it('pode ser o primeiro'), of()), null); // sem historico da lista, o modelo decide
+  assert.equal(ag.bvToqueDireto(it('pode ser o primeiro'), of(), [lista]), '');
+  // com a prova do toque a fala nao a aciona; o toque no titulo segue como antes
+  assert.equal(ag.bvEscolhaNaLista(it('o primeiro'), of(), '1@x', [lista]), null);
+  assert.match(ag.bvEscolhaNaLista(it('15:40 Kiel'), of(), '2@x').linha, /é a escolha final dele/);
+  // remarcacao: reagendar, nunca agendar
+  const rec = { ...of(), itens: [{ id: '1', rotulo: '15:00 Kiel', valor: { rec: { idAgenda: 'a1' } } }] };
+  const er = ag.bvEscolhaNaLista(it('o primeiro'), rec, '', [lista]).linha;
+  assert.match(er, /chame reagendar com o id_opcao_agendamento.*Não chame agendar.*Só remarque depois do sim/);
+  // vale como escolha para o laco (poupa), como o toque
+  assert.equal(ag.bvSinaisTurno({ itens: it('o primeiro'), hist: [lista], opcoes: of(), fala: 'o primeiro', retorno: false }).toque_com_id, true);
+  assert.equal(ag.bvSinaisTurno({ itens: it('tanto faz'), hist: [lista], opcoes: of(), fala: 'tanto faz', retorno: false }).toque_com_id, false);
+  // prompt: a excecao "o primeiro" e o parentese original da regra "Sem laço"
+  assert.match(ag.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} }), /\("tanto faz", "você que sabe"\); a exceção é "o primeiro"/);
+console.log('agente.test.js o primeiro como escolha ok');
+}
