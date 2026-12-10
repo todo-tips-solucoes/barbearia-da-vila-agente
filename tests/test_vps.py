@@ -38,6 +38,7 @@ class Vps(unittest.TestCase):
         c = _vps.cmd_instalar("barbearia-backup-limpeza.sh")
         self.assertIn("sh -n /root/barbearia_vila/barbearia-backup-limpeza.sh.tmp &&", c)
         self.assertTrue(c.endswith("mv /root/barbearia_vila/barbearia-backup-limpeza.sh.tmp /root/barbearia_vila/barbearia-backup-limpeza.sh"))
+        self.assertIn("sh -n /root/barbearia_vila/barbearia-vigia-n8n.sh.tmp", _vps.cmd_instalar("barbearia-vigia-n8n.sh"))
         self.assertNotIn("sh -n", _vps.cmd_instalar("barbearia-backup-limpeza.cron"))
         self.assertEqual(sorted(_vps.CRONS), sorted(f for f in os.listdir("config/vps")))
 
