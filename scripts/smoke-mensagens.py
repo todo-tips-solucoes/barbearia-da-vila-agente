@@ -229,12 +229,12 @@ def m9():
     def lembrete_dia(n):  # como em PROD: lembrete de 24 h e texto agendado no Chat Master, enviado ha 2 h, e nao entra em `mensagens`
         cid, i, ag = confirmacao_aberta(n)
         sa.sql(f"UPDATE mensagens_agendadas SET tipo='lembrete_dia', enviada_em=now() - interval '2 hours', previsto_para=now() - interval '2 hours' WHERE id={i}; "
-               f"DELETE FROM mensagens WHERE contato_id={cid};")
+               f"DELETE FROM mensagens WHERE contato_id={cid}; DELETE FROM propostas WHERE contato_id={cid};")
         sa.semear(n, varios, {"tipo": "cliente", "itens": [{"id": "1", "rotulo": "Um", "valor": {"idCliente": "x1", "nome": "Um", "primeiroNome": "Um"}}, {"id": "2", "rotulo": "Dois", "valor": {"idCliente": "x2", "nome": "Dois", "primeiroNome": "Dois"}}]})
         return cid, i, ag
-    cid, i, ag = lembrete_dia(509)
+    cid, i, ag = lembrete_dia(502)
     t0 = time.time()
-    sa.post(sa.evento(509, "Sim"))
+    sa.post(sa.evento(502, "Sim"))
     checar("resposta gravada como confirmada", esperar(f"SELECT count(*) FROM mensagens_agendadas WHERE id={i} AND resposta='confirmada'", 40, 2) == "1", estado_linha(i))
     _info_m9 = round(time.time() - t0)
     checar("Graces confirmou (status 3)", (st := status_graces_em(ag, 3)) == 3, str(st))
