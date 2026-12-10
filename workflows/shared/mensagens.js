@@ -95,7 +95,8 @@ function bvMConvite(l, sessoes, cfg) {
   const nome = bvMNomeProprio(String((l && l.nome) || '').trim().split(/\s+/)[0]);
   const pacote = n === 1 ? t.convite_pacote_uma : n > 1 ? bvMTemplate(t.convite_pacote, { sessoes: n }) : '';
   const texto = bvMTemplate(t.convite, { nome, pacote: pacote ? ` ${pacote}` : '' }).replace(/,\s*!/g, '!').replace(/\s{2,}/g, ' ').trim();
-  return { texto, req: bvMListaDe(texto, [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }], l.telefone, cfg) };
+  const itens = [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }]; // o Gravar retomada grava os mesmos itens
+  return { texto, itens, req: bvMListaDe(texto, itens, l.telefone, cfg) };
 }
 // Pedido para nao receber mais o convite (opt-out), por palavras: so vale com convite enviado ha pouco (quem decide e o Preparar).
 // "nao precisa" so vale com "mais" ou com o objeto (lembrete, mensagem, aviso): "nao precisa mandar a localizacao" e "nao precisa
@@ -227,6 +228,14 @@ function bvMReconhecer(ev, cfg) {
   return null;
 }
 
+// Toque numa lista mandada pelo sistema (decisao do lembrete, convite de volta; owner, 2026-12-10): o toque volta como texto igual ao
+// titulo. Devolve o titulo ou null; a recepcao so o usa junto da lista que o contato recebeu (Upsert contato) para soltar a marca da fala
+// da equipe. shortcut: o titulo digitado a mao, igual e sozinho, vale como o toque (o canal entrega os dois iguais).
+function bvMToqueSistema(msg, cfg) {
+  if (!msg || msg.tipo !== 'texto') return null;
+  const t = String(msg.conteudo || '').trim();
+  return t && [...BVM_DECISAO.map((o) => o.rotulo), cfg.titulo_agendar, cfg.titulo_parar].includes(t) ? t : null;
+}
 // agenda: itens de /agenda/completa achatados [{idAgenda,idProfissional,horaInicio,horaFim,idStatusAgenda,ddiCelular,celularCliente,nomeServico,profissional}];
 // linhas: mensagens_agendadas [{id,graces_agendamento_id,tipo,situacao,previsto_para,inicio}]; contatos: [{id,telefone}].
 // Nao recria o que ja tem linha (enviada/falhou/cancelada) do mesmo idAgenda, tipo e previsto_para.
@@ -758,5 +767,4 @@ function bvMReenvioNota(rows) {
     + x.partes.sort((a, b) => a.n - b.n).map((p) => '- ' + p.texto).join('\n') }));
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
-  bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };
+if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };
