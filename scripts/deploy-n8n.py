@@ -76,6 +76,11 @@ def renderizar(texto, cfg, raiz):
             with open(os.path.join(raiz, "workflows", k[8:]), encoding="utf-8") as f:
                 # o INCLUDE citado em comentario do proprio arquivo fica como esta (um nivel so)
                 v = re.sub(r"\{\{BV:([^}]+)\}\}", lambda i: i.group(0) if i.group(1).startswith("INCLUDE:") else do_config(i.group(1)), f.read())
+            # "// BV:REQUIRE shared/x.js" no fim de uma linha: a linha vira o arquivo (so declaracoes repetiveis; ver shared/texto.js)
+            def requer(i):
+                with open(os.path.join(raiz, "workflows", i.group(1)), encoding="utf-8") as g:
+                    return g.read().rstrip("\n")
+            v = re.sub(r"^.*// BV:REQUIRE (\S+)[ \t]*$", requer, v, flags=re.M)
         else:
             v = do_config(k)
         return json.dumps(str(v), ensure_ascii=False)[1:-1]

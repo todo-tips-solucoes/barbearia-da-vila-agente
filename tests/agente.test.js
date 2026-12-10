@@ -1377,3 +1377,22 @@ console.log('agente.test.js retomada longa ok');
   assert.match(p, /Depois de transferir, responda só com o texto que a ferramenta devolveu, sem frase sua antes; as exceções são quando uma ferramenta deste turno devolveu feito \(agendado, remarcado ou cancelado\): diga primeiro, em uma frase, o que foi feito e depois o texto da transferência; e o motivo duas_pessoas, em que a frase antes do texto resume o pedido\./);
   console.log('agente.test.js transferencia com sinal ok');
 }
+
+// textos decididos em codigo (M04, 10/12): "Oi!" colado depois de lembrete/convite, convite depois de "esta feito", "2a vez" unico
+{
+  const { bvLojaFalouPrimeiro: L, bvCompor } = a;
+  assert.equal(L({}, null), false);
+  assert.equal(L({ confirmacoes: [] }, null), false);
+  assert.equal(L({ confirmacoes: [{ id: 1 }] }, null), true);
+  assert.equal(L({ lembrete_hora: { inicio: '2026-12-10T10:00:00' } }, null), true);
+  assert.equal(L({}, { recente: true }), true);
+  const feito = bvCompor('Seu agendamento está feito: corte adulto, R$ 85.', null, cfg);
+  assert.equal(feito[feito.length - 1].texto, 'Seu agendamento está feito: corte adulto, R$ 85.'); // sem convite depois
+  const sem = bvCompor('O corte adulto custa R$ 85.', null, cfg);
+  assert.ok(sem[sem.length - 1].texto.length > 'O corte adulto custa R$ 85.'.length); // sem escrita, o convite entra
+  const t = require('../workflows/shared/texto.js');
+  assert.equal(t.bvSemSegundaVez('corte adulto 2º vez'), 'corte adulto');
+  assert.equal(t.bvSemSegundaVez('Barba 2ª vez e algo'), 'Barba e algo');
+  assert.equal(t.bvSemSegundaVez('Corte 20 vezes'), 'Corte 20 vezes');
+  console.log('agente.test.js textos em codigo ok');
+}

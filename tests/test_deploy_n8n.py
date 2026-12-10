@@ -213,6 +213,13 @@ class T(unittest.TestCase):
         with self.assertRaises(dep.Falha):
             dep.renderizar("{{BV:INCLUDE:shared/c.js}}", {}, self.d)
 
+    def test_require_troca_a_linha_pelo_arquivo(self):  # shared/texto.js: dependencia de agente.js e mensagens.js sem duplicar o codigo
+        os.makedirs(f"{self.d}/workflows/shared", exist_ok=True)
+        open(f"{self.d}/workflows/shared/t.js", "w").write("function f() { return 1; }\n")
+        open(f"{self.d}/workflows/shared/a.js", "w").write("if (typeof f === 'undefined') require('./t.js'); // BV:REQUIRE shared/t.js\nconst a = 2;\n")
+        out = dep.renderizar('{"js": "{{BV:INCLUDE:shared/a.js}}"}', {}, self.d)
+        self.assertEqual(json.loads(out)["js"], "function f() { return 1; }\nconst a = 2;\n")
+
     def test_placeholder_sem_valor_falha(self):
         with self.assertRaises(dep.Falha):
             dep.renderizar("{{BV:nao.existe}}", {}, self.d)
