@@ -24,3 +24,5 @@ CREATE TABLE IF NOT EXISTS saidas_pendentes (
 );
 CREATE INDEX IF NOT EXISTS saidas_pendentes_situacao_idx ON saidas_pendentes (situacao, validade_em);
 CREATE INDEX IF NOT EXISTS saidas_pendentes_contato_idx ON saidas_pendentes (contato_id);
+-- M12 (10/12): a guarda da equipe (handoff iniciado depois da proposta) consulta handoffs por contato e inicio; antes so havia o indice parcial do aberto.
+CREATE INDEX IF NOT EXISTS handoffs_contato_inicio_idx ON handoffs (contato_id, iniciado_em);
