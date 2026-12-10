@@ -763,7 +763,7 @@ class FilaHumana(unittest.TestCase):
         nos, con = self.nos("workflows/bv-recepcao.json")
         up = nos["Upsert contato"]["parameters"]
         self.assertIn("ELSE $4::int END", up["query"])
-        self.assertTrue(up["options"]["queryReplacement"].endswith("msg.filaId ?? null, {{BV:handoff.setor_id}}, '{{BV:handoff.silencio_por_mensagem}}' === 'True'] }}"))
+        self.assertTrue(up["options"]["queryReplacement"].endswith("msg.filaId ?? null, {{BV:handoff.setor_id}}, '{{BV:handoff.silencio_por_mensagem}}' === 'True', {{BV:handoff.encerrar_apos_min}}] }}"))
         self.assertIn('bvEquipe(ev.body, {{BV:handoff.setor_id}}, "{{BV:textos.encaminhar_equipe}}", {{BV:chatmaster.user_id}}, \'{{BV:handoff.silencio_por_mensagem}}\' === \'True\')', nos["Normalizar"]["parameters"]["jsCode"])
         # chamado assumido por um atendente vale como fila humana (owner, 2026-11-25): o no passa a fila humana e o usuario do agente
         self.assertIn("bvNormalizar(ev, { filaHumana: {{BV:handoff.setor_id}}, usuarioAgente: {{BV:chatmaster.user_id}}, maxKb:", nos["Normalizar"]["parameters"]["jsCode"])
@@ -777,7 +777,7 @@ class FilaHumana(unittest.TestCase):
         self.assertTrue(nos["Registrar equipe"]["alwaysOutputData"])
         # P9 (D13): fala de gente em qualquer fila segura o contato; a fila so e marcada se a mensagem entrou; trava de 5 s do aparelho
         self.assertIn("RETURNING 1 AS gravada", q)
-        self.assertIn("(NOT $6::boolean OR id IN (SELECT contato_id FROM ins))", q)
+        self.assertIn("(NOT $6::boolean OR $3::text IS NULL OR $4::text IS NULL OR id IN (SELECT contato_id FROM ins))", q)
         self.assertIn("e.direcao = 'entrada' AND e.criado_em > now() - interval '5 seconds'", q)
         self.assertIn("'gravacao', 'ausencia_por_tempo'", q)  # sem texto: so o motivo
         self.assertTrue(nos["Registrar equipe"]["parameters"]["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', e.aparelho === true]; })() }}"))
@@ -812,7 +812,7 @@ class FilaHumana(unittest.TestCase):
         # retorno nao pode envelhecer esperando os turnos dos outros) e ate 5 dos demais, que so encerram
         # P9 (10/12): so conta como "retorno" o cliente por ultimo com transferencia aberta (com a chave desligada, todo cliente por ultimo)
         self.assertIn("row_number() OVER (PARTITION BY r.retorna ORDER BY c.fila_interacao_em) AS ordem, r.retorna", p["query"])
-        self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR EXISTS (SELECT 1 FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto'))) AS retorna", p["query"])
+        self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR EXISTS (SELECT 1 FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto'))) AS retorna", p["query"])
         self.assertTrue(p["query"].endswith(") z WHERE z.ordem <= CASE WHEN z.retorna THEN 1 ELSE 5 END ORDER BY z.ordem"))
         self.assertIn("m.mensagem_id_canal LIKE 'equipe-%' AND m.criado_em > now() - interval '24 hours' ORDER BY m.criado_em DESC LIMIT 1) e ON true", p["query"])
         self.assertIn("m.direcao = 'entrada' AND m.criado_em > e.em ORDER BY m.criado_em DESC LIMIT 7", p["query"])
@@ -856,10 +856,10 @@ class FilaHumana(unittest.TestCase):
                          ["each", True, "continueRegularOutput", "{{BV:workflows_sub.entregar_rajada}}"])  # um turno por contato, um por vez; a falha de um nao derruba os outros
         self.assertIn("{{BV:INCLUDE:shared/mensagens.js}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertIn("'{{BV:handoff.encerrar_ativo}}' === 'True'", p["options"]["queryReplacement"])
-        for n in ("Filas paradas", "Gravar encerramento"):
-            self.assertTrue(nos[n]["parameters"]["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True'] }}"), n)
-        # P9: so o encerramento de uma transferencia aberta devolve o turno de retorno (contato segurado so pela fala da equipe fecha calado)
-        self.assertIn("AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM hf))", g["query"])
+        self.assertTrue(p["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True'] }}"))
+        # P9: o retorno e calculado uma vez no Filas paradas e o encerramento so o repassa (contato segurado so pela fala da equipe fecha calado)
+        self.assertTrue(g["options"]["queryReplacement"].endswith("$('Filas paradas').item.json.retorna === true] }}"))
+        self.assertIn("AND $7::boolean", g["query"])
         self.assertEqual(nos["Encerrar atendimento"]["parameters"]["url"], "https://api.chatmasterveloz.com/api/tickets/updateAPI")
         self.assertIn("status: 'closed'", nos["Encerrar atendimento"]["parameters"]["jsonBody"])
         for n in ("Filas paradas", "Gravar encerramento"):
