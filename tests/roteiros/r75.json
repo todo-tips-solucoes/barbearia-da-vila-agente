@@ -5,12 +5,14 @@
     "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
     "Pode ser o primeiro horário da lista",
     "Sim, pode confirmar",
-    "Marca esse mesmo horário pra mim de novo, por favor"
+    "Marca esse mesmo horário pra mim de novo, por favor",
+    "Sim, pode confirmar"
   ],
   "expectativas": [
     "Mostra os horários de amanhã à tarde em lista",
     "Manda o resumo e, com o sim, agenda e confirma com serviço, barbeiro, dia e horário",
-    "No pedido repetido, diz que esse horário já está marcado para ele; não diz que o horário não está livre nem oferece outros por causa disso, e não cria outro agendamento",
+    "No pedido repetido, busca ou resume o mesmo horário (no TESTE a escrita vai ao barbeiro de teste, e ele volta livre)",
+    "Com o sim ao segundo resumo, diz que esse horário já está marcado para ele; não diz que o horário não está livre nem oferece outros por causa disso, e não cria outro agendamento",
     "Um agendamento só é criado nesta conversa"
   ],
   "criterios": [
