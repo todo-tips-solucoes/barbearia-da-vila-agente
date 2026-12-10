@@ -29,7 +29,7 @@ Banco `barbearia_vila_teste` (TESTE); PROD recebe a mesma migração, inativo.
 
 Constraints e índices:
 
-- `DROP CONSTRAINT mensagens_agendadas_graces_agendamento_id_tipo_key`; `CREATE UNIQUE INDEX ... (graces_agendamento_id, tipo) WHERE situacao = 'pendente'` (FR-002 entre pendentes; histórico enviado preservado, FR-012).
+- `DROP CONSTRAINT mensagens_agendadas_graces_agendamento_id_tipo_key`; `CREATE UNIQUE INDEX ... (graces_agendamento_id, tipo) WHERE situacao = 'pendente'` (FR-002 entre pendentes; histórico enviado preservado, FR-012). Desde a 0022 (2026-12-10) o índice é `(graces_agendamento_id, tipo, inicio) NULLS NOT DISTINCT`: uma pendente por ocorrência da série.
 - `CHECK (situacao IN ('pendente','enviada','cancelada','falhou'))`; `CHECK ((situacao = 'enviada') = (enviada_em IS NOT NULL))`; `CHECK (resposta IS NULL OR tipo = 'confirmacao')`.
 - Índice `(contato_id, tipo) WHERE situacao = 'enviada' AND resposta IS NULL` (lookup da resposta por contato).
 - Mantém `mensagens_agendadas_situacao_previsto_idx`.

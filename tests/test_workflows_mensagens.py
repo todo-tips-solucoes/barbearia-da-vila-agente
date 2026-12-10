@@ -148,13 +148,16 @@ class CodeNodes(unittest.TestCase):
         d = rodar(arq, "Desfecho", [{"acao": "fim", "code": "confirmada", "ent": {**ent, "origem": "agente"}, "row": row}])[0]
         self.assertEqual(d["enviar"], False)  # origem=agente: o agente responde sozinho
 
-    def test_reconciliar_cria_e_ignora_reagendada(self):
+    def test_reconciliar_cria_e_repassa_reagendada(self):
         arq = "workflows/bv-mensagens.json"
         ag = {"idAgenda": "A", "horaInicio": "2099-10-22T14:00:00", "horaFim": "2099-10-22T14:45:00", "idStatusAgenda": 2, "ddiCelular": "55", "celularCliente": "(11) 99999-8888",
               "nomeServico": "Corte", "profissional": "Ze", "idProfissional": TESTE}
         r = rodar(arq, "Reconciliar", [{"linhas": [], "contatos": [{"id": 1, "telefone": TEL}]}], {"Achatar": [{"agenda": [ag]}]})[0]
         self.assertEqual(sorted(x["tipo"] for x in r["criar"]), ["lembrete_dia", "lembrete_hora"])  # owner, 2026-11-15: lembretes no Chat Master
         self.assertEqual(r["criar"][0]["dados"], {"servico": "Corte", "barbeiro": "Ze", "fim": "2099-10-22T14:45:00"})
+        # M17: a antiga (outro inicio, outra chave) e cancelada aqui; a nova nasce no Aplicar
+        r = rodar(arq, "Reconciliar", [{"linhas": [{"id": 5, "graces_agendamento_id": "A", "tipo": "lembrete_dia", "situacao": "pendente", "previsto_para": "2099-10-21T14:00:00Z", "inicio": "2026-01-01T10:00:00"}], "contatos": [{"id": 1, "telefone": TEL}]}], {"Achatar": [{"agenda": [ag]}]})[0]
+        self.assertEqual(r["cancelar"], [{"id": 5, "motivo": "reagendada"}])
 
     def test_reconciliar_sem_contato_so_para_quem_nao_vira_contato(self):  # 27/11: o no renderizado de PROD e de TESTE; a regra e do bvMReconciliar
         ag = lambda i, ddi, cel: {"idAgenda": i, "horaInicio": "2099-10-22T14:00:00", "horaFim": "2099-10-22T14:45:00", "idStatusAgenda": 2, "ddiCelular": ddi, "celularCliente": cel,
@@ -335,13 +338,24 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertEqual(rodar(self.ARQ, "Pedir cliente", [{"success": True}]), [])
         cand = {"convite_id": "77", "contato_id": "9", "telefone": "+55 (11) 99999-8888", "nome": "DANIEL souza", "visita": "2030-01-01"}
         pc = rodar(self.ARQ, "Pedir cliente", [cand])
-        self.assertEqual(pc[0]["req"], {"m": "GET", "path": "/agenda/clientes", "qs": {"celular": TEL}})
+        self.assertEqual(pc[0]["req"], {"m": "GET", "path": "/agenda/clientes", "qs": {"celular": "11999998888"}})  # M17: bvgReqCelular, 11 digitos sem o DDI
+        self.assertEqual(rodar(self.ARQ, "Pedir cliente", [{**cand, "telefone": "551188887777"}])[0]["req"]["qs"], {"celular": "11988887777"})  # contato sem o nono digito
         U = "11111111-1111-4111-8111-111111111111"
-        reqs = rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}])
+        reqs = rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}], {"Pedir cliente": pc})
         self.assertEqual([r["req"]["path"] for r in reqs], ["/agenda/historico", "/agenda/agendamentos", "/agenda/pacotes"])
-        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": []}]), [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}])
+        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": []}], {"Pedir cliente": pc}), [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}])
+        # gemeo: encerra no Pedir convite, sem as tres leituras da Graces
+        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}], {"Pedir cliente": [{**pc[0], "gemeos": ["551199998888"]}]}), [{"fim": {"enviar": False, "motivo": "gemeo"}}])
         d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}], {"Pedir cliente": pc})
         self.assertEqual(d, [{"contato_id": "9", "origem": "convite", "texto": None, "req": None, "simulado": True, "convite": {"id": "77", "situacao": "cancelada", "motivo": "sem_cadastro"}}])
+        # M17: gemeo (outro contato do mesmo celular, com o 9 ou sem) que pediu para parar ou recebeu o convite: fecha como `gemeo`
+        pg = [{**pc[0], "gemeos": ["551199998888"]}]
+        d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": True, "sessoes": 1}}], {"Pedir cliente": pg})
+        self.assertEqual(d[0]["convite"], {"id": "77", "situacao": "cancelada", "motivo": "gemeo"})
+        pg = [{**pc[0], "gemeos": ["551188887777", "5511977776666"]}]  # outros celulares: nao e gemeo
+        d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": True, "sessoes": 1}}], {"Pedir cliente": pg})
+        self.assertEqual(d[0]["convite"]["situacao"], "enviada")
+        self.assertIn("AS gemeos", self.nos["Reivindicar convite"]["parameters"]["query"])
         import datetime
         ha31 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=31)).strftime("%Y-%m-%d")  # janela de 30 a 60 dias (owner, 30/11; 60 desde a fila atrasada, 02/12)
         resp = [{"statusCode": 200, "body": [{"dataAbertura": ha31 + "T10:00:00"}]}, {"statusCode": 200, "body": []},
@@ -481,10 +495,14 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertIn("dataInicio: $json.inicio", self.nos["Agenda completa"]["parameters"]["jsonQuery"])  # item 10
         self.assertIn("bvMReconciliar", self.nos["Reconciliar"]["parameters"]["jsCode"])
         a = self.nos["Aplicar"]["parameters"]["query"]
-        self.assertIn("ON CONFLICT (graces_agendamento_id, tipo) WHERE situacao = 'pendente' DO UPDATE", a)
+        self.assertIn("ON CONFLICT (graces_agendamento_id, tipo, inicio) WHERE situacao = 'pendente' DO UPDATE", a)  # M17: chave por ocorrencia (0022)
         self.assertIn("'sem_contato:' || s", a)
         self.assertIn("NOT EXISTS (SELECT 1 FROM falhas_agente", a)  # sem_contato uma vez por idAgenda
-        self.assertIn("'recorrente:' || s", a)  # item 7: recorrente pulado e registrado uma vez
+        self.assertNotIn("'recorrente:'", a)  # M17: a serie nao e mais pulada
+        self.assertEqual(sorted({int(x) for x in re.findall(r"\$(\d+)", a)}), [1, 2, 3, 4])
+        e = self.nos["Ler estado"]["parameters"]["query"]
+        self.assertIn("right(regexp_replace(c.telefone, '[^0-9]', '', 'g'), 8)", e)  # contato sem o nono digito
+        self.assertIn("ORDER BY (SELECT max(e.criado_em) FROM mensagens e", e)  # o que falou por ultimo vem primeiro
 
 
 class BvConfirmacao(Base, unittest.TestCase):
@@ -673,13 +691,14 @@ class RevisaoOnda7(CodeNodes):
         self.assertEqual(rodar(self.MSG, "Decidir", [comp("A")], {"Reservar": [l]}, each=True)["acao"], "enviar")
         self.assertEqual(rodar(self.MSG, "Decidir", [comp("B")], {"Reservar": [l]}, each=True)["motivo"], "orfa")  # antes: enviava sem revalidar
 
-    def test_item7_recorrente_manda_data(self):
+    def test_item7_recorrente_manda_data(self):  # item 7 + M17
         e = {"ent": {"confirmado": False}, "row": self.row(dados={"recorrente": True})}
         r = rodar(self.CONF, "Resolver claim", [{"id": "7", "graces_agendamento_id": "A"}], {"Escolher": [e]})[0]
         self.assertEqual(r["req"], {"idAgenda": "A", "confirmado": False, "data": "2026-10-22"})
         ag = lambda ini: {"idAgenda": "R", "horaInicio": ini, "horaFim": ini, "idStatusAgenda": 2, "ddiCelular": "55", "celularCliente": "(11) 99999-8888", "nomeServico": "C", "profissional": "Z", "idProfissional": TESTE}
         r = rodar(self.MSG, "Reconciliar", [{"linhas": [], "contatos": [{"id": 1, "telefone": TEL}]}], {"Achatar": [{"agenda": [ag("2099-10-21T14:00:00"), ag("2099-10-24T14:00:00")]}]})[0]
-        self.assertEqual((r["criar"], r["recorrente"]), ([], ["R"]))
+        self.assertEqual(sorted({x["inicio"] for x in r["criar"]}), ["2099-10-21T14:00:00", "2099-10-24T14:00:00"])  # M17: a serie cria as duas
+        self.assertTrue(all(x["dados"].get("recorrente") for x in r["criar"]))  # a confirmacao manda `data` na 1a chamada
 
     def test_item8_prod_sem_travas_de_teste(self):
         l = self.linha(id_profissional="real", telefone="5511912345678")

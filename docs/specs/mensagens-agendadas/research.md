@@ -198,9 +198,9 @@ a hoje+7 (`mensagens.reconciliacao_dias`), casa `celularCliente` (`ddiCelular` +
 cancela pendentes cujo `idAgenda` sumiu ou mudou de horário; cria as faltantes por `bvMProgramar`. Em TESTE,
 considera só o barbeiro de teste e os contatos de `teste.contatos_escrita`. Contato não encontrado → motivo
 `sem_contato` (FR-017), uma vez por `idAgenda`. Revisão 2026-10-20: a janela começa ontem (mesmo início do `Ler
-estado`, para o pós de ontem não virar órfã); `idAgenda` repetido na janela (recorrente) é pulado e registrado uma vez
-(`recorrente:<idAgenda>`), porque a chave única é `(idAgenda, tipo)`. Limite: recorrente com uma só ocorrência na janela
-não é detectável pela `/agenda/completa` (não traz `recorrente`). Fora do TESTE, lê todos os barbeiros menos o de teste e
+estado`, para o pós de ontem não virar órfã). Revisão 2026-12-10 (M17, migração 0022): a chave única passou a ser
+`(idAgenda, tipo, inicio)` e a série recorrente ganha uma linha por ocorrência (antes era pulada e registrada como
+`recorrente:<idAgenda>`); o contato é achado por `bvMCelular`. Fora do TESTE, lê todos os barbeiros menos o de teste e
 casa os contatos pelos telefones da própria agenda.
 
 **Rationale**: `/agenda/completa` é o endpoint indicado para lembretes internos e cobre exatamente ±7 dias.
