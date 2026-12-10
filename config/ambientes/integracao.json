@@ -248,6 +248,7 @@
     "encerrar_apos_min": 60,
     "encerrar_so_respondido": false,
     "silencio_por_fila": true,
+    "silencio_por_mensagem": true,
     "segurar_lembretes": false,
     "avisar_numeros": []
   },

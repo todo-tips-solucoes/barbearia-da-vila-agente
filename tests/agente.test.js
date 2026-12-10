@@ -1183,6 +1183,8 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(prova(it('15:40 Kiel'), of(), [lista('2026-12-04T14:50:00.000Z', ['09:00 Kiel', '15:00 Kiel']), ...hist]), `2@${EM}`); // lista antiga sem esse titulo nao atrapalha
   assert.equal(prova(it('15:40 Kiel'), of(), [...hist, lista('2026-12-04T15:01:00.000Z')]), `2@${EM}`); // a mesma lista enviada de novo
   assert.equal(prova(it('15:40 Kiel'), of(), [lista(EM)]), `2@${EM}`); // lista gravada no mesmo instante do carimbo ainda e desta oferta
+  // P9: o convite de volta grava os itens (Agendar horario / Nao receber mais); sem titulo de horario, nao bloqueia o toque (efeito a confirmar com o owner)
+  assert.equal(prova(it('15:40 Kiel'), of(), [lista('2026-12-04T14:00:00.000Z', ['Agendar horário', 'Não receber mais']), ...hist]), `2@${EM}`);
   // Revisao de 04/12: horario digitado que nao responde a lista. Sai a lista de terca; o cliente diz "hoje não dá, e amanhã?"; o agente
   // pergunta em texto "Qual horário fica melhor amanhã?"; o cliente digita "15:00", igual ao titulo de um item da lista de terca. A
   // ultima mensagem do agente nao e a lista: sem prova (gravaria na terca).

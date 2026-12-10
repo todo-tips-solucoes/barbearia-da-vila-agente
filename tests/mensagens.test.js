@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { bvMProgramar, bvMLista, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar } = require('../workflows/shared/mensagens.js');
+const { bvMProgramar, bvMLista, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMToqueSistema } = require('../workflows/shared/mensagens.js');
 
 const cfg = { confirmacao_hora: '18:00', lembrete_antes_min: 120, pos_depois_min: 60, retentativas_min: [1, 5, 15], titulo_sim: 'Confirmo', titulo_nao: 'Não vou poder',
   wid: '145', botao: 'Responder', topo: 'Confirmação', reconciliacao_dias: 7 };
@@ -841,3 +841,11 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.ok(bvMContatoNome('Carlos Mendes', '138449', null));
   console.log('mensagens.test.js nome do contato ok');
 }
+
+// Toque em lista do sistema (decisao do lembrete, convite): so o titulo exato, em texto; a recepcao ainda confere a ultima lista do contato
+{
+  const c = { titulo_agendar: 'Agendar horário', titulo_parar: 'Não receber mais' };
+  for (const t of ['Remarcar', 'Cancelar mesmo', 'Agendar horário', 'Não receber mais']) assert.equal(bvMToqueSistema({ tipo: 'texto', conteudo: ` ${t} ` }, c), t);
+  for (const m of [{ tipo: 'texto', conteudo: 'quero remarcar' }, { tipo: 'audio', conteudo: 'Remarcar' }, { tipo: 'texto', conteudo: '' }, null]) assert.equal(bvMToqueSistema(m, c), null);
+}
+console.log('mensagens.test.js toque em lista do sistema ok');
