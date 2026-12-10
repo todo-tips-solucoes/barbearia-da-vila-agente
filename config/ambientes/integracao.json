@@ -50,6 +50,7 @@
   },
   "buffer": {
     "janela_s": 15,
+    "janela_saudacao_s": 30,
     "teto_s": 60
   },
   "lock": {
@@ -121,7 +122,7 @@
     "entregar_rajada": "N25Ka2Lp6x6TNQKU"
   },
   "execucao": {
-    "timeout_s": 320,
+    "timeout_s": 335,
     "turno_timeout_s": 140
   },
   "agente": {

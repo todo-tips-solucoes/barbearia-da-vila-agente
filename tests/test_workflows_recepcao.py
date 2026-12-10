@@ -98,6 +98,15 @@ class WorkflowRecepcao(unittest.TestCase):
                 self.assertNotIn(proibido, blob, nome)
             self.assertEqual(n[nome]["onError"], "continueRegularOutput")  # log nunca derruba o fluxo
 
+    def test_janela_maior_so_no_cumprimento_sozinho(self):
+        n, _ = self._grafo()
+        amt = n["Esperar janela"]["parameters"]["amount"]
+        for t in ("msg.soSaudacao ?", "{{BV:buffer.janela_saudacao_s}}", "{{BV:buffer.janela_s}}"):
+            self.assertIn(t, amt)
+        for a in ("integracao", "producao"):
+            b = json.load(open(os.path.join(RAIZ, "config", "ambientes", a + ".json"), encoding="utf-8"))["buffer"]
+            self.assertTrue(b["janela_s"] <= b["janela_saudacao_s"] <= b["teto_s"] and b["janela_saudacao_s"] < 65, a)  # 65 s: o Wait passa a gravar a execucao
+
     def test_resposta_so_depois_de_gravar(self):  # FR-001..FR-004
         n, g = self._grafo()
         self.assertEqual(g["Roteador"][3], ["Upsert contato"])
@@ -167,7 +176,7 @@ class WorkflowRecepcao(unittest.TestCase):
         for a in ("integracao", "producao"):
             cfg = json.load(open(os.path.join(RAIZ, "config", "ambientes", a + ".json"), encoding="utf-8"))
             self.assertIsInstance(cfg["execucao"]["timeout_s"], int)
-            self.assertGreater(cfg["execucao"]["timeout_s"], cfg["buffer"]["teto_s"] + cfg["lock"]["espera_s"] * cfg["lock"]["tentativas"] + cfg["buffer"]["janela_s"])
+            self.assertGreater(cfg["execucao"]["timeout_s"], cfg["buffer"]["teto_s"] + cfg["lock"]["espera_s"] * cfg["lock"]["tentativas"] + cfg["buffer"]["janela_saudacao_s"])
             self.assertEqual(cfg["dedup"]["conteudo_janela_s"], 10)
 
     def test_vigia_registra_tentativas_estouradas(self):  # block-003 / dec-025

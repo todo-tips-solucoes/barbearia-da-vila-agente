@@ -1494,6 +1494,8 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.ok(sem[sem.length - 1].texto.length > 'O corte adulto custa R$ 85.'.length); // sem escrita, o convite entra
   const t = require('../workflows/shared/texto.js');
   assert.equal(t.bvSemSegundaVez('corte adulto 2º vez'), 'corte adulto');
+  assert.equal(t.bvSoSaudacao, a.bvSoSaudacao); // uma funcao so, usada pela recepcao e pelo agente
+  assert.ok(t.bvSaudacaoRe().test('bom dia'));
   assert.equal(t.bvSemSegundaVez('Barba 2ª vez e algo'), 'Barba e algo');
   assert.equal(t.bvSemSegundaVez('Corte 20 vezes'), 'Corte 20 vezes');
   assert.equal(t.bvSemSegundaVez('corte adulto 2° vez'), 'corte adulto');

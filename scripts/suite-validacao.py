@@ -40,7 +40,7 @@ MODELO = "gpt-5.6-luna"
 URL_AVALIADORA = "https://api.openai.com/v1/responses"  # https://platform.openai.com/docs/api-reference/responses/create
 NOTA_MIN = 4
 LAT_TURNO_MAX = 32.0  # s: acima disso o roteiro falha (era 25 com a espera da rajada de 8 s)
-LAT_P50, LAT_P95 = 22.0, 32.0  # contam a espera da rajada (buffer.janela_s, 15 s desde 23/11; eram 15 e 25 com a espera de 8 s)
+LAT_P50, LAT_P95 = 22.0, 32.0  # contam a espera da rajada (buffer.janela_s, 15 s desde 23/11; o cumprimento sozinho espera buffer.janela_saudacao_s e a suite desconta a diferenca; eram 15 e 25 com a espera de 8 s)
 SEM_SAIDA_S = 67  # turno sem saida nesse prazo = erro_infra (CHK023); conta a espera da rajada (era 60 com a de 8 s); o timeout da execucao segue "nao medido"
 TETO_PADRAO = 3_000_000
 NAO_MEDIDO = "não medido"
@@ -141,11 +141,24 @@ def deterministicas(turnos, nome=None):
     return f
 
 
+def lat_k7(t):
+    """Latencia que conta no K7: sem os segundos a mais da janela do cumprimento sozinho (buffer.janela_saudacao_s)."""
+    return t["latencia_s"] - t.get("folga_s", 0) if t.get("latencia_s") is not None else None
+
+
+def folga_saudacao(fala):
+    """Segundos a mais que a recepcao espera quando a fala e so cumprimento: a propria bvSoSaudacao (texto.js) por node, sem copia da regra."""
+    js = "process.stdout.write(String(require(process.argv[1]).bvSoSaudacao(process.argv[2])))"
+    r = subprocess.run(["node", "-e", js, os.path.join(RAIZ, "workflows", "shared", "texto.js"), fala], capture_output=True, text=True, timeout=30, check=True)
+    b = sa.CFG["buffer"]
+    return b["janela_saudacao_s"] - b["janela_s"] if r.stdout == "true" else 0
+
+
 def veredito(ex):
     """aprovado | reprovado | erro_infra, pela regra do data-model: o K7 por turno (> LAT_TURNO_MAX) reprova o roteiro; p50/p95 so decidem a rodada."""
     if ex.get("erro_infra_turno"):
         return "erro_infra"
-    if ex.get("deterministicas") or any(t["latencia_s"] > LAT_TURNO_MAX for t in ex["turnos"] if t.get("latencia_s") is not None):
+    if ex.get("deterministicas") or any(lat_k7(t) > LAT_TURNO_MAX for t in ex["turnos"] if t.get("latencia_s") is not None):
         return "reprovado"
     if ex.get("erro_avaliadora") or not ex.get("notas"):
         return "erro_infra"
@@ -293,11 +306,11 @@ def rotulos_oferta(n):
     return [str(i.get("rotulo", "")) for i in (sa.estado(n)["opcoes"].get("itens") or [])]
 
 
-def dizer(ex, n, corpo, rotulo, parar):
+def dizer(ex, n, corpo, rotulo, parar, folga=0):
     if parar.is_set():
         raise Interrompido()
     antes = rotulos_oferta(n)
-    t = sa.turno(n, corpo, limite=SEM_SAIDA_S)
+    t = sa.turno(n, corpo, limite=SEM_SAIDA_S + folga)
     if t is None:
         raise InfraTurno(f"turno sem fim em {SEM_SAIDA_S} s")
     if t.get("http"):
@@ -308,7 +321,7 @@ def dizer(ex, n, corpo, rotulo, parar):
     # transcricao; a avaliadora lia "repetiu a pergunta sem reenviar as opcoes" (R38, 18/11)
     listou = sa.sql(f"SELECT count(*) FROM mensagens WHERE contato_id={sa.cid(n)} AND tipo='lista' AND mensagem_id_canal LIKE 'out-{t['turno_id']}-%';") not in ("", "0")
     depois = rotulos_oferta(n)
-    ex["turnos"].append(dict(fala=rotulo, saidas=t["saidas"], latencia_s=latencia_s(n, t["turno_id"]), turno_id=t["turno_id"],
+    ex["turnos"].append(dict(fala=rotulo, saidas=t["saidas"], latencia_s=latencia_s(n, t["turno_id"]), folga_s=folga, turno_id=t["turno_id"],
                              estado=t["estado"], oferta=depois if listou else nova_oferta(antes, depois)))
 
 
@@ -597,7 +610,7 @@ def executar(r, n, orc, parar, referencia=""):
                 ev = sa.evento(n, fala)
                 if cm:  # o contato do evento e o simulado: a recepcao grava o id e o bv-graces troca o nome dele
                     ev["ticketData"]["contactId"] = cm
-                dizer(ex, n, ev, fala, parar)
+                dizer(ex, n, ev, fala, parar, folga_saudacao(fala))
         ped = sa.estado(n)["pedido"] or {}
         nome = ped.get("cliente_nome")
         ex["deterministicas"] = deterministicas(ex["turnos"], nome) + ex.pop("det_passos", []) + (nome_cm_da_graces(contato_cm()) if cm else [])
@@ -784,7 +797,7 @@ def pendencias(medir=True):
 
 
 def montar_relatorio(execs, orc, teto, limpeza, parcial_por_teto, completo_flag=None, pend=None):
-    lat = [t["latencia_s"] for e in execs for t in e.get("turnos", []) if t.get("latencia_s") is not None]
+    lat = [lat_k7(t) for e in execs for t in e.get("turnos", []) if t.get("latencia_s") is not None]
     k7 = k7_rodada(lat)
     st = [e["status"] for e in execs]
     completo = completo_flag if completo_flag is not None else all(s not in ("pendente", "pulado", "erro_infra") for s in st) and len(st) == len(carregar_roteiros())

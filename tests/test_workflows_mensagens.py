@@ -190,6 +190,15 @@ class Recepcao(unittest.TestCase):
         dj = json.dumps({"rawData": {"event": {"Message": {"listResponseMessage": {"singleSelectReply": {"selectedRowID": "bv_conf_teste_sim"}}}}}})
         self.assertEqual(self.norm({"acao": "from_internal", "sender": TEL, "mensagem": {"dataJson": dj}})["resultado"], "descartada")  # id fora do formato bvc:
 
+    def test_so_saudacao_marca_a_mensagem_pela_regra_do_agente(self):  # janela maior so no cumprimento sozinho
+        ev = lambda t: {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "text", "text": t}]}
+        for t in ("Oi", "Oi, boa tarde!", "Bom dia tudo bem", "."):
+            self.assertIs(self.norm(ev(t))["msg"]["soSaudacao"], True, t)
+        for t in ("Oi, quero marcar", "Boa tarde, tem horário?", "Sim"):
+            self.assertIs(self.norm(ev(t))["msg"]["soSaudacao"], False, t)
+        img = {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "image", "text": "Oi", "fileUrl": "https://x/a.jpg", "fileMimeType": "image/jpeg"}]}
+        self.assertIsNot(self.norm(img)["msg"].get("soSaudacao"), True)  # legenda de imagem nao e cumprimento
+
     def test_titulo_exato_marca_a_mensagem_e_texto_comum_nao(self):
         ev = lambda t: {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "text", "text": t}]}
         self.assertEqual(self.norm(ev("Confirmo"))["msg"]["confirmaTitulo"], "sim")

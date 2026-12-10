@@ -373,7 +373,7 @@ function bvSemRepetir(saida, itens, historico, ofertaNova, janelaMs = 120000) {
 }
 
 // K1 (suite-validacao): 1a resposta da sessao sempre cumprimenta; o modelo as vezes esquece.
-const BV_SAUDACAO = /^\s*(oi+e?|olá|ola|opa|bom dia|boa tarde|boa noite|e aí|eai|fala|hey)(?=[\s,!.?]|$)/i; // sem \b: ele nao fecha palavra depois de á/í
+const BV_SAUDACAO = bvSaudacaoRe();
 // Negacao ou espera na fala do cliente ("não quero mais", "espera", "tá caro, deixa"): nao confirma nada e nao pede confirmacao de novo.
 const BV_NAO = /(?:^|[^a-z])(?:nao|n|nem|nunca|espera|pera|calma|deixa|desist[a-z]*)(?:$|[^a-z])/;
 const bvNegou = (texto) => BV_NAO.test(bvNormalizarDescricao(String(texto || '')).toLowerCase());
@@ -481,15 +481,7 @@ function bvSaidaDoToque(textos, { direta, toque, resumo, feita, lastro, ofertaNo
   const falso = !!toque && !direta && !resumo && !feita && !ofertaNova && !fs.some(bvPrometeEquipe) && fs.some((f) => certo(f) && !bvCitados(f).some((p) => lastro.has(p)));
   return falso ? { falso } : {};
 }
-// A mensagem e so um cumprimento ("Bom dia tudo bem") ou um sinal sem conteudo (".", "?")?
-function bvSoSaudacao(texto) {
-  let t = String(texto || '').trim();
-  if (!t || t.length > 60) return false;
-  if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(t)) return true;
-  let n = 0;
-  while (BV_SAUDACAO.test(t)) { t = t.replace(BV_SAUDACAO, '').replace(/^[\s,!.?]+/, ''); n += 1; }
-  return n > 0 && !t.replace(/tudo (?:bem|bom)|como vai|[^\p{L}\p{N}\p{Extended_Pictographic}]+/giu, ''); // emoji e conteudo ("Opa 👍" responde)
-}
+// bvSoSaudacao vive em texto.js (a recepcao tambem a usa, para a janela maior do cumprimento sozinho).
 // Pergunta em aberto (17/11): com uma pergunta feita ha pouco, o cliente mandou "Bom dia tudo bem" e o agente recomecou do zero
 // ("Como posso ajudar?"). A linha so existe quando a mensagem nova e so cumprimento e a ultima saida do agente e uma pergunta recente.
 // maxMin 30: sem base medida (o caso real foi de segundos); acima disso vale a regra da conversa antiga, que nao e retomada num "Oi".
