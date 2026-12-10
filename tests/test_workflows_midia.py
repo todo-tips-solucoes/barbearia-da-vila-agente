@@ -107,6 +107,7 @@ class RetencaoVigia(unittest.TestCase):
         self.assertIn("{{BV:midia.retencao_h}}", self.no["parameters"]["options"]["queryReplacement"])
         self.assertIn("$1::float8", q)
         self.assertNotIn("midia.retencao_h", q)  # valor entra so como parametro
+        self.assertTrue(q.startswith("WITH fa AS (DELETE FROM falhas_agente WHERE criado_em < now() - interval '90 days' RETURNING 1) UPDATE mensagens"))  # 10/12
         self.assertIn("tipo IN ('audio','imagem','outro')", q)
         for c in ("midia_url = NULL", "midia_mime = NULL", "conteudo = NULL", "conteudo_derivado = NULL"):
             self.assertIn(c, q)

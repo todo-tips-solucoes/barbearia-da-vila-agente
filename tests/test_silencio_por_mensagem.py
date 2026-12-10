@@ -1,57 +1,13 @@
 """P9 (D13, 2026-12-10): as consultas do silencio por mensagem contra um Postgres descartavel (docker, imagem local postgres:17.10).
 Sem docker ou sem a imagem o teste e pulado. Nao toca em TESTE, PROD nem em rede: o container nasce e morre aqui."""
-import glob, json, os, subprocess, unittest, uuid
+import json, unittest
+from _pg_descartavel import PgDescartavel, _lit
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IMG = "postgres:17.10"
 H, A = 106, 107  # fila humana e fila do agente
+ABERTA = json.dumps({str(d): ["00:00", "24:00"] for d in range(1, 8)})  # loja aberta o dia todo (a faixa real vem da config)
 
 
-def _tem_imagem():
-    try:
-        return subprocess.run(["docker", "image", "inspect", IMG], capture_output=True).returncode == 0
-    except OSError:
-        return False
-
-
-def _lit(v):
-    if v is None:
-        return "NULL"
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    return str(v) if isinstance(v, (int, float)) else "'" + str(v).replace("'", "''") + "'"
-
-
-@unittest.skipUnless(_tem_imagem(), "docker com " + IMG + " indisponivel")
-class SilencioPorMensagem(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.nome = "bvp9-" + uuid.uuid4().hex[:8]
-        subprocess.run(["docker", "run", "-d", "--rm", "--name", cls.nome, "-e", "POSTGRES_PASSWORD=x", "-e", "POSTGRES_DB=t", IMG], check=True, capture_output=True)
-        cls.addClassCleanup(subprocess.run, ["docker", "stop", cls.nome], capture_output=True)  # morre mesmo se a migracao falhar
-        # pela rede: o servidor provisorio do init da imagem so escuta o socket e cai antes do definitivo (1 em 4 rodadas falhava)
-        for _ in range(60):
-            if subprocess.run(["docker", "exec", cls.nome, "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", "t", "-Atc", "select 1"], capture_output=True).returncode == 0:
-                break
-            subprocess.run(["sleep", "1"])
-        for f in sorted(glob.glob(os.path.join(RAIZ, "db", "migrations", "*.sql"))):
-            cls.sql(open(f, encoding="utf-8").read())
-
-    @classmethod
-    def sql(cls, s):
-        r = subprocess.run(["docker", "exec", "-i", cls.nome, "psql", "-U", "postgres", "-d", "t", "-At", "-F", "|", "-v", "ON_ERROR_STOP=1", "-q"], input=s, capture_output=True, text=True)
-        if r.returncode:
-            raise AssertionError(r.stderr[:800])
-        return r.stdout.strip()
-
-    def no(self, wf, nome):
-        with open(os.path.join(RAIZ, "workflows", wf + ".json"), encoding="utf-8") as f:
-            w = json.load(f)
-        return next(n for n in w["nodes"] if n["name"] == nome)["parameters"]["query"]
-
-    def run_q(self, wf, nome, args):
-        return self.sql(f"PREPARE q AS {self.no(wf, nome)}; EXECUTE q({','.join(_lit(a) for a in args)}); DEALLOCATE q;")
-
+class SilencioPorMensagem(PgDescartavel):
     def cliente(self, tel, fila, flag, toque=None):
         self.run_q("bv-recepcao", "Upsert contato", [tel, 1, None, fila, H, flag, 60, toque])
 
@@ -187,7 +143,7 @@ class SilencioPorMensagem(unittest.TestCase):
         self.sql("INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone='591'")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-f1','saida','texto','oi',now()-interval '80 min' FROM contatos")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'in-f1','entrada','texto','oi',now()-interval '75 min' FROM contatos")
-        l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True]).split("|")
+        l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, ABERTA, "[]"]).split("|")
         self.assertEqual(l[5], "f")  # marca fala nunca vira turno de retorno
 
     def test_vigia_vazao_com_cinco_segurados(self):
@@ -196,7 +152,7 @@ class SilencioPorMensagem(unittest.TestCase):
         self.sql("INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone IN ('566','567')")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-v'||id,'saida','texto','oi',now()-interval '80 min' FROM contatos")
         def rodada(flag):
-            out = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag])
+            out = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]"])
             return [l.split("|")[1] for l in out.splitlines()]
         com = rodada(True)  # os 5 segurados sem transferencia saem juntos; so 1 dos 2 com transferencia aberta (vira turno do agente)
         self.assertEqual(len(com), 6)
@@ -211,10 +167,79 @@ class SilencioPorMensagem(unittest.TestCase):
                 self.sql(f"INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone='{t}'")
             if fala:
                 self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-r{t}','saida','texto','oi',now()-interval '80 min' FROM contatos WHERE telefone='{t}'")
-            l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True]).split("|")
+            l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, ABERTA, "[]"]).split("|")
             self.assertEqual(l[5], "t" if retorna else "f", t)
             r = self.run_q("bv-vigia", "Gravar encerramento", [int(l[0]), 200, "cliente", H, False, "[]", retorna])  # mesmo retorna
             self.assertEqual(bool(r), retorna, t)
+
+    def test_vigia_nao_encerra_com_a_loja_fechada_agora_ou_ha_60_min(self):
+        # chamado parado ha 70 min; so encerra se a loja esta aberta agora E estava aberta 60 min atras (a equipe teve a hora dela)
+        self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('581',581,{H},'cliente',now()-interval '70 min')")
+        q = lambda func, fechados="[]": self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, json.dumps(func), fechados])
+        dias = lambda faixa: {str(d): faixa for d in range(1, 8)}
+        self.assertTrue(q(dias(["00:00", "24:00"])))  # aberta o dia todo: encerra
+        self.assertEqual(q(dias(["00:00", "00:01"])), "")  # fechada agora
+        self.assertEqual(q({}), "")  # dia sem faixa = fechada
+        hoje = self.sql("SELECT to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD')")
+        self.assertEqual(q(dias(["00:00", "24:00"]), json.dumps([hoje])), "")  # feriado
+        self.assertTrue(q(dias(["00:00", "24:00"]), json.dumps(["2000-01-01"])))
+        # abriu ha menos de 60 min: abre 30 min antes de agora (SP); o ponto de 60 min atras ainda estava fechado
+        ab = self.sql("SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo') - interval '30 min', 'HH24:MI')")
+        if ab < "23:30":  # evita a virada do dia no relogio do teste
+            self.assertEqual(q(dias([ab, "24:00"])), "")
+
+
+    # M14 (10/12): barbeiro que so a equipe agenda nao volta ao agente; a equipe e reavisada uma vez
+    def parado(self, t, motivo, ultima="cliente", mins=70, hmin=90, equipe=None, texto="oi, tudo certo"):
+        self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('{t}',{t},{H},'{ultima}',now()-interval '{mins} min')")
+        self.sql(f"INSERT INTO handoffs(contato_id,motivo,iniciado_em) SELECT id,'{motivo}',now()-interval '{hmin} min' FROM contatos WHERE telefone='{t}'")
+        if equipe:
+            self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-m{t}','saida','texto','{texto}',now()-interval '{equipe} min' FROM contatos WHERE telefone='{t}'")
+
+    def vigia(self, flag=True):
+        return [l.split("|") for l in self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]"]).splitlines()]
+
+    def test_vigia_barbeiro_da_equipe_fica_e_reavisa_ate_a_equipe_responder(self):
+        for flag in (True, False):
+            for motivo, equipe, texto, esperado in (
+                ("barbeiro_humano", None, "", ("f", "t")),           # sem fala da equipe: fica e reavisa
+                ("barbeiro_humano", 100, "oi", ("f", "t")),          # fala anterior ao handoff nao conta
+                ("barbeiro_humano", 80, "vou verificar", ("f", "t")),  # promessa pendente nao e resposta
+                ("barbeiro_humano", 80, "oi, tudo certo", ("t", "f")),  # equipe respondeu depois do handoff: volta como hoje
+                ("nao_resolvi", None, "", ("t", "f")),               # outro motivo: volta como hoje
+            ):
+                self.sql("TRUNCATE contatos CASCADE;")
+                self.parado("5500000000901", motivo, equipe=equipe, texto=texto)
+                l = self.vigia(flag)
+                self.assertEqual(len(l), 1, (motivo, equipe, flag))
+                self.assertEqual((l[0][5], l[0][6]), esperado, (motivo, equipe, flag))
+
+    def test_vigia_barbeiro_da_equipe_ja_reavisado_ou_no_prazo_nao_aparece_e_equipe_por_ultimo_encerra(self):
+        self.parado("5500000000901", "barbeiro_humano_reavisado")
+        self.parado("5500000000902", "barbeiro_humano", mins=30, hmin=40)  # dentro do prazo
+        self.assertEqual(self.vigia(), [])
+        self.sql("TRUNCATE contatos CASCADE;")
+        self.parado("5500000000903", "barbeiro_humano", ultima="equipe", equipe=76)
+        self.assertEqual([(l[5], l[6]) for l in self.vigia()], [("f", "f")])  # encerra calado, sem reaviso
+
+    def test_marcar_reaviso_vale_uma_vez_e_a_conversa_segue_na_fila_humana(self):
+        self.parado("5500000000901", "barbeiro_humano")
+        self.sql("UPDATE contatos SET fila_ultima_de='cliente' WHERE telefone='5500000000901'")
+        cid = int(self.sql("SELECT id FROM contatos WHERE telefone='5500000000901'"))
+        a = self.run_q("bv-vigia", "Marcar reaviso", [cid]).split("|")
+        self.assertEqual((a[0], a[1], a[3]), (str(cid), "5500000000901", "t"))
+        self.assertEqual(self.run_q("bv-vigia", "Marcar reaviso", [cid]), "")  # rodada sobreposta: nao avisa de novo
+        self.assertEqual(self.vigia(), [])  # nao encerra, nao volta, nao reavisa
+        self.assertEqual(self.sql("SELECT situacao, motivo, (SELECT fila_id FROM contatos WHERE id=contato_id) FROM handoffs"), f"aberto|barbeiro_humano_reavisado|{H}")
+
+    def test_vigia_reavisos_nao_ocupam_a_vaga_de_retorno(self):
+        for flag in (True, False):
+            self.sql("TRUNCATE contatos CASCADE;")
+            for i in range(1, 7):
+                self.parado(f"550000000090{i}", "barbeiro_humano", mins=70 + i)  # 6 parados: 5 por rodada
+            self.parado("5500000000910", "nao_resolvi", mins=90)
+            l = self.vigia(flag)
+            self.assertEqual(sorted((x[5], x[6]) for x in l), [("f", "t")] * 5 + [("t", "f")], flag)
 
 
 if __name__ == "__main__":

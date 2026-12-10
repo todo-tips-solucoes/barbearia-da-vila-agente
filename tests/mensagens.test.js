@@ -925,3 +925,25 @@ console.log('mensagens.test.js toque em lista do sistema ok');
   assert.deepEqual(S({ id: 2, dados: { servico: 'barba design 2 vez', barbeiro: 'Kiel' }, grupo: g }), { servico: 'barba design', barbeiro: 'Kiel' });
   console.log('mensagens.test.js textos em codigo ok');
 }
+
+// Loja aberta (transferencia, 10/12): relogio injetado em UTC (SP = UTC-3), segunda a domingo
+{
+  const { bvMLojaAberta } = require('../workflows/shared/mensagens.js');
+  const f = { 1: ['12:00', '22:00'], 2: ['08:00', '22:00'], 7: ['08:00', '18:00'] };
+  const aberta = (iso) => bvMLojaAberta(Date.parse(iso), f);
+  assert.equal(aberta('2026-12-07T14:59:00Z'), false); // segunda 11:59
+  assert.equal(aberta('2026-12-07T15:00:00Z'), true); // segunda 12:00
+  assert.equal(aberta('2026-12-08T10:59:00Z'), false); // terca 07:59
+  assert.equal(aberta('2026-12-08T11:00:00Z'), true); // terca 08:00
+  assert.equal(aberta('2026-12-09T00:59:00Z'), true); // terca 21:59 (ja e quarta em UTC)
+  assert.equal(aberta('2026-12-09T01:00:00Z'), false); // terca 22:00
+  assert.equal(aberta('2026-12-13T20:59:00Z'), true); // domingo 17:59
+  assert.equal(aberta('2026-12-13T21:00:00Z'), false); // domingo 18:00
+  assert.equal(aberta('2026-12-08T05:00:00Z'), false); // madrugada
+  assert.equal(aberta('2026-12-09T15:00:00Z'), false); // quarta sem faixa = fechada
+  assert.equal(bvMLojaAberta(Date.parse('2026-12-08T15:00:00Z'), f, ['2026-12-08']), false); // terca 12:00 em data fechada (feriado)
+  assert.equal(bvMLojaAberta(Date.parse('2026-12-08T15:00:00Z'), f, ['2026-12-25']), true);
+  assert.equal(bvMLojaAberta(Date.now(), undefined), true); // sem config = aberta
+  assert.equal(bvMLojaAberta(NaN, f), true);
+  console.log('mensagens.test.js loja aberta ok');
+}

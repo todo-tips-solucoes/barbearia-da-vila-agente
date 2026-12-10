@@ -355,7 +355,7 @@ class BvGraces(unittest.TestCase):
     def test_logica_pura_em_node(self):
         if not shutil.which("node"):
             self.skipTest("node ausente")
-        for t in ("agente.test.js", "graces.test.js"):
+        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js"):
             r = subprocess.run(["node", os.path.join(RAIZ, "tests", t)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
 
@@ -426,8 +426,8 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertEqual((prod["chatmaster"], prod["handoff"]["setor_id"], prod["handoff"]["whatsapp_id"]), ({"whatsapp_id": "159", "timeout_ms": 20000, "digitando_timeout_ms": 10000, "queue_id": "107", "user_id": "234", "etiquetas": {"confirmado": 534, "cancelado": 535}}, 106, "159"))  # owner, 2026-11-15: 106 Atendimento (humano), 107 Atendimento Agente
         self.assertNotEqual(prod["credenciais"]["chatmaster"], integ_cred := json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))["credenciais"]["chatmaster"])  # 159 e de outra conta
         integ = json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))
-        self.assertEqual((integ["chatmaster"], integ["handoff"]["setor_id"]), ({"whatsapp_id": "145", "timeout_ms": 20000, "digitando_timeout_ms": 10000, "queue_id": "0", "user_id": "100", "etiquetas": {"confirmado": 0, "cancelado": 0}}, 78))
-        self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}} }", ler("workflows/shared/config.js"))
+        self.assertEqual((integ["chatmaster"], integ["handoff"]["setor_id"]), ({"whatsapp_id": "160", "timeout_ms": 20000, "digitando_timeout_ms": 10000, "queue_id": "0", "user_id": "100", "etiquetas": {"confirmado": 0, "cancelado": 0}}, 78))
+        self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}}, funcionamento: {{BV:handoff.funcionamento}}, fechados: {{BV:convite.dias_sem_envio}} }", ler("workflows/shared/config.js"))
 
     def test_corrida_nao_repete_resposta(self):  # atendimentos de 2026-11-15: respostas duplicadas
         self.assertIn("bvCorrida(itens, hist)", ler("workflows/shared/agente.js")[ler("workflows/shared/agente.js").index("function bvSinaisTurno"):])  # 07/12: nos sinais do turno
@@ -454,7 +454,8 @@ class EntregarRajadaAgente(unittest.TestCase):
             self.assertEqual(j["nome"], "Jayme")
             self.assertLessEqual({"Jaime", "Jaimão"}, set(j["apelidos"]))  # 07/12 (175694): o apelido aciona as mesmas barreiras
         self.assertIn("humanos: {{BV:graces.barbeiros_humanos}}", ler("workflows/shared/config.js"))
-        self.assertIn("textos: { encaminhar_equipe: '{{BV:textos.encaminhar_equipe}}' }", ler("workflows/shared/config.js"))  # texto da transferencia chega a ferramenta
+        for k in ("encaminhar_equipe", "encaminhar_aberta", "encaminhar_fechada"):
+            self.assertIn(f"{k}: '{{{{BV:textos.{k}}}}}'", ler("workflows/shared/config.js"))  # texto da transferencia chega a ferramenta
 
     def test_sessao_comeca_na_mensagem_que_a_abriu(self):  # 2026-11-14: a 1a mensagem sumia do historico do turno seguinte
         q = self.nos["Sessao"]["parameters"]["query"]
@@ -1254,6 +1255,8 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
             self.assertEqual([c["ambiente"], c["agendamentosMaxDia"], c["testeLiberado"]], [amb, 3, False])
             self.assertEqual(c["recusaJanelaMin"], self.cfgs[amb]["conversa"]["janela_recencia_min"])  # a janela da recusa e a do Preparar
             self.assertEqual(c["handoff"]["setor_id"], self.cfgs[amb]["handoff"]["setor_id"])
+            self.assertEqual(c["handoff"]["funcionamento"], self.cfgs[amb]["handoff"]["funcionamento"])
+            self.assertEqual(c["textos"], {k: self.cfgs[amb]["textos"][k] for k in ("encaminhar_equipe", "encaminhar_aberta", "encaminhar_fechada")})
             self.assertEqual(c["graces"]["max_estagios"], self.cfgs[amb]["graces"]["max_estagios"])
             self.assertTrue(c["humanos"])  # clausula petrea: os barbeiros so da equipe chegam a todos os nos
 
@@ -1364,9 +1367,9 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
             self.assertLess(ex["turno_timeout_s"], lk["ttl_s"])
             self.assertGreaterEqual(lk["espera_s"] * lk["tentativas"], lk["ttl_s"])
             # quem esperou a posse inteira e rodou um turno inteiro ainda cabe na execucao da recepcao
-            self.assertLessEqual(c["buffer"]["janela_s"] + lk["espera_s"] * lk["tentativas"] + ex["turno_timeout_s"], ex["timeout_s"])
+            self.assertLessEqual(c["buffer"]["janela_saudacao_s"] + lk["espera_s"] * lk["tentativas"] + ex["turno_timeout_s"], ex["timeout_s"])
             # a marca da ultima mensagem tem de durar a rajada inteira (teto) mais uma janela
-            self.assertGreaterEqual(c["redis"]["ttl"]["ultima_s"], c["buffer"]["teto_s"] + c["buffer"]["janela_s"])
+            self.assertGreaterEqual(c["redis"]["ttl"]["ultima_s"], c["buffer"]["teto_s"] + c["buffer"]["janela_saudacao_s"])
 
     def test_orcamento_de_tempo_do_agente_com_reserva(self):  # 10/12: pior caso de um turno que falha por inteiro cabe no teto do turno
         ag = next(n for n in self.rajada["nodes"] if n["name"] == "Agente")
@@ -1438,6 +1441,9 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertEqual([c["graces"]["confirma_ate_dias"] for c in self.cfgs.values()], [3, 3])
         self.assertEqual(ler("workflows/shared/config.js").count("confirmaAteDias: {{BV:graces.confirma_ate_dias}},"), 1)
         self.assertEqual(ler("workflows/shared/graces.js").count("cfg.confirmaAteDias"), 1)
+        # "Outro dia com ele" busca os proximos dias (owner, 10/12): a chave vem da config, lida num lugar so (config.js -> bvgDiasAdiante)
+        self.assertEqual([c["graces"]["outro_dia_dias"] for c in self.cfgs.values()], [6, 6])
+        self.assertEqual(ler("workflows/shared/config.js").count("outro_dia_dias: {{BV:graces.outro_dia_dias}}"), 1)
         p = self.nos["Preparar"]["parameters"]["jsCode"]
         self.assertIn("const direto = '{{BV:graces.agendar_no_toque}}' === 'True' && !retorno && pedT.idCliente && !(pedT.ultimo || {}).humano ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
         # 07/12: sem cadastro, a prova vai so ao Concluir turno, que a guarda no pedido para o agendar depois do cadastro

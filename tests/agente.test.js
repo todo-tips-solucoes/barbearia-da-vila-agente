@@ -342,8 +342,11 @@ console.log('agente.test.js jayme ok');
   // regra do prompt: cita os apelidos do config (nenhum nome no codigo), pede para nao dizer que nao achou e separa o chamamento
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: { humanos: H } });
   assert.match(p, /Barbeiros que só a equipe agenda \(dado\): Jayme \(apelidos: Jaime, Jaimão, Jaimao\)\. Nunca os mostre/);
+  assert.match(p, /Sem cadastro, quem diz que já é cliente \(da loja ou desse barbeiro\) segue o contexto: chame transferir_atendimento com motivo ja_cliente/);
   assert.match(p, /nunca diga que não o encontrou nem ofereça outro barbeiro no lugar/);
-  assert.match(p, /Nunca prometa verificar, buscar ou consultar horário com eles\. Ao pedir o cadastro nesse caso, diga que ele é para a equipe atender/);
+  assert.match(p, /também quando ele não tem cadastro: não peça o cadastro nem dado nenhum/);
+  assert.match(p, /Nunca prometa verificar, buscar ou consultar horário com eles\./);
+  assert.doesNotMatch(p, /faça o cadastro antes|para a equipe atender/);
   assert.match(p, /O nome dito só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário com ele\./);
   assert.doesNotMatch(a.bvBarbeiroHumano.toString() + a.bvRegraBarbeiros.toString(), /jaim|jaym/i);
   // 175066: o chamamento de quem confirma presenca nao e pedido de equipe nem de pessoa (nenhum atalho pela fala do cliente)
@@ -427,6 +430,7 @@ console.log('agente.test.js datas ok');
   assert.match(c, /já é cliente.*não cadastre de novo.*motivo ja_cliente/);
   assert.match(c, /se ele já for cliente, é só avisar/);
   assert.match(c, /Dúvidas \(preço, serviços, se a loja faz algo, funcionamento, endereço\) e consulta de horários livres você responde direto, sem cadastro/);
+  assert.match(c, /Também sem cadastro: pedido de barbeiro que só a equipe agenda/);
   assert.match(c, /aviso de que está a caminho/);
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: { endereco: 'Rua X, 1', contatos: 'c@x' } });
   assert.match(p, /motivo atraso/);
@@ -444,6 +448,7 @@ console.log('agente.test.js itens 7 a 9 ok');
   const c = a.bvContextoCliente({ sem_cadastro: true, opcoes: [] }, String);
   assert.match(c, /O cadastro só é feito na hora de marcar/);
   assert.match(c, /não cadastre de novo.*motivo ja_cliente: na primeira vez a ferramenta não transfere e devolve o texto.*chame de novo com o mesmo motivo e ela transfere/);
+  assert.match(c, /ela transfere\. Se a mensagem dele já traz o número do cadastro com DDD.*transfere já na primeira chamada/);
   assert.doesNotMatch(c, /Antes do cadastro não responda preço/);
   assert.match(a.bvContextoCliente({ nome: 'Ana', varios: true, opcoes: [{ id: '1', nome: 'Ana' }] }, String), /a lista deles vai junto com a sua primeira resposta/);
   // 23/11 (ponto 14): ultima visita com varios servicos -> pergunta, nao propoe um so; vale no primeiro turno e nos seguintes
@@ -828,6 +833,10 @@ console.log('agente.test.js retomada longa ok');
   const c1 = a.bvContextoOferta(dec);
   assert.match(c1, /É a decisão depois de uma busca sem horário:.*"Ver outros barbeiros" = horarios_livres com qualquer=true e data 2026-11-20\. Não mande esta lista de novo depois da escolha\.$/);
   assert.match(a.bvContextoOferta({ ...dec, itens: [dec.itens[0], { ...dec.itens[1], valor: { ...dec.itens[1].valor, ag: '2' } }] }), /data 2026-11-20 e id_opcao_agendamento 2\./);
+  // "Outro dia com ele" com a busca guardada (graces.outro_dia_dias): o id e a data vao na regra e o modelo nao pergunta o dia
+  const cd = a.bvContextoOferta({ ...dec, itens: [{ ...dec.itens[0], valor: { acao: 'outro_dia', data: '2026-11-20', ag: null, periodo: null, a_partir: null } }, dec.itens[1]] });
+  assert.match(cd, /"Outro dia com ele" = chame horarios_livres com id_opcao 1 e data 2026-11-20: a ferramenta busca sozinha os próximos dias/);
+  assert.doesNotMatch(cd, /pergunte qual dia e busque/);
   const barb = { tipo: 'barbeiro', itens: [{ id: '1', rotulo: 'Kiel', valor: { idProfissional: 'b1', apelido: 'Kiel' } }, { id: '2', rotulo: 'Qualquer barbeiro', valor: { qualquer: true } }] };
   assert.match(a.bvContextoOferta(barb), /"não conheço nenhum" é a resposta "Qualquer barbeiro" \(ele escolheu, não você\): chame horarios_livres com qualquer=true e não mande esta lista de novo\.$/);
   assert.doesNotMatch(a.bvContextoOferta({ tipo: 'barbeiro', itens: [barb.itens[0]] }), /Qualquer barbeiro/); // um barbeiro so: sem a opcao
@@ -1005,7 +1014,7 @@ console.log('agente.test.js retomada longa ok');
 {
   for (const t of ['Certo! Seu pedido ficou com a equipe por aqui.', 'Seu pedido segue com a equipe.', 'Já já alguém te responde por aqui, tá?', 'A equipe vai te responder em breve.',
     'A equipe te retorna assim que puder.', 'Vou passar você para a equipe da barbearia.', 'Já avisei a equipe.', 'Aguarde o retorno da equipe.', 'Isso fica com a equipe.', 'Um atendente vai te chamar.',
-    'A equipe entra em contato com você.']) assert.equal(a.bvPrometeEquipe(t), true, t);
+    'A equipe entra em contato com você.', 'A equipe te responde assim que a loja abrir.']) assert.equal(a.bvPrometeEquipe(t), true, t);
   // o que o agente pode dizer: o que ele nao consegue, o que a equipe ja disse, de quem e a responsabilidade
   for (const t of ['Por aqui não consigo agendar com esse barbeiro. Posso verificar horários com outro barbeiro hoje à tarde, se você quiser.',
     'Por aqui eu não consigo resolver essa situação com a equipe. Posso verificar outro horário para amanhã ou remarcar seu agendamento.',
@@ -1494,6 +1503,8 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.ok(sem[sem.length - 1].texto.length > 'O corte adulto custa R$ 85.'.length); // sem escrita, o convite entra
   const t = require('../workflows/shared/texto.js');
   assert.equal(t.bvSemSegundaVez('corte adulto 2º vez'), 'corte adulto');
+  assert.equal(t.bvSoSaudacao, a.bvSoSaudacao); // uma funcao so, usada pela recepcao e pelo agente
+  assert.ok(t.bvSaudacaoRe().test('bom dia'));
   assert.equal(t.bvSemSegundaVez('Barba 2ª vez e algo'), 'Barba e algo');
   assert.equal(t.bvSemSegundaVez('Corte 20 vezes'), 'Corte 20 vezes');
   assert.equal(t.bvSemSegundaVez('corte adulto 2° vez'), 'corte adulto');
