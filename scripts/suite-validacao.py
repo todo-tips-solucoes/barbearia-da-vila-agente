@@ -338,6 +338,8 @@ def equipe(ex, n, texto, parar, aparelho=False):
     fila = FILA_AGENTE if aparelho else FILA_HUMANA
     b.update(sender=sa.tel(n), token_origin=sa.TOKEN, queueId=fila)
     b["mensagem"].update(body=texto, id=ident, queueId=fila, **({"fromApp": True, "userId": None} if aparelho else {}))
+    if aparelho:  # o evento-03 vem com o chamado assumido pelo usuario 1, e chamado assumido vale como fila humana (bvFilaDe)
+        b["ticketData"].update(queueId=fila, userId=None)
     s, _ = sa.post(b)
     if s != 200 or not _esperar(f"SELECT 1 FROM mensagens WHERE contato_id={sa.cid(n)} AND mensagem_id_canal = 'equipe-{ident}';", 20):
         raise InfraTurno(f"mensagem da equipe nao foi registrada (HTTP {s})")
