@@ -383,6 +383,16 @@ class EntregarRajadaAgente(unittest.TestCase):
     def _destinos(self, nome):
         return {i: [d["node"] for d in s] for i, s in enumerate(self.wf["connections"].get(nome, {}).get("main", []))}
 
+    def test_horarios_livres_termina_em_data(self):
+        """10/12: com `periodo`/`hora` por ultimo o modelo degenerava (chave inventada, recusa da OpenAI) na manha sem hora.
+        A ordem dos $fromAI e a ordem em que ele escreve os argumentos: o objeto termina em `data`, sempre preenchida."""
+        v = json.dumps(self.nos["Ferramenta horarios_livres"]["parameters"]["workflowInputs"]["value"])
+        campos = re.findall(r"\$fromAI\('([^']+)'", v)
+        self.assertEqual(campos[-1], "data")
+        for raro in ("id_opcoes_servicos", "id_opcao", "id_opcao_agendamento"):
+            self.assertLess(campos.index("periodo"), campos.index(raro))
+            self.assertLess(campos.index("hora"), campos.index(raro))
+
     def test_conexoes_referenciam_nos_existentes(self):
         for origem, c in self.wf["connections"].items():
             self.assertIn(origem, self.nos)

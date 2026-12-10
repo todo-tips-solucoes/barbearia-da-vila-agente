@@ -2106,6 +2106,10 @@ Caso 172425: o PUT da remarcação voltou 200 com `sucesso: false`, sem `code`, 
 
 A falha do nó Agente passa a guardar a mensagem do erro em `falhas_agente.code` (PROD 09/12: a contingência das 08:02 não pôde ser explicada).
 
+## 10/12: `horarios_livres` termina em `data` (`docs/specs/horarios-livres-ordem-campos/`)
+
+A recusa intermitente da OpenAI vinha da degeneração do modelo ao escrever os argumentos de `horarios_livres` com manhã sem hora; reordenados os campos, 0 anomalias em 72 chamadas (antes, 24 em 97).
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
