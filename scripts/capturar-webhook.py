@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Captura de eventos reais da conexao 145 (Chat Master) pelo workflow bv-captura. So TESTE.
+"""Captura de eventos reais da conexao de teste (chatmaster.whatsapp_id do TESTE, 160 desde 10/12/2026; Chat Master) pelo workflow bv-captura. So TESTE.
 
 Uso: python3 -I scripts/capturar-webhook.py anotar|trocar|restaurar|fixtures [--ambiente integracao]
      python3 -I scripts/capturar-webhook.py trocar|restaurar --destino recepcao-producao  (exige BV_DEPLOY_PRODUCAO_AUTORIZADO=sim)
@@ -21,8 +21,9 @@ import urllib.request
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CM = "https://api.chatmasterveloz.com"
-CONEXAO = 145
-ARQ_URL = ".captura-145.url"
+# a conexao de teste vem do config do TESTE (a 145 deixou de existir na conta em dezembro de 2026; a 160 a substitui)
+CONEXAO = int(json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))["chatmaster"]["whatsapp_id"])
+ARQ_URL = f".captura-{CONEXAO}.url"
 ARQ_PROD = ".webhook-145-antes-prod.url"
 PROIBIDO = "n8n.todo-tips.com"  # instancia antiga: nunca destino (so n8n2)
 

@@ -24,7 +24,7 @@ class FakeCm:
         if r == "/api/whatsapp/update":
             self.url = c["webhook"]
             return {}
-        return {"whatsapps": [{"id": 1, "webhook": "outra"}, {"id": 145, "webhook": self.url}]}
+        return {"whatsapps": [{"id": 1, "webhook": "outra"}, {"id": cap.CONEXAO, "webhook": self.url}]}
 
 
 class T(unittest.TestCase):
@@ -84,8 +84,8 @@ class T(unittest.TestCase):
         self.assertEqual(self.run_main("anotar", cm)[0], 0)
         cm.url = CAPT  # apos trocar, anotar de novo nao pode perder a original
         self.assertEqual(self.run_main("anotar", cm)[0], 0)
-        self.assertEqual(open(f"{self.d}/.captura-145.url").read().strip(), "orig")
-        self.assertEqual(oct(os.stat(f"{self.d}/.captura-145.url").st_mode & 0o777), "0o600")
+        self.assertEqual(open(f"{self.d}/{cap.ARQ_URL}").read().strip(), "orig")
+        self.assertEqual(oct(os.stat(f"{self.d}/{cap.ARQ_URL}").st_mode & 0o777), "0o600")
 
     def test_trocar_sem_anotar_recusa(self):
         cm = FakeCm("orig")

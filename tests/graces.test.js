@@ -940,7 +940,7 @@ console.log('graces.test.js ultimo atendimento ok');
   rj = g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), { pedido: { idCliente: 'c1' } }, cj).final;
   assert.equal(rj.resultado.code, 'encaminhar_equipe');
   assert.equal(rj.efeitos.pedido.handoff, true);
-  assert.equal(rj.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_humano');
+  assert.equal(rj.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_equipe'); // so a palavra do modelo: sem prova, nao e barbeiro_humano (M14)
   { // Cliente do barbeiro so da equipe (owner, 03/12; pedido.ultimo.humano): horario NOVO e com a equipe, por barreira em codigo, na
     // busca (nenhuma chamada a agenda), na fase 1 e na fase 2. Remarcar e cancelar o que existe e as consultas seguem. Sem
     // ultimo.humano, nada muda: cada caso roda tambem com o cliente comum, e o que ele recebe esta na ultima coluna.
@@ -1189,7 +1189,7 @@ console.log('graces.test.js nome normal ok');
 }
 console.log('graces.test.js melhorias dos atendimentos ok');
 
-// Suite R18 e R21 (2026-11-16): servico pelo nome ou ja escolhido; cliente novo e cadastrado antes da transferencia
+// Suite R18 e R21 (2026-11-16): servico pelo nome ou ja escolhido; sem cadastro, quem pede o barbeiro da equipe e transferido na hora
 {
   const S = '046519b1-e111-44b4-8779-3e64366f9d8f';
   const inf = { idServico: S, nome: 'Corte Infantil ate 11 anos', preco: 70, minutos: 40, opcao_id: '1' };
@@ -1208,9 +1208,9 @@ console.log('graces.test.js melhorias dos atendimentos ok');
   const ofS = { tipo: 'servico', itens: [{ id: '2', rotulo: 'corte adulto', valor: { idServico: 'sa', nome: 'corte adulto', preco: 90, minutos: 40 } }] };
   n = g.bvGNormalizar({ ...base, operacao: 'horarios_livres', id_opcao_servico: 'Corte Adulto', qualquer: true, data: '2026-10-27' }, cfg);
   assert.deepEqual(g.bvGPlano(n.in, { opcoes: ofS, pedido: { servico: inf } }, cfg).reqs[0].qs, { idServico: 'sa' });
-  // transferir: cliente novo e cadastrado antes; ja cadastrado (ou cadastro desligado) transfere direto
+  // transferir: sem cadastro tambem transfere direto (owner 10/12)
   const aberto2 = { ...cfg, cadastroLiberado: true };
-  assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), { pedido: { cliente_sem_cadastro: true } }, aberto2).final.resultado.code, 'cadastre_primeiro');
+  assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), { pedido: { cliente_sem_cadastro: true } }, aberto2).final.resultado.code, 'encaminhar_equipe');
   assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), { pedido: { cliente_sem_cadastro: true } }, cfg).final.resultado.code, 'encaminhar_equipe');
   assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), { pedido: { idCliente: 'c1', cliente_sem_cadastro: false } }, aberto2).final.resultado.code, 'encaminhar_equipe');
 }
@@ -1246,35 +1246,15 @@ console.log('graces.test.js remarcacao com qualquer barbeiro ok');
   const aberto = { ...cfg, cadastroLiberado: true, textos: { encaminhar_equipe: 'Vou passar para a equipe.' } };
   const novo = { pedido: { cliente_sem_cadastro: true } };
   const t = (motivo, ctx, extra = {}) => g.bvGPlano(entrada({ operacao: 'transferir_atendimento', ...(motivo ? { motivo } : {}), ...extra }), ctx || novo, aberto).final;
-  assert.equal(t().resultado.code, 'cadastre_primeiro'); // barbeiro da equipe: cadastro antes
-  assert.equal(t('barbeiro_equipe').resultado.code, 'cadastre_primeiro');
-  { // 23/11: o cadastro so segura a transferencia no turno em que o cliente foi visto sem cadastro; num turno seguinte, ainda sem
-    // cadastro, a transferencia sai (o cliente do barbeiro so da equipe nunca fica preso no pedido de cadastro)
-    const visto = (turno) => ({ pedido: { cliente_sem_cadastro: true, sem_cadastro_desde: turno } });
-    assert.equal(t('barbeiro_equipe', visto(T2)).resultado.code, 'cadastre_primeiro'); // mesmo turno da identificacao: pede o cadastro
-    assert.equal(t('barbeiro_equipe', visto(T2)).efeitos.pedido.sem_cadastro_desde, T2);
-    assert.match(t('barbeiro_equipe', visto(T2)).resultado.orientacao, /chame esta ferramenta de novo na próxima mensagem/);
-    const tr = t('barbeiro_equipe', visto(T1)); // turno seguinte: transfere, mesmo que o agente tenha pedido o cadastro por conta propria
-    assert.equal(tr.resultado.code, 'encaminhar_equipe');
-    assert.equal(tr.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_humano');
-    assert.equal(t(undefined, visto(T1)).resultado.code, 'encaminhar_equipe'); // sem motivo = barbeiro da equipe
-    // conversa sem a marca (anterior a esta versao): a primeira chamada pede o cadastro e marca; a de um turno seguinte transfere
-    const p1 = t('barbeiro_equipe');
-    assert.deepEqual([p1.resultado.code, p1.efeitos.pedido.sem_cadastro_desde], ['cadastre_primeiro', T2]);
-    // quem se cadastrou no meio segue como sempre; com o cadastro desligado nunca houve o pedido
-    assert.equal(t('barbeiro_equipe', { pedido: { idCliente: 'c1', cliente_sem_cadastro: false, sem_cadastro_desde: T1 } }).resultado.code, 'encaminhar_equipe');
-    assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), novo, { ...aberto, cadastroLiberado: false }).final.resultado.code, 'encaminhar_equipe');
-    // a identificacao sem cadastro grava o turno em que o cliente foi visto assim
-    const pi = g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), { pedido: {} }, aberto);
-    assert.equal(g.bvGPasso(pi.st, [ok([])], aberto).final.efeitos.pedido.sem_cadastro_desde, T2);
-    // identificar de novo num turno seguinte nao recomeca a contagem (senao o pedido de cadastro voltava a cada mensagem)
-    const pi2 = g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), visto(T1), aberto);
-    assert.equal(g.bvGPasso(pi2.st, [ok([])], aberto).final.efeitos.pedido.sem_cadastro_desde, T1);
-    assert.equal(t('barbeiro_equipe', { pedido: { ...visto(T1).pedido, ...g.bvGPasso(pi2.st, [ok([])], aberto).final.efeitos.pedido } }).resultado.code, 'encaminhar_equipe');
-    // marca sozinha, sem o cliente estar marcado como sem cadastro (resto de outro estado), nao vale
-    const pi3 = g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), { pedido: { sem_cadastro_desde: T1 } }, aberto);
-    assert.equal(g.bvGPasso(pi3.st, [ok([])], aberto).final.efeitos.pedido.sem_cadastro_desde, T2);
+  // owner 10/12: sem cadastro transfere na hora (equipe cadastra), no primeiro turno e sem marca de cadastro
+  for (const mot of [undefined, 'barbeiro_equipe']) {
+    const r = t(mot);
+    assert.equal(r.resultado.code, 'encaminhar_equipe');
+    assert.equal(r.efeitos.pedido.handoff, true);
+    assert.equal(r.efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_equipe'); // sem prova do codigo: nao grava barbeiro_humano (M14)
   }
+  const pi = g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), { pedido: {} }, aberto);
+  assert.equal('sem_cadastro_desde' in g.bvGPasso(pi.st, [ok([])], aberto).final.efeitos.pedido, false);
   // pediu o numero num turno anterior, e a resposta do cliente chegou depois do pedido (07/12: a marca guarda o motivo e a hora)
   const jaPediu = { pedido: { cliente_sem_cadastro: true, pediu_numero: { turno: '99999999-9999-4999-8999-999999999999', motivo: 'ja_cliente', em: '2026-12-07T16:20:00.000Z' } } };
   const depois = { sinais: JSON.stringify({ recebida_min: '2026-12-07T16:21:00.000Z', corrida: false, pediu_equipe: true }) };
@@ -1299,7 +1279,14 @@ console.log('graces.test.js remarcacao com qualquer barbeiro ok');
   assert.equal(t('nao_resolvi', undefined, depois).resultado.texto, base);
   assert.equal(t('qualquer coisa', undefined, depois).efeitos.falha.motivo, 'encaminhar_equipe|nao_resolvi'); // valor desconhecido
   assert.equal(t('qualquer coisa').efeitos.falha.motivo, 'transferir_sem_sinal|nao_resolvi'); // e sem sinal nao transfere
-  assert.equal(t(null, { pedido: {} }).efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_humano'); // sem motivo: clausula do Jayme, como antes
+  assert.equal(t(null, { pedido: {} }).efeitos.falha.motivo, 'encaminhar_equipe|barbeiro_equipe'); // sem motivo e sem prova: transfere, mas o motivo e o da palavra do modelo
+  // M14 (10/12): barbeiro_humano (o vigia deixa a conversa na fila humana) so com prova do codigo: cliente do barbeiro da equipe ou fala que o cita
+  const ch = { ...aberto, humanos: [{ id: 'jay', nome: 'Jayme', apelidos: ['Jaime'] }] };
+  const mh = (ctx, extra) => g.bvGPlano(g.bvGNormalizar({ contato_id: '7', telefone: '+5511999998888', turno_id: T2, ambiente: 'integracao', operacao: 'transferir_atendimento', motivo: 'barbeiro_equipe', ...extra }, ch).in, ctx, ch).final.efeitos.falha.motivo;
+  assert.equal(mh({ pedido: { idCliente: 'c1', ultimo: { humano: 'Jayme' } } }), 'encaminhar_equipe|barbeiro_humano');
+  assert.equal(mh({ pedido: { idCliente: 'c1' } }, { texto_cliente: 'quero cortar com o Jaime' }), 'encaminhar_equipe|barbeiro_humano');
+  assert.equal(mh({ pedido: { idCliente: 'c1' } }, { texto_cliente: 'quero falar com alguem' }), 'encaminhar_equipe|barbeiro_equipe');
+  assert.equal(mh({ pedido: { idCliente: 'c1' } }), 'encaminhar_equipe|barbeiro_equipe');
 }
 console.log('graces.test.js motivos de transferencia ok');
 
@@ -1475,7 +1462,12 @@ console.log('graces.test.js motivos de transferencia ok');
     // camada estendida (D2): parentes novos, plurais, "N cadeiras", "N pessoas", "para os N", par ligado
     'os meus filhos 2 cadeiras', 'para meu marido e meu filho', 'para os 3, vc tem horário?', 'meus dois filhos', 'pro meu filho e pro meu sobrinho',
     'horário para 3 pessoas', 'pros 3', 'corte pra minha esposa + meu filho', 'eu e meu marido amanhã', 'pro meu enteado e meu filho', 'meu filho de 8 e o de 12',
-    'queria horário pros meus netos', 'meu marido e meu filho, sexta à tarde', 'preciso de duas cadeiras amanhã', 'tem horário para os dois?'];
+    'queria horário pros meus netos', 'meu marido e meu filho, sexta à tarde', 'preciso de duas cadeiras amanhã', 'tem horário para os dois?',
+    // D9 (10/12): "nos dois" sem acento e colega com "dele/dela"
+    'nós dois, amanhã à tarde', 'meu filho e o amigo dele, sábado', 'pra nós dois', 'nós 2', 'nós dois amanhã à tarde', 'pra nós dois às 15h', 'meu filho e um amigo',
+    'nós dois queremos cortar amanhã', 'nós dois às 15h', 'nós dois podemos ir amanhã?', 'nós dois vamos cortar', 'nós dois mais tarde', 'nós dois juntos', 'Nós 3 queremos horário', 'nos dois queremos cortar amanhã', 'nos dois às 15h', 'meu filho e o amiguinho dele', 'meu filho e o colega dele', 'meu filho e o priminho', 'meu filho e o irmãozinho dele',
+    'minha filha e a amiga dela', 'meu filho e o primo dele', 'meu filho e o irmão dele',
+    'Oi! Queria marcar corte juvenil pro meu filho e o amigo dele amanhã à tarde, um corte pra cada, pode ser com qualquer barbeiro'];
   for (const fala of devem) {
     assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, true, fala);
     recusaDuas(tr({ motivo: 'duas_pessoas', texto_cliente: fala, sinais: sinaisDe(fala) })); // com a prova e sem sinal: orienta a marcar, nao transfere
@@ -1485,10 +1477,12 @@ console.log('graces.test.js motivos de transferencia ok');
     'pro meu filho e minha esposa leva ele', 'é pro meu neto, filho da minha filha', 'bom dia meninas, queria um horário pro meu filho', 'boa tarde meninos, tem horário hoje?',
     'quero remarcar os 3 agendamentos', 'pode cancelar os 3', 'nos 3 próximos sábados', 'quais os 3 primeiros dígitos?', 'os 3 serviços', 'pode ser às 3',
     'Queria marcar pro meu filho de 10 anos', 'Eu queria marcar pro meu filho', 'queria marcar pra mim um horário pro meu filho', 'meu filho e eu levo ele',
-    'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou'];
-  // lacunas conhecidas (M11, 10/12), fixadas como estao: sem a pessoa de quem escreve e a outra juntas no vocabulario, a prova nao dispara;
-  // quem decide e o modelo e a barreira so orienta. Se a prova passar a cobrir, mover estas duas falas para `devem`
-  const lacunas = ['nós dois, amanhã à tarde', 'meu filho e o amigo dele, sábado'];
+    'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou',
+    'nos dois últimos horários', 'nos dois mesmos horários', 'pro meu filho e o irmão dele leva ele', 'meu filho e o irmão dele vai levar', 'pro meu sobrinho e o primo dele traz ele', 'meu filho e o amigo dele vai levar ele', 'eu e você', 'meu filho', 'pode ser nos dois dias', 'nos dois horários', 'nos dois primeiros horários',
+    'nos 20 de dezembro', 'meu filho e a mãe dele', 'meu filho e o tio dele', 'meu filho e o avô dele', 'meu filho e o amigo vai levar', 'tenho um filho e uma filha', 'o amigo do meu filho'];
+  // lacunas conhecidas (D9, 10/12), fixadas como estao: a prova nao dispara; quem decide e o modelo e a barreira so orienta.
+  // Se a prova passar a cobrir, mover para `devem`
+  const lacunas = ['eu e um amigo, sábado', 'meu filho e os amigos dele', 'meu filho e o coleguinha dele'];
   for (const fala of [...nao, ...lacunas]) assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
   assert.equal(entrada({ operacao: 'horarios_livres', data: '2026-12-08', qualquer: true, texto_cliente: fPai }).cita_duas_pessoas, undefined); // so a transferencia le a prova
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', motivo: 'duas_pessoas', cita_duas_pessoas: true }, cfg).resultado.code, 'campo_desconhecido'); // derivado, nao entra de fora
@@ -1519,6 +1513,9 @@ console.log('graces.test.js motivos de transferencia ok');
   const dO = tr({ motivo: 'outra_pessoa', texto_cliente: 'para meu marido e meu filho', sinais: sinaisDe('para meu marido e meu filho') });
   recusaDuas(dO);
   assert.equal(dO.efeitos.pedido, undefined); // nenhuma marca de pediu_numero
+  const dO3 = tr({ motivo: 'outra_pessoa', texto_cliente: 'meu filho e o amigo dele, sábado', sinais: sinaisDe('meu filho e o amigo dele, sábado') });
+  recusaDuas(dO3);
+  assert.equal(dO3.efeitos.pedido, undefined);
   const dO2 = tr({ motivo: 'outra_pessoa', texto_cliente: 'quero marcar pro meu marido', sinais: sinaisDe('quero marcar pro meu marido') });
   assert.equal(dO2.resultado.code, 'peca_o_numero_do_cadastro');
   assert.deepEqual(passou(tr({ motivo: 'outra_pessoa', texto_cliente: 'para meu marido e meu filho', sinais: JSON.stringify({ pediu_equipe: true }) })), ['encaminhar_equipe', true, true]); // com o pedido da equipe, transfere
@@ -1539,7 +1536,7 @@ console.log('graces.test.js motivos de transferencia ok');
     'vocês cortam cabelo de crianças?', 'obrigada, meus filhos adoraram', 'tenho dois filhos mas hoje é só pro mais velho'])
     assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
   // paridade: o que BVG_OUTRA_PESSOA cita (singular) e o que o plural cita esta na lista unica de parentes
-  for (const w of ['filho', 'filha', 'sobrinho', 'neta', 'pai', 'irmao', 'amiga']) assert.equal(new RegExp(`^${g.BVG_PAR_BASE}$`).test(w), true, w);
+  for (const w of ['filho', 'filha', 'sobrinho', 'neta', 'pai', 'irmao', 'amiga', 'amigo', 'prima']) assert.equal(new RegExp(`^${g.BVG_PAR_BASE}$`).test(w), true, w);
   for (const w of ['filhos', 'sobrinhas', 'netos', 'amigos']) assert.equal(new RegExp(`^${g.BVG_PAR_PLURAL}$`).test(w), true, w);
   // ja pediu o numero (turno anterior): a prova no turno seguinte nao desfaz a transferencia prometida
   {

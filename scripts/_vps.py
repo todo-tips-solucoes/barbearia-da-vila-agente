@@ -37,6 +37,8 @@ CRONS = {
     "barbearia-backup-limpeza.sh": ("/root/barbearia_vila/barbearia-backup-limpeza.sh", "700"),
     "barbearia-backup-limpeza.cron": ("/etc/cron.d/barbearia-backup-limpeza", "644"),
     "barbearia-limpar-midia.cron": ("/etc/cron.d/barbearia-limpar-midia", "644"),
+    "barbearia-vigia-n8n.sh": ("/root/barbearia_vila/barbearia-vigia-n8n.sh", "700"),
+    "barbearia-vigia-n8n.cron": ("/etc/cron.d/barbearia-vigia-n8n", "644"),
 }
 _SEGREDO = re.compile(r"(?i)(password|senha|token|api[_-]?key)\s*[=:]\s*\S+")
 
