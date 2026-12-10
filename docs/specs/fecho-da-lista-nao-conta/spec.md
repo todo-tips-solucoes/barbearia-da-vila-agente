@@ -4,9 +4,9 @@ Decisão (a) do owner, 10/12, sobre o item "Latente" da seção 7.6 do plano pó
 
 ## O quê
 
-1. `bvPerguntas` (e por ela `bvVezesDaPergunta`, `bvLaco`, `bvRepetePergunta`) ignora a frase que é um fecho fixo que o código acrescenta à lista em `bvCompor`: "Qual fica melhor pra você?", "Quer que eu já veja um horário pra você?" e "O que você prefere?".
+1. `bvVezesDaPergunta` (e por ela a linha do `bvLaco`) não conta a última pergunta quando ela termina num fecho fixo que o código acrescenta à lista em `bvCompor` ("Qual fica melhor pra você?", "Quer que eu já veja um horário pra você?", "O que você prefere?"): devolve 1. O fecho fica na sequência de `bvPerguntas`, então ainda quebra o "seguidas" (`[q, lista+fecho, q]` = 1). Casa pelo fim da frase, porque o `bvCompor` cola o fecho sem ponto quando o texto do modelo não fecha frase.
 2. Os três textos viram constantes (`BV_FECHO_LISTA`, `BV_FECHO_CONVITE`, `BV_FECHO_DECISAO`) usadas pelo `bvCompor` e pela contagem: uma fonte só, sem string duplicada.
-3. A pergunta do modelo repetida continua contando; `bvVezesDaLista` e a terceira vez (`bvTerceiraVez`) não mudam.
+3. `bvPerguntas`, `bvRepetePergunta`, `bvTerceiraVez`, `bvPerguntaAberta`, `bvContextoFeita` e `bvVezesDaLista` não mudam. A pergunta do modelo repetida em blocos consecutivos continua contando.
 
 ## Fora do escopo
 

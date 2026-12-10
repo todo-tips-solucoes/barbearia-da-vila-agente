@@ -649,24 +649,25 @@ function bvContextoOferta(opcoes) {
   return t;
 }
 // Laco (item 18; suite R38, 18/11): a regra "a mesma pergunta no maximo duas vezes" era so texto e o modelo repetia a pergunta sem fim.
-// bvPerguntas: a ultima pergunta de cada bloco de mensagens do agente (entre duas falas do cliente), em ordem. O fecho fixo da lista
-// (BV_FECHOS) nao e pergunta do modelo: contado, armava a linha do laco na primeira resposta digitada (PROD, 08/12). A lista repetida
-// segue contando em bvVezesDaLista. shortcut: textos.pergunta_lista/convite_agendar trocados na config nao entram (nao existem hoje).
+// bvPerguntas: a ultima pergunta de cada bloco de mensagens do agente (entre duas falas do cliente), em ordem.
 function bvPerguntas(historico) {
   const out = [];
   let atual = null;
   for (const h of Array.isArray(historico) ? historico : []) {
     if (!h) continue;
     if (h.direcao !== 'saida' || h.equipe) { if (atual) out.push(atual); atual = null; continue; }
-    const qs = bvFrases(String(h.conteudo || '')).filter((f) => f.includes('?') && !BV_FECHOS.includes(f));
+    const qs = bvFrases(String(h.conteudo || '')).filter((f) => f.includes('?'));
     if (qs.length) atual = qs[qs.length - 1];
   }
   if (atual) out.push(atual);
   return out;
 }
-// Quantas vezes seguidas a ultima pergunta do agente ja saiu (1 = so uma vez).
+// Quantas vezes seguidas a ultima pergunta do agente ja saiu (1 = so uma vez). O fecho fixo da lista (BV_FECHOS) nao arma a contagem:
+// contado, armava a linha do laco na primeira resposta digitada (PROD, 08/12); a lista repetida segue contando em bvVezesDaLista.
+// Casa pelo fim da frase (o bvCompor cola o fecho sem ponto se o texto nao fecha frase). shortcut: textos.* trocados na config nao entram.
 function bvVezesDaPergunta(historico) {
   const ps = bvPerguntas(historico);
+  if (ps.length && BV_FECHOS.some((x) => ps[ps.length - 1].endsWith(x))) return 1;
   let n = ps.length ? 1 : 0;
   for (let k = ps.length - 2; k >= 0 && bvQuaseIgual(ps[k], ps[ps.length - 1]); k--) n += 1;
   return n;
