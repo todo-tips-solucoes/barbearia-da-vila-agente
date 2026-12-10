@@ -836,7 +836,7 @@ class FilaHumana(unittest.TestCase):
         # M14 (10/12): barbeiro que so a equipe agenda, sem fala da equipe depois do handoff, fica na fila humana e e reavisado uma vez
         self.assertIn("LEFT JOIN LATERAL (SELECT h.motivo, h.iniciado_em FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto') h ON true", p["query"])
         self.assertIn("h.motivo IN ('barbeiro_humano', 'barbeiro_humano_reavisado') AND NOT coalesce(e.em > h.iniciado_em AND NOT e.pendente, false)", p["query"])
-        self.assertIn("AND (r.reavisa OR NOT r.fica)) z WHERE", p["query"])  # no WHERE interno: a linha parada nao ocupa a vaga de retorno
+        self.assertIn("AND (r.reavisa OR NOT r.fica) AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY[now()", p["query"])  # no WHERE interno: a linha parada nao ocupa a vaga de retorno
         self.assertIn(", z.retorna, z.reavisa FROM", p["query"])
         self.assertEqual(nos["Reavisa?"]["parameters"]["conditions"]["conditions"][0]["leftValue"], "={{ String($json.reavisa === true) }}")
         mq = nos["Marcar reaviso"]["parameters"]

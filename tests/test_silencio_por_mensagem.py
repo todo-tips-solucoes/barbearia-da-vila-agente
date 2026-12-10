@@ -197,7 +197,7 @@ class SilencioPorMensagem(PgDescartavel):
             self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-m{t}','saida','texto','{texto}',now()-interval '{equipe} min' FROM contatos WHERE telefone='{t}'")
 
     def vigia(self, flag=True):
-        return [l.split("|") for l in self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag]).splitlines()]
+        return [l.split("|") for l in self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]"]).splitlines()]
 
     def test_vigia_barbeiro_da_equipe_fica_e_reavisa_ate_a_equipe_responder(self):
         for flag in (True, False):

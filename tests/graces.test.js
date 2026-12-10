@@ -4511,6 +4511,8 @@ console.log('graces.test.js segunda analise ok');
     assert.ok(bvEquipe(ev('Oi, aqui é da equipe'), c.handoff.setor_id, c.textos.encaminhar_equipe, 1), amb); // fala de gente segue
   }
   console.log('graces.test.js transferencia loja fechada ok');
+}
+
 // Numero antigo (owner, 10/12, M28): ja_cliente com a prova da fala transfere ja na primeira chamada; a prova e derivada, nunca vem de fora
 {
   const pc = { ...cfg, textos: { encaminhar_equipe: 'A equipe continua por aqui.' } };
