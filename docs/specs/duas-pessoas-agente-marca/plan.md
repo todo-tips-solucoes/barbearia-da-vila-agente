@@ -24,7 +24,7 @@
 
 No TESTE toda escrita vai ao barbeiro de teste, o único. Os roteiros usam "qualquer barbeiro" sem hora: a sequência cai no mesmo
 barbeiro e não se sobrepõe. O caminho "barbeiros diferentes, um de cada vez" não é medível lá: o segundo horário no mesmo barbeiro
-pode dar `horario_indisponivel`, e essa reprovação é do ambiente.
+pode dar `horario_indisponivel` ou `ja_marcado`, e essa reprovação é do ambiente.
 
 ## Rollback
 

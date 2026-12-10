@@ -744,6 +744,10 @@ class LembreteUnicoPorGrupo(unittest.TestCase):
         self.assertIn("'{{BV:ambiente}}' === 'integracao' ? '{{BV:graces.barbeiro_teste_id}}' : ''", r)
         self.assertTrue(nos["Irmas"]["alwaysOutputData"])  # sem irma: segue para a Saida
         self.assertEqual(nos["Graces irmas"]["onError"], "continueRegularOutput")
+        # 200 com sucesso:false (o mesmo criterio do bvMSucesso) tambem entra em falhas_agente
+        reg = nos["Registrar irmas"]["parameters"]
+        self.assertIn("OR ($2::int BETWEEN 200 AND 299 AND $4::boolean)", reg["query"])
+        self.assertIn("$json.body.sucesso === false", reg["options"]["queryReplacement"])
         self.assertIn("/public/v1/agenda/confirmacao", nos["Graces irmas"]["parameters"]["url"])
 
     def test_config_dos_dois_ambientes(self):

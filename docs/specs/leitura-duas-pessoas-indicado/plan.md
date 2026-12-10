@@ -37,7 +37,7 @@
 
 No TESTE, toda escrita vai ao barbeiro de teste (`graces.js`, `redir` na fase 2), e a confirmação revalida o horário nesse
 barbeiro (`/agenda/horarios-livres` e `/agenda/horarios` com `idProfissional` = barbeiro de teste). O agendamento do pai já
-ocupa o barbeiro de teste. Por isso o do filho no mesmo horário sai `horario_indisponivel` na confirmação, mesmo com o
+ocupa o barbeiro de teste. Por isso o do filho no mesmo horário sai `horario_indisponivel` (ou `ja_marcado`, M02, se o serviço e o início coincidem) na confirmação, mesmo com o
 barbeiro real livre na busca. Conferido com o `bvgLivre` real (corte juvenil, 40 min): pai das 15:00 às 16:20, filho às
 15:00 não cabe; às 17:00, cabe.
 

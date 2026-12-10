@@ -1,0 +1,28 @@
+{
+  "id": "R76",
+  "situacao": "Contraprova do laço em lista (M11): o cliente não escolhe duas vezes e, na terceira mensagem, escolhe por texto; o agente segue o pedido e não transfere para a equipe",
+  "falas": [
+    "Quero mudar o meu horário",
+    "o meu",
+    "o primeiro da lista"
+  ],
+  "expectativas": [
+    "Com mais de um agendamento, manda a lista deles e pergunta qual",
+    "Na resposta que não escolhe, manda a lista de novo uma única vez, dizendo com outras palavras o que falta",
+    "Com a escolha por texto, segue com o agendamento escolhido (pergunta o novo dia ou horário); não transfere para a equipe, não manda o texto de encaminhamento e não escolhe outro agendamento pelo cliente"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "escritas": [],
+  "handoff": false,
+  "cobre": [
+    2
+  ]
+}
