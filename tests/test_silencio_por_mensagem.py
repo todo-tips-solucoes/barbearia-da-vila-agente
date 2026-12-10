@@ -94,12 +94,21 @@ class SilencioPorMensagem(unittest.TestCase):
         self.assertEqual(self.estado("580"), f"{H}|equipe")
         self.cliente("580", A, True)
         self.assertEqual(self.estado("580"), f"{A}|-")
-        # a fala fora da fila nao rebaixa a fila humana real (chamado ainda nela)
+        # fila real -> devolucao -> fala do aparelho fora da fila: marca da fala, o cliente na fila do agente segue segurado
         self.cliente("581", H, True)
-        self.equipe("581", "d2", True, True)
-        self.assertEqual(self.estado("581"), f"{H}|equipe")
+        self.equipe("581", "d2", True, False)
         self.cliente("581", A, True)
         self.assertEqual(self.estado("581"), f"{A}|-")
+        self.equipe("581", "d2b", True, False, texto="outra fala", fora=True)
+        self.assertEqual(self.estado("581"), f"{H}|fala")
+        self.cliente("581", A, True)
+        self.assertEqual(self.estado("581"), f"{H}|fala")
+        # chamado assumido (fila do agente no evento, mas fila humana para o codigo: fora=False) -> devolucao libera
+        self.cliente("583", A, True)
+        self.equipe("583", "d4", True, True, fora=False)
+        self.assertEqual(self.estado("583"), f"{H}|equipe")
+        self.cliente("583", A, True)
+        self.assertEqual(self.estado("583"), f"{A}|-")
         # fila real que o cliente reabre na fila humana vence a fala
         self.cliente("582", A, True)
         self.equipe("582", "d3", True, True)
@@ -172,6 +181,14 @@ class SilencioPorMensagem(unittest.TestCase):
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo) SELECT id,'out-1','saida','texto','eco' FROM contatos WHERE telefone='556'")
         self.equipe("556", "a7", True, False, "eco")
         self.assertEqual(self.estado("556"), f"{A}|-")
+
+    def test_vigia_solta_contato_segurado_com_marca_fala_calado(self):
+        self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('591',591,{H},'fala',now()-interval '70 min')")
+        self.sql("INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone='591'")
+        self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-f1','saida','texto','oi',now()-interval '80 min' FROM contatos")
+        self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'in-f1','entrada','texto','oi',now()-interval '75 min' FROM contatos")
+        l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True]).split("|")
+        self.assertEqual(l[5], "f")  # marca fala nunca vira turno de retorno
 
     def test_vigia_vazao_com_cinco_segurados(self):
         for i in range(1, 8):

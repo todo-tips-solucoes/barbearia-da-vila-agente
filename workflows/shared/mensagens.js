@@ -95,7 +95,8 @@ function bvMConvite(l, sessoes, cfg) {
   const nome = bvMNomeProprio(String((l && l.nome) || '').trim().split(/\s+/)[0]);
   const pacote = n === 1 ? t.convite_pacote_uma : n > 1 ? bvMTemplate(t.convite_pacote, { sessoes: n }) : '';
   const texto = bvMTemplate(t.convite, { nome, pacote: pacote ? ` ${pacote}` : '' }).replace(/,\s*!/g, '!').replace(/\s{2,}/g, ' ').trim();
-  return { texto, req: bvMListaDe(texto, [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }], l.telefone, cfg) };
+  const itens = [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }]; // o Gravar retomada grava os mesmos itens
+  return { texto, itens, req: bvMListaDe(texto, itens, l.telefone, cfg) };
 }
 // Pedido para nao receber mais o convite (opt-out), por palavras: so vale com convite enviado ha pouco (quem decide e o Preparar).
 // "nao precisa" so vale com "mais" ou com o objeto (lembrete, mensagem, aviso): "nao precisa mandar a localizacao" e "nao precisa

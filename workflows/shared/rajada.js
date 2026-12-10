@@ -27,7 +27,7 @@ function bvEncerradoSemToken(b) { return !!b && typeof b === 'object' && b.acao 
 // de uma resposta do agente que saiu enquanto alguem assumia nao vira fala da equipe.
 // Fala de gente em qualquer fila (owner, 2026-12-10, D13; `handoff.silencio_por_mensagem`): com `qualquerFila`, a mensagem do aparelho ou do
 // painel conta mesmo com o chamado na fila do agente (so o eco do proprio agente, sem fromApp nem userId de gente, continua de fora), e
-// `fora` marca a fala vinda fora da fila humana (a marca que ela grava, `fala`, o cliente nao desfaz; a que veio de evento da fila humana nao e
+// `fora` marca a fala vinda fora da fila humana, com o chamado assumido valendo como fila humana (a marca que ela grava, `fala`, o cliente nao desfaz; a que veio de evento da fila humana nao e
 // `fala` e a devolucao a fila do agente a solta) e `aparelho` a do celular da loja, a unica que a trava de 5 s do `Registrar equipe` examina.
 function bvEquipe(b, filaHumana, textoAgente, usuarioAgente, qualquerFila) { // ticket: chamadoId do evento (e ele que o vigia encerra)
   if (!b || b.acao !== 'from_internal' || b.fromMe !== true) return null;
@@ -48,7 +48,7 @@ function bvEquipe(b, filaHumana, textoAgente, usuarioAgente, qualquerFila) { // 
   // eco de lista enviada pela API (lembrete de 24 h, decisao de remarcar/cancelar): o painel a registra como "MENU ENVIADO ..." e, com o
   // contato na fila humana, ela virava fala da equipe e renovava o prazo do vigia (revisao de 27/11)
   if (texto && /^MENU ENVIADO\b/.test(texto)) return null;
-  return { telefone: b.sender, fila: Number(filaHumana), id: m.id === undefined || m.id === null ? null : String(m.id), texto, ticket: /^\d+$/.test(String(b.chamadoId)) ? Number(b.chamadoId) : null, ...(qualquerFila === true && foraDaFila ? { fora: true } : {}), ...(qualquerFila === true && foraDaFila && m.fromApp === true ? { aparelho: true } : {}) };
+  return { telefone: b.sender, fila: Number(filaHumana), id: m.id === undefined || m.id === null ? null : String(m.id), texto, ticket: /^\d+$/.test(String(b.chamadoId)) ? Number(b.chamadoId) : null, ...(qualquerFila === true && bvFilaDe(b, filaHumana, usuarioAgente) !== Number(filaHumana) ? { fora: true } : {}), ...(qualquerFila === true && foraDaFila && m.fromApp === true ? { aparelho: true } : {}) };
 }
 
 function bvNormalizar(evento, opcoes) {

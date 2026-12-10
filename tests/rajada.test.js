@@ -120,6 +120,8 @@ console.log('rajada.test.js ok');
   assert.deepEqual(qf({ fromApp: true }, naoAssumido), { telefone: '5511999990000', fila: 106, id: '5', texto: 'Qual valor?', ticket: null, fora: true, aparelho: true }); // aparelho, chamado ainda na fila do agente
   assert.deepEqual(qf({ userId: 233 }, naoAssumido), { telefone: '5511999990000', fila: 106, id: '5', texto: 'Qual valor?', ticket: null, fora: true }); // painel: conta, sem a marca do aparelho
   assert.equal(qf({ fromApp: true }).aparelho, true); // assumido pelo aparelho: tambem examinado pela trava
+  assert.equal(qf({ fromApp: true }).fora, undefined); // assumido vale como fila humana: grava `equipe`, e a devolucao libera
+  assert.equal(qf({ userId: 233 }).fora, undefined);
   assert.equal(qf({}, naoAssumido), null); // eco do agente (API: sem userId nem fromApp)
   assert.equal(qf({ userId: 234 }, naoAssumido), null); // mensagem do proprio usuario do agente
   assert.equal(r.bvEquipe(ev({ queueId: 107, mensagem: { id: 5, body: 'Entendi! Vou passar você para a equipe', fromApp: true } }), 106, 'Vou passar você para a equipe', 234, true), null); // texto do agente segue de fora

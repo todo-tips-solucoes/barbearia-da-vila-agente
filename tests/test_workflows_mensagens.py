@@ -260,7 +260,7 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertEqual((ko["texto"], ko["code"]), (None, "SEM_RESPOSTA"))  # falha: nada gravado como enviado, sem nova tentativa
         self.assertEqual((ok["origem"], ok["convite"]), ("retomada", None))  # a cauda e compartilhada com o convite de volta; a retomada segue igual
         self.assertIn("$5::text || '-' || $1::text || '-' ||", g)
-        self.assertIn("{{BV:convite.titulo_parar}}", self.nos["Gravar retomada"]["parameters"]["options"]["queryReplacement"])  # P9: o toque no convite e achado na ultima lista do contato
+        self.assertIn("JSON.stringify($json.itens)", self.nos["Gravar retomada"]["parameters"]["options"]["queryReplacement"])  # P9: o toque no convite e achado na ultima lista do contato (itens do bvMConvite)
         self.assertTrue(self.nos["Gravar retomada"]["parameters"]["options"]["queryReplacement"].__contains__("$json.origem || 'retomada', ($json.convite || {}).id ?? null, ($json.convite || {}).situacao ?? null, ($json.convite || {}).motivo ?? null, ($json.convite || {}).sessoes ?? null, ($json.origem === 'convite'"))
 
     def test_convite_de_volta(self):  # owner, 2026-11-27: lembrete a quem esta ha quase um mes sem cortar
