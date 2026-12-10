@@ -1394,4 +1394,9 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(a.bvDiaDito('terça não dá'), null);
   assert.equal(a.bvDiaDito('a segunda opção'), null);
   assert.equal(a.bvDiaDito('terça 15/12'), null);
+  for (const t of ['quero remarcar o corte de sexta pra dia 15', 'mudar o de sábado pra semana que vem', 'tem horário depois de terça?', 'a partir de quarta, qualquer dia', 'é a segunda vez que peço', 'terça da semana que vem', 'o de sexta não, o de terça', 'até sexta']) assert.equal(a.bvDiaDito(t), null, t);
+  assert.equal(a.bvCorrigirDiaSemana('sexta-feira (29/02)', hj), 'sexta-feira (29/02)');
+  assert.equal(a.bvCorrigirDiaSemana('agendado para quinta-feira, 02/07', hj), 'agendado para sexta-feira, 02/07'); // 02/07/2027 e sexta
+  assert.equal(a.bvCorrigirDiaSemana('30/12 (quarta-feira)', '2027-01-02'), '30/12 (quarta-feira)'); // 30/12/2026 e quarta
+  for (const t of ['de segunda a sexta, 14/12 a 18/12', '15/12 (segunda opção)', 'Na sexta 1/2 hora antes']) assert.equal(a.bvCorrigirDiaSemana(t, hj), t, t);
 }

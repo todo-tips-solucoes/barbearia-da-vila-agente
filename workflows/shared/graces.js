@@ -156,7 +156,7 @@ function bvGNormalizar(raw, cfg) {
   if (v.periodo !== undefined && !BVG_PERIODOS[v.periodo]) return ruim('periodo');
   if (v.hora !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.hora)) return ruim('hora');
   if (v.a_partir !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.a_partir)) return ruim('a_partir');
-  // texto_cliente vem do fluxo (as mensagens do cliente no turno), nunca do modelo; so serve para a hora minima
+  // texto_cliente vem do fluxo (as mensagens do cliente no turno), nunca do modelo; serve para a hora minima e para o dia dito (bvDiaDito, derivado)
   if (v.operacao === 'horarios_livres' && v.hora !== undefined && v.a_partir === undefined && bvgDepoisDas(v.texto_cliente, v.hora)) { v.a_partir = v.hora; delete v.hora; }
   if (v.proposta_id !== undefined && v.texto_cliente !== undefined && !bvgConfirmou(v.texto_cliente, v.operacao)) {
     return { ok: false, resultado: bvgRecusa('cliente_nao_confirmou', 'a mensagem do cliente não confirma: nada foi feito na agenda. Responda ao que ele disse em uma frase e pergunte de novo se pode confirmar') };
@@ -736,12 +736,16 @@ function bvgPlanoUm(i, ctx0, cfg) {
     }
     case 'horarios_livres': {
       // Dia dito x data (M05): se o cliente disse um dia da semana e a data nao e esse dia, nada e buscado; a data certa e a do codigo.
-      const dito = Number.isFinite(ctx.agoraMs) && i.data && i.dia_dito !== undefined ? i.dia_dito : null;
+      // Nao vale para remarcacao (id de agendamento ou recusa em pauta): o dia dito costuma ser o do agendamento de origem.
+      const dito = Number.isFinite(ctx.agoraMs) && i.data && i.dia_dito !== undefined && !i.id_opcao_agendamento && !bvgRecusado(ctx) ? i.dia_dito : null;
       if (dito !== null && new Date(`${i.data}T12:00:00Z`).getUTCDay() !== dito) {
         const h = new Date(`${bvHojeSP(ctx.agoraMs)}T12:00:00Z`);
         h.setUTCDate(h.getUTCDate() + ((dito - h.getUTCDay() + 7) % 7));
         const certa = h.toISOString().slice(0, 10);
-        return bvgFim(bvgRecusa('dia_nao_bate', `nada foi buscado: ${i.data} é ${bvDiaSemana(i.data)} e o cliente disse ${bvDiaSemana(certa).split(',')[0]}; o próximo é ${certa} (${bvDiaSemana(certa)}). Chame horarios_livres de novo com data ${certa}`));
+        const efeitos = { falha: { motivo: 'graces|dia_nao_bate', operacao: 'horarios_livres', code: 'dia_nao_bate', status: 0, trace: null } };
+        // o dia dito ja foi buscado neste turno: nao manda buscar de novo (lacre de busca repetida), manda falar do resultado
+        if ((ctx.pedido.busca || {}).turno === i.turno_id) return bvgFim(bvgRecusa('dia_nao_bate', 'o dia que o cliente pediu já foi consultado neste turno: fale desse resultado e pergunte se ele quer outro dia; não busque de novo'), efeitos);
+        return bvgFim(bvgRecusa('dia_nao_bate', `nada foi buscado: ${i.data} é ${bvDiaSemana(i.data)} e o cliente disse ${bvDiaSemana(certa).split(',')[0]}; o próximo é ${certa} (${bvDiaSemana(certa)}). Chame horarios_livres de novo com data ${certa}`), efeitos);
       }
       // o item "Qualquer barbeiro" da lista de barbeiros vale como qualquer=true (antes da chave da busca: a retentativa tem de bater)
       if (i.id_opcao_barbeiro && (bvgResolver(i.id_opcao_barbeiro, 'barbeiro', ctx) || {}).qualquer) { i.qualquer = true; delete i.id_opcao_barbeiro; }
