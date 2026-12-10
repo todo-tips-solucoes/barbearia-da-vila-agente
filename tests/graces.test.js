@@ -4473,3 +4473,23 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual([f.efeitos.pedido.idCliente, f.efeitos.contato_nome, f.efeitos.pedido.contato_nome], ['ct-1', undefined, undefined]);
   console.log('graces.test.js homonimos e nome do contato ok');
 }
+
+// M05: data que contradiz o dia da semana dito na rajada nao busca; devolve a data certa (hoje 10/12/2026, quinta)
+{
+  const agoraMs = Date.parse('2026-12-10T15:00:00Z');
+  const f = (texto_cliente, data) => g.bvGPlano(entrada({ operacao: 'horarios_livres', data, texto_cliente }), ctxOp({}, {}, { agora_ms: agoraMs }), cfg).final;
+  const r = f('quero na terça às 10', '2026-12-16'); // quarta
+  assert.equal(r.resultado.code, 'dia_nao_bate');
+  assert.match(r.resultado.orientacao, /2026-12-15/);
+  assert.notEqual((f('quero na terça', '2026-12-15') || {}).resultado && f('quero na terça', '2026-12-15').resultado.code, 'dia_nao_bate');
+  assert.notEqual((f('terça não dá', '2026-12-16') || {}).resultado && f('terça não dá', '2026-12-16').resultado.code, 'dia_nao_bate');
+  const cod = (t, d, ctx) => (g.bvGPlano(entrada({ operacao: 'horarios_livres', data: d, texto_cliente: t, ...(ctx.i || {}) }), ctx.c, cfg).final || {}).resultado;
+  const cd = (t, d) => (cod(t, d, { c: ctxOp({}, {}, { agora_ms: agoraMs }) }) || {}).code;
+  for (const [t, d] of [['quero remarcar o corte de sexta pra dia 15', '2026-12-15'], ['tem horário depois de terça?', '2026-12-16'], ['é a segunda vez que peço, tem horário dia 15?', '2026-12-15']]) assert.notEqual(cd(t, d), 'dia_nao_bate', t);
+  assert.notEqual(((cod('quero na terça', '2026-12-16', { c: ctxOp({}, {}, { agora_ms: agoraMs }), i: { id_opcao_agendamento: 'x' } }) || {}).code), 'dia_nao_bate'); // remarcacao: o dia dito e o de origem
+  // dia ja buscado neste turno: orientacao terminal, nao manda buscar de novo
+  const rb = cod('quero na terça', '2026-12-16', { c: ctxOp({}, { busca: { turno: T1, n: 0, chave: 'k' } }, { agora_ms: agoraMs }), i: { turno_id: T1 } });
+  assert.equal(rb.code, 'dia_nao_bate');
+  assert.doesNotMatch(rb.orientacao, /Chame horarios_livres/);
+  console.log('graces.test.js dia da semana x data ok');
+}

@@ -207,7 +207,8 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
     ult.texto = `${ult.texto} ${bvConvite(cfg)}`;
   }
   // o modelo escreve negrito em Markdown (**x**); no WhatsApp o negrito e *x* e os dois asteriscos saiam crus (16/11)
-  for (const m of saida) m.texto = m.texto.replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
+  const hojeSP = bvHojeSP(cfg.agora_ms || Date.now());
+  for (const m of saida) m.texto = bvCorrigirDiaSemana(m.texto.replace(/\*\*([^*\n]+)\*\*/g, '*$1*'), hojeSP);
   return saida;
 }
 
@@ -306,6 +307,35 @@ const BV_ESCRITA_FEITA = /\b(confirmad[oa]s?|agendad[oa]s?|marcad[oa]s?|remarcad
 const BV_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 // "sexta-feira, 20/11" de uma data AAAA-MM-DD (ou data e hora): o dia da semana sai do codigo, nunca da conta do modelo
 const bvDiaSemana = (d) => { const s = String(d); return `${BV_SEMANA[new Date(`${s.slice(0, 10)}T12:00:00Z`).getUTCDay()]}, ${s.slice(8, 10)}/${s.slice(5, 7)}`; };
+// O dia da semana escrito ao lado de um DD/MM sai do codigo, nunca da conta do modelo (R18, R26 em 02/12: "sexta-feira (03/12)", 03/12 e quinta).
+// Sem ano no texto: o do dia de hoje (SP), ajustado para a janela de quem fala do futuro (ate ~30 dias atras, ~335 a frente).
+const BV_SEM_NOME = '(domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado)(-feira)?';
+const BV_DIA_CURTO = BV_SEMANA.map((s) => bvNormalizarDescricao(s).split('-')[0]); // indice = dia (0 domingo)
+const bvHojeSP = (ms) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+function bvCorrigirDiaSemana(texto, hojeISO) {
+  const ano = +hojeISO.slice(0, 4), hoje = Date.parse(`${hojeISO}T12:00:00Z`);
+  const certo = (dd, mm, orig, feira) => {
+    let d = new Date(Date.UTC(ano, +mm - 1, +dd, 12));
+    if (d.getUTCMonth() !== +mm - 1) return null; // data invalida: o trecho fica como veio
+    if (hoje - d > 30 * 864e5) d = new Date(Date.UTC(ano + 1, +mm - 1, +dd, 12));
+    else if (d - hoje > 335 * 864e5) d = new Date(Date.UTC(ano - 1, +mm - 1, +dd, 12));
+    const n = BV_SEMANA[d.getUTCDay()];
+    const nome = feira || !n.endsWith('-feira') ? n : n.slice(0, -6);
+    return /^[A-ZÀ-Ý]/.test(orig) ? nome[0].toUpperCase() + nome.slice(1) : nome;
+  };
+  // fora: intervalo ("de segunda a sexta, 14/12"), fracao ("sexta 1/2 hora") e ordinal ("15/12 (segunda opção)")
+  return String(texto)
+    .replace(new RegExp(`(?<![\\p{L}])(?<!\\sa\\s)${BV_SEM_NOME}(\\s*[,(]?\\s*)${BV_DDMM.source}(?!\\s*hora)`, 'giu'), (m, n, f, sep, dd, mm) => { const c = certo(dd, mm, n, f); return c ? `${c}${sep}${dd}/${mm}` : m; })
+    .replace(new RegExp(`${BV_DDMM.source}(\\s*\\(\\s*)${BV_SEM_NOME}(?=\\s*\\))`, 'giu'), (m, dd, mm, sep, n, f) => { const c = certo(dd, mm, n, f); return c ? `${dd}/${mm}${sep}${c}` : m; });
+}
+// Dia da semana dito pelo cliente (0 a 6), so quando a leitura e inequivoca: um so dia, sem data, mes, semana, referencia ("depois de",
+// "ate"), verbo de remarcar (o dia dito costuma ser o do agendamento de origem), negacao ou ordinal ("segunda vez/opcao").
+function bvDiaDito(texto) {
+  const t = bvNormalizarDescricao(texto).toLowerCase();
+  if (/\d\/\d|\bdia\s+\d|\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|semana|depois|antes|ate|desde|partir|remarc\w*|mud\w*|troc\w*|cancel\w*|desmarc\w*|nao|outro|outra|menos|exceto|sem|hoje|amanha)\b/.test(t)) return null;
+  const ms = [...t.matchAll(new RegExp(`\\b(${BV_DIA_CURTO.join('|')})\\b(?!\\s+(opcao|vez|via|pessoa))`, 'g'))].filter((m) => !/\b(o|a|os|as)\s+d[eoa]s?\s+$/.test(t.slice(0, m.index))).map((m) => BV_DIA_CURTO.indexOf(m[1]));
+  return ms.length && ms.every((x) => x === ms[0]) ? ms[0] : null;
+}
 function bvDatas(agora) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(agora || ''));
   if (!m) return '';
@@ -870,5 +900,5 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvPrimeiroHorario, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvLojaFalouPrimeiro };
+  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro };
 }

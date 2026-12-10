@@ -1410,6 +1410,28 @@ console.log('agente.test.js retomada longa ok');
   console.log('agente.test.js transferencia com sinal ok');
 }
 
+// M05: o dia da semana ao lado de um DD/MM sai do codigo (03/12/2026 e quinta; hoje 10/12/2026)
+{
+  const hj = '2026-12-10';
+  assert.equal(a.bvCorrigirDiaSemana('Tenho sexta-feira (03/12) livre', hj), 'Tenho quinta-feira (03/12) livre');
+  assert.equal(a.bvCorrigirDiaSemana('Sexta, 15/12: 10:00', hj), 'Terça, 15/12: 10:00');
+  assert.equal(a.bvCorrigirDiaSemana('dia 20/12 (segunda)', hj), 'dia 20/12 (domingo)');
+  assert.equal(a.bvCorrigirDiaSemana('quinta-feira, 10/12 está certo; segunda opção', hj), 'quinta-feira, 10/12 está certo; segunda opção');
+  assert.equal(a.bvCorrigirDiaSemana('sexta 31/02', hj), 'sexta 31/02');
+  assert.equal(a.bvCorrigirDiaSemana('sábado, 02/01', hj), 'sábado, 02/01'); // 02/01/2027 e sabado: o ano segue
+  const m = a.bvCompor('Tenho sexta-feira (03/12) livre.', null, { ...cfg, agora_ms: Date.parse('2026-12-10T15:00:00Z') });
+  assert.equal(m[0].texto, 'Tenho quinta-feira (03/12) livre.');
+  assert.equal(a.bvDiaDito('quero na terça às 10'), 2);
+  assert.equal(a.bvDiaDito('terça ou quarta'), null);
+  assert.equal(a.bvDiaDito('terça não dá'), null);
+  assert.equal(a.bvDiaDito('a segunda opção'), null);
+  assert.equal(a.bvDiaDito('terça 15/12'), null);
+  for (const t of ['quero remarcar o corte de sexta pra dia 15', 'mudar o de sábado pra semana que vem', 'tem horário depois de terça?', 'a partir de quarta, qualquer dia', 'é a segunda vez que peço', 'terça da semana que vem', 'o de sexta não, o de terça', 'até sexta']) assert.equal(a.bvDiaDito(t), null, t);
+  assert.equal(a.bvCorrigirDiaSemana('sexta-feira (29/02)', hj), 'sexta-feira (29/02)');
+  assert.equal(a.bvCorrigirDiaSemana('agendado para quinta-feira, 02/07', hj), 'agendado para sexta-feira, 02/07'); // 02/07/2027 e sexta
+  assert.equal(a.bvCorrigirDiaSemana('30/12 (quarta-feira)', '2027-01-02'), '30/12 (quarta-feira)'); // 30/12/2026 e quarta
+  for (const t of ['de segunda a sexta, 14/12 a 18/12', '15/12 (segunda opção)', 'Na sexta 1/2 hora antes']) assert.equal(a.bvCorrigirDiaSemana(t, hj), t, t);
+}
 // "O primeiro" diante da lista de horarios (owner, 10/12): escolha do 1o item, com resumo e sim; nunca a prova do toque
 {
   const ag = require('../workflows/shared/agente.js');
