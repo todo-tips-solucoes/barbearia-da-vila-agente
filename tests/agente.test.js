@@ -622,6 +622,35 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(a.bvVezesDaPergunta([...h1, e('o meu'), { direcao: 'saida', equipe: true, tipo: 'texto', conteudo: q }]), 1);
   // "Seguem mais opções:" (continuacao de lista) nao e pergunta
   assert.deepEqual(a.bvPerguntas([s('Qual fica melhor pra você?', 'lista'), s('Seguem mais opções:', 'lista')]), ['Qual fica melhor pra você?']);
+  // fecho fixo da lista (bvCompor) nao arma a contagem da pergunta; a pergunta real do modelo e a lista repetida seguem contando
+  {
+    const fecho = 'Qual fica melhor pra você?', lista = (t) => s(`Tenho estes horários. ${t}`, 'lista');
+    const hf = [e('quero cortar'), lista(fecho), e('amanhã'), lista(fecho)];
+    assert.equal(a.bvVezesDaPergunta(hf), 1);
+    assert.equal(a.bvLaco(hf, {}), '');
+    for (const f of ['Quer que eu já veja um horário pra você?', 'O que você prefere?']) assert.equal(a.bvVezesDaPergunta([e('a'), lista(f), e('b'), lista(f)]), 1, f);
+    // fecho colado pelo bvCompor (texto sem ponto final), montado pelo proprio bvCompor
+    const of = { tipo: 'horario', itens: [{ id: '1', rotulo: '10:00' }, { id: '2', rotulo: '11:00' }] };
+    const colado = a.bvCompor('Tenho estes horários 😊', of, cfg, true).map((m) => m.texto).join(' ');
+    assert.match(colado, /😊 Qual fica melhor pra você\?$/);
+    assert.equal(a.bvVezesDaPergunta([e('a'), s(colado, 'lista'), e('b'), s(colado, 'lista')]), 1);
+    // pergunta do modelo com o fecho no meio nao e "seguida" (B); repetida em blocos consecutivos conta
+    assert.equal(a.bvVezesDaPergunta([e('a'), s(q, 'lista'), e('b'), lista(fecho), e('c'), s(q, 'lista')]), 1);
+    assert.equal(a.bvVezesDaPergunta([e('a'), s(q, 'lista'), e('b'), s(q, 'lista')]), 2);
+    // B: pergunta diferente depois de lista+fecho nao e terceira vez; D: fecho repetido em texto nao arma a barreira de pergunta
+    const dia = 'Qual dia você prefere?';
+    assert.equal(a.bvTerceiraVez(dia, [e('a'), s(dia), e('sexta'), lista(fecho), e('b'), lista(fecho)]), false);
+    assert.equal(a.bvVezesDaPergunta([e('a'), s(dia), e('sexta'), lista(fecho), e('b'), s('Entendi! ' + fecho)]), 1);
+    // C: o modelo repete o fecho em texto: a lista volta junto, uma vez, como na base
+    assert.equal(a.bvRepetePergunta(fecho, [e('a'), lista(fecho)]), true);
+    // a ultima pergunta continua sendo a do fecho para o contexto
+    const t0 = '2026-11-18T21:00:00.000Z';
+    assert.match(a.bvPerguntaAberta([e('a'), s('Com qual barbeiro você prefere?'), e('Kiel'), { ...lista(fecho), criado_em: t0 }], 'Boa tarde', Date.parse(t0) + 60000), /perguntou "Qual fica melhor pra você\?"/);
+    const ol = { em: '2026-11-18T21:00:00.000Z' };
+    const hl = [e('a'), { ...lista(fecho), criado_em: '2026-11-18T21:01:00.000Z' }, e('b'), { ...lista(fecho), criado_em: '2026-11-18T21:02:00.000Z' }];
+    assert.equal(a.bvVezesDaLista(hl, ol), 2);
+    assert.match(a.bvLaco(hl, ol), /a lista de opções atual já foi enviada duas vezes/);
+  }
   // a segunda vez da mesma pergunta leva a lista junto, se a primeira saiu com lista
   assert.equal(a.bvRepetePergunta('Entendi! ' + q, h1), true);
   assert.equal(a.bvRepetePergunta('Qual dia você prefere?', h1), false);
