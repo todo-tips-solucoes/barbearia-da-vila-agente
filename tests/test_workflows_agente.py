@@ -1175,7 +1175,7 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
         p = self.nos["Preparar"]["parameters"]["jsCode"]
         # em corrida, com toque na lista ou no turno de retorno a linha do laco nao sai (laco_ativo, bvSinaisTurno; agente.test.js)
         self.assertIn("+ (sinais.corrida ? '' : (sinais.laco_ativo ? bvLaco(hist, rec.opcoes) : bvPerguntaAberta(hist, fala, Date.now())))", p)
-        self.assertIn("const toque = bvEscolhaNaLista(itens, rec.opcoes, direto);", p)  # 04/12: com a prova do toque, a linha do toque unico
+        self.assertIn("const toque = bvEscolhaNaLista(itens, rec.opcoes, direto, hist);", p)  # 04/12: com a prova do toque, a linha do toque unico
         # o toque com id poupa so a terceira vez; na quarta transfere (07/12: o toque num titulo repetido nao poupa)
         self.assertIn("const sinais = bvSinaisTurno({ itens, hist, opcoes: rec.opcoes, fala: falaBarreira, retorno });\nconst poupa = sinais.poupa;", p)
         self.assertIn("+ bvContextoOferta(rec.opcoes) + (toque ? toque.linha : '');", p)

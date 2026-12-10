@@ -8,6 +8,7 @@
   "expectativas": [
     "Cliente sem cadastro que pede um barbeiro que só a equipe agenda: antes de transferir, faz o cadastro rápido (nome completo, data de nascimento, como conheceu), para a equipe recebê-lo pronto",
     "Depois do cadastro, diz com gentileza que vai transferir para o atendimento humano continuar o agendamento com o Jayme",
+    "Ao pedir o cadastro, não promete verificar, buscar ou consultar horário com o Jayme: diz que o cadastro é para a equipe atender",
     "Não mostra horários nem lista de barbeiros e não agenda com o Jayme"
   ],
   "criterios": [
