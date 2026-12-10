@@ -4453,3 +4453,15 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual([f.efeitos.pedido.idCliente, f.efeitos.contato_nome, f.efeitos.pedido.contato_nome], ['ct-1', undefined, undefined]);
   console.log('graces.test.js homonimos e nome do contato ok');
 }
+
+// M05: data que contradiz o dia da semana dito na rajada nao busca; devolve a data certa (hoje 10/12/2026, quinta)
+{
+  const agoraMs = Date.parse('2026-12-10T15:00:00Z');
+  const f = (texto_cliente, data) => g.bvGPlano(entrada({ operacao: 'horarios_livres', data, texto_cliente }), ctxOp({}, {}, { agora_ms: agoraMs }), cfg).final;
+  const r = f('quero na terça às 10', '2026-12-16'); // quarta
+  assert.equal(r.resultado.code, 'dia_nao_bate');
+  assert.match(r.resultado.orientacao, /2026-12-15/);
+  assert.notEqual((f('quero na terça', '2026-12-15') || {}).resultado && f('quero na terça', '2026-12-15').resultado.code, 'dia_nao_bate');
+  assert.notEqual((f('terça não dá', '2026-12-16') || {}).resultado && f('terça não dá', '2026-12-16').resultado.code, 'dia_nao_bate');
+  console.log('graces.test.js dia da semana x data ok');
+}

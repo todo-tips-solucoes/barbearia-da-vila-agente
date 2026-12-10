@@ -206,7 +206,8 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
     ult.texto = `${ult.texto} ${bvConvite(cfg)}`;
   }
   // o modelo escreve negrito em Markdown (**x**); no WhatsApp o negrito e *x* e os dois asteriscos saiam crus (16/11)
-  for (const m of saida) m.texto = m.texto.replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
+  const hojeSP = bvHojeSP(cfg.agora_ms || Date.now());
+  for (const m of saida) m.texto = bvCorrigirDiaSemana(m.texto.replace(/\*\*([^*\n]+)\*\*/g, '*$1*'), hojeSP);
   return saida;
 }
 
@@ -303,6 +304,31 @@ const BV_ESCRITA_FEITA = /\b(confirmad[oa]s?|agendad[oa]s?|marcad[oa]s?|remarcad
 const BV_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 // "sexta-feira, 20/11" de uma data AAAA-MM-DD (ou data e hora): o dia da semana sai do codigo, nunca da conta do modelo
 const bvDiaSemana = (d) => { const s = String(d); return `${BV_SEMANA[new Date(`${s.slice(0, 10)}T12:00:00Z`).getUTCDay()]}, ${s.slice(8, 10)}/${s.slice(5, 7)}`; };
+// O dia da semana escrito ao lado de um DD/MM sai do codigo, nunca da conta do modelo (R18, R26 em 02/12: "sexta-feira (03/12)", 03/12 e quinta).
+// Sem ano no texto: o do dia de hoje (SP), ou o seguinte quando a data cairia mais de 180 dias atras.
+const BV_SEM_NOME = '(domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado)(-feira)?';
+const bvHojeSP = (ms) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+function bvCorrigirDiaSemana(texto, hojeISO) {
+  const ano = +hojeISO.slice(0, 4), hoje = Date.parse(`${hojeISO}T12:00:00Z`);
+  const certo = (dd, mm, orig, feira) => {
+    let d = new Date(Date.UTC(ano, +mm - 1, +dd, 12));
+    if (d.getUTCMonth() !== +mm - 1) return orig;
+    if (hoje - d > 180 * 864e5) d = new Date(Date.UTC(ano + 1, +mm - 1, +dd, 12));
+    const n = BV_SEMANA[d.getUTCDay()];
+    const nome = feira || !n.endsWith('-feira') ? n : n.slice(0, -6);
+    return /^[A-ZÀ-Ý]/.test(orig) ? nome[0].toUpperCase() + nome.slice(1) : nome;
+  };
+  return String(texto)
+    .replace(new RegExp(`(?<![\\p{L}])${BV_SEM_NOME}(\\s*[,(]?\\s*)(\\d{1,2})\\/(\\d{1,2})(?![\\d\\/])`, 'giu'), (m, n, f, sep, dd, mm) => `${certo(dd, mm, n, f)}${sep}${dd}/${mm}`)
+    .replace(new RegExp(`(\\d{1,2})\\/(\\d{1,2})(?![\\d\\/])(\\s*\\(\\s*)${BV_SEM_NOME}(?![\\p{L}])`, 'giu'), (m, dd, mm, sep, n, f) => `${dd}/${mm}${sep}${certo(dd, mm, n, f)}`);
+}
+// Dia da semana dito pelo cliente (0 a 6), so quando e um so, sem data nem "outro dia"/"nao" na fala: "segunda opcao" nao conta.
+function bvDiaDito(texto) {
+  const t = bvNormalizarDescricao(texto).toLowerCase();
+  if (/\d\/\d|\b(nao|outro|outra|menos|exceto|sem|hoje|amanha)\b/.test(t)) return null;
+  const ms = [...t.matchAll(/\b(domingo|segunda|terca|quarta|quinta|sexta|sabado)\b(?!\s+opcao)/g)].map((m) => ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'].indexOf(m[1]));
+  return ms.length && ms.every((x) => x === ms[0]) ? ms[0] : null;
+}
 function bvDatas(agora) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(agora || ''));
   if (!m) return '';
@@ -838,5 +864,5 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM };
+  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM };
 }

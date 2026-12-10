@@ -182,6 +182,7 @@ function bvGNormalizar(raw, cfg) {
   if (v.operacao === 'transferir_atendimento' && v.texto_cliente !== undefined) {
     if (bvgCitaDuasPessoas(v.texto_cliente)) v.cita_duas_pessoas = true; // prova do duas_pessoas; derivado da fala, nao entra de fora
   }
+  if (v.operacao === 'horarios_livres' && v.texto_cliente !== undefined) { const d = bvDiaDito(v.texto_cliente); if (d !== null) v.dia_dito = d; } // derivado da fala (bvDiaDito); nao esta em BVG_CAMPOS
   delete v.texto_cliente;
   // Suite R18 (2026-11-16): depois de ver horarios o modelo nao tem mais o id do servico e manda o NOME; recusar fazia o
   // agente desistir ("a consulta nao aceitou o servico"). O nome vira servico_nome e e casado com o que foi ofertado/escolhido.
@@ -734,6 +735,14 @@ function bvgPlanoUm(i, ctx0, cfg) {
       return chamar([{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], { servico: s, escolhido: ctx.pedido.barbeiro || null });
     }
     case 'horarios_livres': {
+      // Dia dito x data (M05): se o cliente disse um dia da semana e a data nao e esse dia, nada e buscado; a data certa e a do codigo.
+      const dito = Number.isFinite(ctx.agoraMs) && i.data && i.dia_dito !== undefined ? i.dia_dito : null;
+      if (dito !== null && new Date(`${i.data}T12:00:00Z`).getUTCDay() !== dito) {
+        const h = new Date(`${bvHojeSP(ctx.agoraMs)}T12:00:00Z`);
+        h.setUTCDate(h.getUTCDate() + ((dito - h.getUTCDay() + 7) % 7));
+        const certa = h.toISOString().slice(0, 10);
+        return bvgFim(bvgRecusa('dia_nao_bate', `nada foi buscado: ${i.data} é ${bvDiaSemana(i.data)} e o cliente disse ${bvDiaSemana(certa).split(',')[0]}; o próximo é ${certa} (${bvDiaSemana(certa)}). Chame horarios_livres de novo com data ${certa}`));
+      }
       // o item "Qualquer barbeiro" da lista de barbeiros vale como qualquer=true (antes da chave da busca: a retentativa tem de bater)
       if (i.id_opcao_barbeiro && (bvgResolver(i.id_opcao_barbeiro, 'barbeiro', ctx) || {}).qualquer) { i.qualquer = true; delete i.id_opcao_barbeiro; }
       // Uma lista de horarios por turno (R37, 19/11: seis buscas num passo, uma por dia; ficava guardada a lista da ultima e o texto

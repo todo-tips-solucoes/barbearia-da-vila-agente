@@ -1377,3 +1377,21 @@ console.log('agente.test.js retomada longa ok');
   assert.match(p, /Depois de transferir, responda só com o texto que a ferramenta devolveu, sem frase sua antes; as exceções são quando uma ferramenta deste turno devolveu feito \(agendado, remarcado ou cancelado\): diga primeiro, em uma frase, o que foi feito e depois o texto da transferência; e o motivo duas_pessoas, em que a frase antes do texto resume o pedido\./);
   console.log('agente.test.js transferencia com sinal ok');
 }
+
+// M05: o dia da semana ao lado de um DD/MM sai do codigo (03/12/2026 e quinta; hoje 10/12/2026)
+{
+  const hj = '2026-12-10';
+  assert.equal(a.bvCorrigirDiaSemana('Tenho sexta-feira (03/12) livre', hj), 'Tenho quinta-feira (03/12) livre');
+  assert.equal(a.bvCorrigirDiaSemana('Sexta, 15/12: 10:00', hj), 'Terça, 15/12: 10:00');
+  assert.equal(a.bvCorrigirDiaSemana('dia 20/12 (segunda)', hj), 'dia 20/12 (domingo)');
+  assert.equal(a.bvCorrigirDiaSemana('quinta-feira, 10/12 está certo; segunda opção', hj), 'quinta-feira, 10/12 está certo; segunda opção');
+  assert.equal(a.bvCorrigirDiaSemana('sexta 31/02', hj), 'sexta 31/02');
+  assert.equal(a.bvCorrigirDiaSemana('sábado, 02/01', hj), 'sábado, 02/01'); // 02/01/2027 e sabado: o ano segue
+  const m = a.bvCompor('Tenho sexta-feira (03/12) livre.', null, { ...cfg, agora_ms: Date.parse('2026-12-10T15:00:00Z') });
+  assert.equal(m[0].texto, 'Tenho quinta-feira (03/12) livre.');
+  assert.equal(a.bvDiaDito('quero na terça às 10'), 2);
+  assert.equal(a.bvDiaDito('terça ou quarta'), null);
+  assert.equal(a.bvDiaDito('terça não dá'), null);
+  assert.equal(a.bvDiaDito('a segunda opção'), null);
+  assert.equal(a.bvDiaDito('terça 15/12'), null);
+}
