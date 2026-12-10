@@ -246,7 +246,8 @@
           "systemMessage": "={{ $('Cliente').first().json.system }}",
           "maxIterations": "{{BV:NUM:agente.iteracoes_max}}",
           "returnIntermediateSteps": false
-        }
+        },
+        "needsFallback": true
       },
       "id": "ce8a7431-cfa9-5ef6-b45b-3fc1af49f9a8",
       "name": "Agente",
@@ -258,7 +259,7 @@
       ],
       "onError": "continueErrorOutput",
       "retryOnFail": true,
-      "maxTries": 3,
+      "maxTries": 2,
       "waitBetweenTries": 1000
     },
     {
@@ -282,6 +283,35 @@
       "position": [
         1840,
         560
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "{{BV:credenciais.openai}}",
+          "name": "Barbearia Vila OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{BV:agente.modelo_reserva}}"
+        },
+        "responsesApiEnabled": true,
+        "options": {
+          "reasoningEffort": "{{BV:agente.raciocinio}}",
+          "timeout": "{{BV:NUM:agente.modelo_timeout_ms}}",
+          "maxRetries": "{{BV:NUM:agente.modelo_retentativas}}"
+        }
+      },
+      "id": "c4e62f37-fc8e-59cc-95b6-e6402048304e",
+      "name": "Modelo reserva",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1840,
+        720
       ],
       "credentials": {
         "openAiApi": {
@@ -781,12 +811,12 @@
             "id_opcao_servico": "={{ $fromAI('id_opcao_servico', 'id da opção de serviço', 'string') }}",
             "id_opcao_barbeiro": "={{ $fromAI('id_opcao_barbeiro', 'id da opção de barbeiro; vazio se qualquer=true ou para usar o barbeiro que o cliente já escolheu', 'string') }}",
             "qualquer": "={{ $fromAI('qualquer', 'true só quando o cliente disser que tanto faz o barbeiro ou perguntar quem tem horário; vazio caso contrário', 'string') }}",
-            "data": "={{ $fromAI('data', 'dia no formato AAAA-MM-DD', 'string') }}",
+            "periodo": "={{ $fromAI('periodo', 'manha, tarde ou noite se o cliente pediu um periodo do dia; vazio caso contrario', 'string') }}",
+            "hora": "={{ $fromAI('hora', 'hora aproximada que o cliente disse, no formato HH:mm (ex.: umas 14h = 14:00); vazio caso contrario', 'string') }}",
             "id_opcoes_servicos": "={{ $fromAI('id_opcoes_servicos', '2 ou 3 ids de opcoes de servico, como oferecidos, separados por virgula, para encadear servicos em sequencia; vazio se for um servico so', 'string') }}",
             "id_opcao": "={{ $fromAI('id_opcao', 'id da opcao de modo de encadeamento (barbeiros diferentes ou agendar separado) que o cliente escolheu; vazio nos demais casos', 'string') }}",
             "id_opcao_agendamento": "={{ $fromAI('id_opcao_agendamento', 'id do agendamento a remarcar, ou ao qual o cliente quer juntar outro serviço; vazio nos demais casos', 'string') }}",
-            "periodo": "={{ $fromAI('periodo', 'manha, tarde ou noite se o cliente pediu um periodo do dia; vazio caso contrario', 'string') }}",
-            "hora": "={{ $fromAI('hora', 'hora aproximada que o cliente disse, no formato HH:mm (ex.: umas 14h = 14:00); vazio caso contrario', 'string') }}",
+            "data": "={{ $fromAI('data', 'dia no formato AAAA-MM-DD', 'string') }}",
             "texto_cliente": "={{ $('Preparar').first().json.texto_cliente }}"
           },
           "matchingColumns": [],
@@ -1513,9 +1543,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH t AS (UPDATE turnos SET estado = 'concluido', concluido_em = now() WHERE turno_id = $1::uuid AND estado = 'em_andamento' RETURNING 1), c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now(), pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END RETURNING 1), f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) SELECT 'agente', 'agente|sem_lastro', CASE WHEN $4::text = 'true' THEN 'com_proposta' END, $3::text, $2::bigint FROM t WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1) SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c",
+        "query": "WITH t AS (UPDATE turnos SET estado = 'concluido', concluido_em = now() WHERE turno_id = $1::uuid AND estado = 'em_andamento' RETURNING 1), c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now(), pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END RETURNING 1), f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) SELECT 'agente', 'agente|sem_lastro', CASE WHEN $4::text = 'true' THEN 'com_proposta' END, $3::text, $2::bigint FROM t WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1), r AS (INSERT INTO falhas_agente (tipo, motivo, operacao, contato_id) SELECT 'agente', 'agente|modelo_reserva', $6::text, $2::bigint FROM t WHERE $6::text IN ('respondeu', 'contingencia') RETURNING 1) SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c",
         "options": {
-          "queryReplacement": "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true), (() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })()] }}"
+          "queryReplacement": "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true), (() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })(), (() => { try { return $('Modelo reserva').isExecuted ? ($('Contingencia').isExecuted ? 'contingencia' : 'respondeu') : ''; } catch (e) { return ''; } })()] }}"
         }
       },
       "id": "efd0bc38-b4a5-5bf4-9995-31aff376c569",
@@ -3285,6 +3315,17 @@
             "node": "Agente",
             "type": "ai_languageModel",
             "index": 0
+          }
+        ]
+      ]
+    },
+    "Modelo reserva": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente",
+            "type": "ai_languageModel",
+            "index": 1
           }
         ]
       ]

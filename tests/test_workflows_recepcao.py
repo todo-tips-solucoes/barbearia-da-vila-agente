@@ -193,6 +193,7 @@ class WorkflowRecepcao(unittest.TestCase):
         _, er = carregar("sub/entregar-rajada.json")
         mo = next(n for n in er["nodes"] if n["name"] == "Modelo")["parameters"]["options"]
         self.assertEqual((mo["timeout"], mo["maxRetries"]), ("{{BV:NUM:agente.modelo_timeout_ms}}", "{{BV:NUM:agente.modelo_retentativas}}"))  # chamada travada falha rapido e cai na contingencia
+        self.assertEqual(next(n for n in er["nodes"] if n["name"] == "Modelo reserva")["parameters"]["options"], mo)  # a reserva tem as mesmas opcoes
         _, rc = carregar("bv-recepcao.json")
         nos = {n["name"]: n for n in rc["nodes"]}
         for fim in ("Fim", "Fim Redis indisponivel", "Fim sem posse"):
