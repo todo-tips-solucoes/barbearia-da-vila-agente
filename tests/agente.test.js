@@ -832,6 +832,10 @@ console.log('agente.test.js retomada longa ok');
   const c1 = a.bvContextoOferta(dec);
   assert.match(c1, /É a decisão depois de uma busca sem horário:.*"Ver outros barbeiros" = horarios_livres com qualquer=true e data 2026-11-20\. Não mande esta lista de novo depois da escolha\.$/);
   assert.match(a.bvContextoOferta({ ...dec, itens: [dec.itens[0], { ...dec.itens[1], valor: { ...dec.itens[1].valor, ag: '2' } }] }), /data 2026-11-20 e id_opcao_agendamento 2\./);
+  // "Outro dia com ele" com a busca guardada (graces.outro_dia_dias): o id e a data vao na regra e o modelo nao pergunta o dia
+  const cd = a.bvContextoOferta({ ...dec, itens: [{ ...dec.itens[0], valor: { acao: 'outro_dia', data: '2026-11-20', ag: null, periodo: null, a_partir: null } }, dec.itens[1]] });
+  assert.match(cd, /"Outro dia com ele" = chame horarios_livres com id_opcao 1 e data 2026-11-20: a ferramenta busca sozinha os próximos dias/);
+  assert.doesNotMatch(cd, /pergunte qual dia e busque/);
   const barb = { tipo: 'barbeiro', itens: [{ id: '1', rotulo: 'Kiel', valor: { idProfissional: 'b1', apelido: 'Kiel' } }, { id: '2', rotulo: 'Qualquer barbeiro', valor: { qualquer: true } }] };
   assert.match(a.bvContextoOferta(barb), /"não conheço nenhum" é a resposta "Qualquer barbeiro" \(ele escolheu, não você\): chame horarios_livres com qualquer=true e não mande esta lista de novo\.$/);
   assert.doesNotMatch(a.bvContextoOferta({ tipo: 'barbeiro', itens: [barb.itens[0]] }), /Qualquer barbeiro/); // um barbeiro so: sem a opcao
@@ -1498,6 +1502,8 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.ok(sem[sem.length - 1].texto.length > 'O corte adulto custa R$ 85.'.length); // sem escrita, o convite entra
   const t = require('../workflows/shared/texto.js');
   assert.equal(t.bvSemSegundaVez('corte adulto 2º vez'), 'corte adulto');
+  assert.equal(t.bvSoSaudacao, a.bvSoSaudacao); // uma funcao so, usada pela recepcao e pelo agente
+  assert.ok(t.bvSaudacaoRe().test('bom dia'));
   assert.equal(t.bvSemSegundaVez('Barba 2ª vez e algo'), 'Barba e algo');
   assert.equal(t.bvSemSegundaVez('Corte 20 vezes'), 'Corte 20 vezes');
   assert.equal(t.bvSemSegundaVez('corte adulto 2° vez'), 'corte adulto');

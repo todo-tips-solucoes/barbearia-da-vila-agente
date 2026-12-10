@@ -110,7 +110,7 @@ class CodeNodes(unittest.TestCase):
         r = rodar("workflows/bv-mensagens.json", "Decidir", [ag], {"Reservar": [l]}, each=True)
         self.assertEqual((r["acao"], r["tipo_msg"]), ("enviar", "lista"))
         self.assertEqual([x["RowId"] for x in r["req"]["body"]["body"]["List"]], ["bvc:7:s", "bvc:7:n"])
-        self.assertEqual(r["req"]["body"]["whatsappId"], "145")
+        self.assertEqual(r["req"]["body"]["whatsappId"], "160")
         self.assertIn("quinta-feira (22/10)", r["texto"])
 
     def test_decidir_falha_da_graces_adia_e_nao_envia_as_cegas(self):
@@ -189,6 +189,15 @@ class Recepcao(unittest.TestCase):
         self.assertEqual(r["resultado"], "descartada")
         dj = json.dumps({"rawData": {"event": {"Message": {"listResponseMessage": {"singleSelectReply": {"selectedRowID": "bv_conf_teste_sim"}}}}}})
         self.assertEqual(self.norm({"acao": "from_internal", "sender": TEL, "mensagem": {"dataJson": dj}})["resultado"], "descartada")  # id fora do formato bvc:
+
+    def test_so_saudacao_marca_a_mensagem_pela_regra_do_agente(self):  # janela maior so no cumprimento sozinho
+        ev = lambda t: {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "text", "text": t}]}
+        for t in ("Oi", "Oi, boa tarde!", "Bom dia tudo bem", "."):
+            self.assertIs(self.norm(ev(t))["msg"]["soSaudacao"], True, t)
+        for t in ("Oi, quero marcar", "Boa tarde, tem horário?", "Sim"):
+            self.assertIs(self.norm(ev(t))["msg"]["soSaudacao"], False, t)
+        img = {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "image", "text": "Oi", "fileUrl": "https://x/a.jpg", "fileMimeType": "image/jpeg"}]}
+        self.assertIsNot(self.norm(img)["msg"].get("soSaudacao"), True)  # legenda de imagem nao e cumprimento
 
     def test_titulo_exato_marca_a_mensagem_e_texto_comum_nao(self):
         ev = lambda t: {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "text", "text": t}]}
@@ -800,7 +809,8 @@ class FilaHumana(unittest.TestCase):
     def test_vigia_encerra_o_atendimento_parado(self):
         nos, con = self.nos("workflows/bv-vigia.json")
         self.assertIn("Filas paradas", con["A cada 5 minutos"][0])
-        self.assertEqual([con[n] for n in ("Filas paradas", "Encerrar atendimento", "Gravar encerramento")], [[["Encerrar atendimento"]], [["Gravar encerramento"]], [["Decidir retorno"]]])
+        self.assertEqual([con[n] for n in ("Filas paradas", "Reavisa?", "Marcar reaviso", "Encerrar atendimento", "Gravar encerramento")],
+                         [[["Reavisa?"]], [["Marcar reaviso"], ["Encerrar atendimento"]], [["Montar aviso"]], [["Gravar encerramento"]], [["Decidir retorno"]]])
         p = nos["Filas paradas"]["parameters"]
         self.assertIn("(NOT $4::boolean OR c.fila_ultima_de IN ('equipe', 'fala'))", p["query"])  # a chave so_respondido restringe a quem a equipe respondeu
         self.assertIn("coalesce(c.fila_ultima_de, '') AS ultima_de", p["query"])
@@ -821,8 +831,22 @@ class FilaHumana(unittest.TestCase):
         # por rodada: 1 encerramento com o cliente por ultimo (pode virar turno do agente, e a guarda de concorrencia do Montar
         # retorno nao pode envelhecer esperando os turnos dos outros) e ate 5 dos demais, que so encerram
         # P9 (10/12): so conta como "retorno" o cliente por ultimo com transferencia aberta (com a chave desligada, todo cliente por ultimo)
-        self.assertIn("row_number() OVER (PARTITION BY r.retorna ORDER BY c.fila_interacao_em) AS ordem, r.retorna", p["query"])
-        self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR EXISTS (SELECT 1 FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto'))) AS retorna", p["query"])
+        self.assertIn("row_number() OVER (PARTITION BY r.retorna, r.reavisa ORDER BY c.fila_interacao_em) AS ordem, r.retorna, r.reavisa", p["query"])
+        self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR h.motivo IS NOT NULL)) AS volta", p["query"])
+        # M14 (10/12): barbeiro que so a equipe agenda, sem fala da equipe depois do handoff, fica na fila humana e e reavisado uma vez
+        self.assertIn("LEFT JOIN LATERAL (SELECT h.motivo, h.iniciado_em FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto') h ON true", p["query"])
+        self.assertIn("h.motivo IN ('barbeiro_humano', 'barbeiro_humano_reavisado') AND NOT coalesce(e.em > h.iniciado_em AND NOT e.pendente, false)", p["query"])
+        self.assertIn("AND (r.reavisa OR NOT r.fica)) z WHERE", p["query"])  # no WHERE interno: a linha parada nao ocupa a vaga de retorno
+        self.assertIn(", z.retorna, z.reavisa FROM", p["query"])
+        self.assertEqual(nos["Reavisa?"]["parameters"]["conditions"]["conditions"][0]["leftValue"], "={{ String($json.reavisa === true) }}")
+        mq = nos["Marcar reaviso"]["parameters"]
+        self.assertIn("AND motivo = 'barbeiro_humano' RETURNING contato_id", mq["query"])
+        self.assertNotIn("$2", mq["query"])
+        self.assertNotIn("alwaysOutputData", nos["Marcar reaviso"])
+        # o n8n (ordem v1) roda primeiro a saida mais alta do canvas: o ramo novo fica abaixo, para o fluxo ja provado (encerrar) rodar antes
+        self.assertGreater(nos["Marcar reaviso"]["position"][1], nos["Encerrar atendimento"]["position"][1])
+        self.assertIn("bvMAvisoEquipe(", nos["Montar aviso"]["parameters"]["jsCode"])
+        self.assertIn("{{BV:textos.aviso_equipe}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertTrue(p["query"].endswith(") z WHERE z.ordem <= CASE WHEN z.retorna THEN 1 ELSE 5 END ORDER BY z.ordem"))
         self.assertIn("m.mensagem_id_canal LIKE 'equipe-%' AND m.criado_em > now() - interval '24 hours' ORDER BY m.criado_em DESC LIMIT 1) e ON true", p["query"])
         self.assertIn("m.direcao = 'entrada' AND m.criado_em > e.em ORDER BY m.criado_em DESC LIMIT 7", p["query"])
@@ -875,6 +899,22 @@ class FilaHumana(unittest.TestCase):
         for n in ("Filas paradas", "Gravar encerramento"):
             q = nos[n]["parameters"]["query"]
             self.assertEqual(q.count("("), q.count(")"))
+
+    def test_vigia_monta_o_reaviso_nos_dois_ambientes(self):  # M14 (10/12): so reavisa a equipe; contingencia e item sem contato como antes
+        tel = "+5500000000901"
+        ent = [{"contato_id": 7, "telefone": "5500000000901", "nome": None, "reaviso": True},
+               {"contato_id": 8, "telefone": "5500000000902"}, {"ok": 1}]
+        for amb, cfg in (("producao", PCFG), ("integracao", CFG)):
+            itens = rodar("workflows/bv-vigia.json", "Montar aviso", ent, cfg=cfg)
+            reav = [i for i in itens if i["contato_id"] == 7]
+            self.assertEqual(len(reav), len(cfg["handoff"]["avisar_numeros"]), amb)
+            for i in reav:
+                self.assertIsNone(i["texto"])
+                self.assertIn("sem nome no cadastro", json.dumps(i["req"]))
+                self.assertIn(tel, json.dumps(i["req"]))
+            if amb == "producao":
+                self.assertTrue(reav and not any(i["simulado"] for i in reav))
+            self.assertEqual([i["contato_id"] for i in itens if i["contato_id"] != 7], [8])  # contingencia como antes; sem contato_id some
 
     def test_config(self):
         for amb, ativo in (("integracao", False), ("producao", True)):

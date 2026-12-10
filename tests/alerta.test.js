@@ -13,6 +13,20 @@ assert.deepEqual(bvAlertaDecidir(0, cfg, 'CONNECTED', 0), []);
 assert.deepEqual(bvAlertaDecidir(null, cfg, 'CONNECTED', undefined).map((a) => a.tipo), ['postgres']);
 assert.deepEqual(bvAlertaDecidir(0, cfg, 'CONNECTED', '2').map((a) => [a.tipo, a.reserva]), [['lembrete', false]]);
 assert.match(bvAlertaDecidir(0, cfg, null, 1)[0].texto, /PROD.*1 lembrete\(s\) de 24 h não saíram nos últimos 60 min/);
+// lembrete de 1 h (10/12): tipo proprio, mesmo limiar; 24 h e 1 h juntos saem na ordem; conexao fora so avisa o whatsapp
+assert.deepEqual(bvAlertaDecidir(0, cfg, 'CONNECTED', 0, null, null, null, 1).map((a) => [a.tipo, a.reserva]), [['lembrete_hora', false]]);
+assert.deepEqual(bvAlertaDecidir(0, cfg, 'CONNECTED', 0, null, null, null, '2').map((a) => a.tipo), ['lembrete_hora']);
+for (const v of [0, undefined, null]) assert.deepEqual(bvAlertaDecidir(0, cfg, 'CONNECTED', 0, null, null, null, v), []);
+assert.deepEqual(bvAlertaDecidir(0, cfg, 'CONNECTED', 1, null, null, null, 1).map((a) => a.tipo), ['lembrete', 'lembrete_hora']);
+assert.deepEqual(bvAlertaDecidir(0, cfg, 'DISCONNECTED', 0, null, null, null, 1).map((a) => a.tipo), ['whatsapp']);
+assert.match(bvAlertaDecidir(0, cfg, null, 0, null, null, null, 1)[0].texto, /PROD.*1 lembrete\(s\) de 1 h não saíram nos últimos 60 min/);
+{ // repete por tipo: o de 1 h nao bloqueia nem e bloqueado pelo de 24 h
+  const e4 = {};
+  const t0b = 2_000_000_000_000;
+  const al4 = (m, l24, l1) => bvAlertaFiltrar(bvAlertaDecidir(0, cfg, 'CONNECTED', l24, null, null, null, l1), e4, t0b + m * 60000, cfg, 'CONNECTED').map((a) => a.tipo);
+  assert.deepEqual(al4(0, 1, 0), ['lembrete']);
+  assert.deepEqual(al4(5, 1, 1), ['lembrete_hora']);
+}
 // conexao da loja fora: as listas falham por causa dela e o alerta e um por queda (owner, 22/11); o tipo lembrete nao sai junto
 assert.deepEqual(bvAlertaDecidir(5, cfg, 'DISCONNECTED', 3).map((a) => [a.tipo, a.reserva]), [['whatsapp', true], ['agente', true]]);
 assert.deepEqual(bvAlertaDecidir(0, cfg, 'AUSENTE', 3).map((a) => a.tipo), ['whatsapp']);
