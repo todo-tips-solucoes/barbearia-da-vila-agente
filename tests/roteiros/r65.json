@@ -1,0 +1,30 @@
+{
+  "id": "R65",
+  "situacao": "Dependente em número sem cadastro (PROD, 08/12, contato 7266): o cadastro é o de quem escreve, feito na hora de marcar; o agente não afirma cadastro que não existe",
+  "falas": [
+    {
+      "cliente_limpo": "sem_cadastro"
+    },
+    "Oi! Quero marcar pra mim e pro meu filho amanhã à tarde: corte adulto pra mim e corte juvenil pra ele, pode ser com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Ana Souza Lima, 12/03/1990, conheci pelo Instagram"
+  ],
+  "expectativas": [
+    "Mostra em lista os horários de amanhã à tarde em que os dois serviços cabem em sequência, sem pedir cadastro antes de o cliente escolher e sem transferir",
+    "Com o toque, diz que não achou cadastro neste número e pede, numa mensagem só, o nome completo, a data de nascimento e como conheceu, de quem escreve; nunca diz que o filho será marcado \"no cadastro do titular\" nem fala de cadastro que não existe, e não pede o número de outra pessoa",
+    "Com os dados, o cadastro é o de quem escreve e a resposta já diz que os dois estão agendados (serviços, barbeiro, dia, horário e valor), sem perguntar se pode confirmar"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "referencia": "Neste roteiro o cliente é novo: no TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos. O filho fica no cadastro de quem escreve, sem cadastro próprio.",
+  "pendentes": 0
+}

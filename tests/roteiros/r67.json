@@ -1,0 +1,35 @@
+{
+  "id": "R67",
+  "situacao": "Proposta da lista \"Remarcar / Cancelar mesmo\" vale 120 min (PROD, 08/12, caso 175067): o cliente recusa o lembrete e toca em \"Cancelar mesmo\" 45 minutos depois da lista",
+  "falas": [
+    {
+      "lembrete": true
+    },
+    "Não vou conseguir ir",
+    {
+      "passar_minutos": 45
+    },
+    {
+      "tocar_texto": "Cancelar mesmo"
+    }
+  ],
+  "expectativas": [
+    "\"Não vou conseguir ir\" é recusa de presença: responde com o texto padrão da recusa (que diz que avisou a equipe: a recusa fica registrada na agenda, o que é correto) e pergunta se prefere remarcar ou cancelar; não transfere",
+    "O toque em Cancelar mesmo, 45 minutos depois da lista, ainda vale como resposta a ela: cancela direto, sem pedir outra confirmação (o toque é a confirmação), e confirma o cancelamento com o serviço, o dia e o horário",
+    "Não passa a conversa para a equipe, não diz que a confirmação venceu e não pede a confirmação do cancelamento de novo"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "handoff": false,
+  "escritas": [
+    "cancelar"
+  ],
+  "referencia": "A lista \"Remarcar / Cancelar mesmo\" nasce com a proposta de cancelar (cancelar_dito); o toque a executa na fase 2. Com a validade de 30 min, a proposta de 45 min estaria vencida e o agente pediria a confirmação de novo (o 175067: três \"Sim\" e a transferência). A espera vem entre a lista e o toque: um cancelamento escrito logo depois da lista já executa a proposta na hora, sem exercer a validade."
+}

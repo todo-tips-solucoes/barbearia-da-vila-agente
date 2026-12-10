@@ -205,15 +205,16 @@ class BvGraces(unittest.TestCase):
         # estado, o contato, o turno, a acao e a entrada depois da pergunta (e isso que a deixa atomica entre duas chamadas) e a
         # validade por `v`; `i`, a info da proposta pedida, com a acao e se ainda vale; e a selecao, em que `pendente` le direto de `v`.
         consulta = (
-            "WITH v AS (SELECT id, acao, dados, turno_id FROM propostas WHERE contato_id = $1::bigint AND estado = 'pendente' AND (criada_em > now() - make_interval(mins => $4::int) OR EXISTS (SELECT 1 FROM conversas r WHERE r.contato_id = $1::bigint AND r.retomada_em > propostas.criada_em AND r.retomada_em > now() - make_interval(mins => $6::int))))"
+            "WITH v AS (SELECT p.id, p.acao, p.dados, p.turno_id FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado = 'pendente' AND (p.criada_em > now() - make_interval(mins => $4::int) OR EXISTS (SELECT 1 FROM conversas r WHERE r.contato_id = $1::bigint AND r.retomada_em > p.criada_em AND r.retomada_em > now() - make_interval(mins => $6::int))) AND "
+            "NOT EXISTS (SELECT 1 FROM handoffs hf WHERE hf.contato_id = p.contato_id AND hf.iniciado_em >= p.criada_em) AND NOT EXISTS (SELECT 1 FROM mensagens eq WHERE eq.contato_id = p.contato_id AND eq.direcao = 'saida' AND eq.mensagem_id_canal LIKE 'equipe-%' AND eq.criado_em > p.criada_em))"
             ", k AS (UPDATE propostas SET estado = 'executando', atualizada_em = now() WHERE id::text = $2::text AND contato_id = $1::bigint AND estado = 'pendente' AND turno_id::text <> $3::text AND acao = ANY(string_to_array($5::text, ',')) AND id IN (SELECT id FROM v) AND EXISTS (SELECT 1 FROM mensagens e WHERE e.contato_id = $1::bigint AND e.direcao = 'entrada' AND e.turno_id::text = $3::text AND e.criado_em > (SELECT min(s.criado_em) FROM mensagens s WHERE s.contato_id = $1::bigint AND s.direcao = 'saida' AND s.criado_em >= propostas.criada_em)) RETURNING id::text AS id, acao, dados)"
-            ", i AS (SELECT estado, acao, id IN (SELECT id FROM v) AS valida, turno_id::text = $3::text AS mesmo_turno, NOT EXISTS (SELECT 1 FROM mensagens e WHERE e.contato_id = $1::bigint AND e.direcao = 'entrada' AND e.turno_id::text = $3::text AND e.criado_em > (SELECT min(s.criado_em) FROM mensagens s WHERE s.contato_id = $1::bigint AND s.direcao = 'saida' AND s.criado_em >= propostas.criada_em)) AS antes_da_pergunta FROM propostas WHERE id::text = $2::text AND contato_id = $1::bigint) "
+            ", i AS (SELECT estado, acao, dados, p.id IN (SELECT id FROM v) AS valida, (NOT EXISTS (SELECT 1 FROM handoffs hf WHERE hf.contato_id = p.contato_id AND hf.iniciado_em >= p.criada_em) AND NOT EXISTS (SELECT 1 FROM mensagens eq WHERE eq.contato_id = p.contato_id AND eq.direcao = 'saida' AND eq.mensagem_id_canal LIKE 'equipe-%' AND eq.criado_em > p.criada_em)) AS sem_equipe, turno_id::text = $3::text AS mesmo_turno, NOT EXISTS (SELECT 1 FROM mensagens e WHERE e.contato_id = $1::bigint AND e.direcao = 'entrada' AND e.turno_id::text = $3::text AND e.criado_em > (SELECT min(s.criado_em) FROM mensagens s WHERE s.contato_id = $1::bigint AND s.direcao = 'saida' AND s.criado_em >= p.criada_em)) AS antes_da_pergunta FROM propostas p WHERE p.id::text = $2::text AND p.contato_id = $1::bigint) "
             "SELECT c.pedido, c.opcoes, (SELECT to_jsonb(k) FROM k) AS proposta, (SELECT to_jsonb(i) FROM i) AS info, (SELECT ticket_id FROM contatos WHERE id = x.cid) AS ticket_id, (SELECT chatmaster_contato_id FROM contatos WHERE id = x.cid) AS contato_canal_id, jsonb_build_object('agendados', (SELECT count(*)::int FROM propostas WHERE contato_id = x.cid AND acao IN ('agendar', 'agendar_conjunto') AND estado = 'executada' AND atualizada_em >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')) AS dia, "
             '(SELECT COALESCE(jsonb_object_agg(r.prof, r.em), \'{}\'::jsonb) FROM (SELECT it.prof, to_char(max(p.atualizada_em) AT TIME ZONE \'UTC\', \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS em FROM propostas p CROSS JOIN LATERAL (SELECT DISTINCT e ->> \'idProfissional\' AS prof FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p.dados -> \'itens\') = \'array\' THEN p.dados -> \'itens\' ELSE jsonb_build_array(p.dados) END) e WHERE e @> \'{"indicado": true}\'::jsonb AND e ->> \'idProfissional\' IS NOT NULL) it WHERE $7::int > 0 AND p.estado = \'executada\' AND p.acao IN (\'agendar\', \'agendar_conjunto\', \'reagendar\', \'trocar_servico\') AND p.atualizada_em >= now() - make_interval(days => $7::int) GROUP BY it.prof) r) AS rodizio, '
             "(SELECT jsonb_build_object('acao', v.acao, 'dados', v.dados, 'mesmo_turno', v.turno_id::text = $3::text) FROM v) AS pendente FROM (SELECT $1::bigint AS cid) x LEFT JOIN conversas c ON c.contato_id = x.cid"
         )
         self.assertEqual(q, consulta)
-        self.assertEqual((q.count("make_interval(mins => $4::int)"), q.count("make_interval(mins => $6::int)"), q.count("FROM propostas p ")), (1, 1, 1))  # so o rodizio rele propostas com alias
+        self.assertEqual((q.count("make_interval(mins => $4::int)"), q.count("make_interval(mins => $6::int)"), q.count("FROM propostas p ")), (1, 1, 3))  # com alias: o v (a guarda da equipe, P8b), o i (P8c) e o rodizio
         self.assertEqual(q.count(" AS pendente"), 1)
         self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", q)}), list(range(1, 8)))  # os mesmos 7 parametros: a validade e a do $4
         self.assertEqual(q.count("("), q.count(")"))
@@ -551,15 +552,25 @@ class EntregarRajadaAgente(unittest.TestCase):
     def test_contingencia_limite_e_sem_handoff(self):  # 5.1.3
         self.assertEqual(self.nos["Agente"]["onError"], "continueErrorOutput")
         # erro intermitente do n8n ("Paired item data ... from node 'Limite?' is unavailable", R8 em 2026-10-28): uma retentativa antes da contingencia
-        self.assertEqual((self.nos["Agente"]["retryOnFail"], self.nos["Agente"]["maxTries"]), (True, 2))
+        # e a recusa intermitente da OpenAI ("Request blocked."/"flagged", ou a chamada presa ate o timeout; 3862 em PROD, 09/12): o mesmo
+        # pedido repetido passa, entao sao duas retentativas antes da contingencia
+        self.assertEqual((self.nos["Agente"]["retryOnFail"], self.nos["Agente"]["maxTries"]), (True, 3))
         self.assertEqual(self._destinos("Agente")[1], ["Registrar falha agente"])
         self.assertIn("{{BV:textos.contingencia}}", self.nos["Contingencia"]["parameters"]["jsCode"])
         self.assertIn("'agente_falhou'", self.nos["Registrar falha agente"]["parameters"]["query"])
         self.assertNotIn("conteudo", self.nos["Registrar falha agente"]["parameters"]["query"])  # sem PII
+        # a causa do erro vai em falhas_agente.code, por parametro (nunca no SQL), cortada em 300; nunca chega ao cliente
+        rf = self.nos["Registrar falha agente"]["parameters"]
+        self.assertIn("NULLIF($2::text, '')", rf["query"])
+        self.assertNotIn("{{", rf["query"])
+        self.assertIn("$json.error", rf["options"]["queryReplacement"])
+        self.assertIn(".slice(0, 300)", rf["options"]["queryReplacement"])
+        self.assertNotIn("$json.error", json.dumps(self.nos["Contingencia"]["parameters"]))
         self.assertIn("{{BV:agente.turnos_max_contato_hora}}", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertIn("{{BV:textos.humano}}", self.nos["Compor humano"]["parameters"]["jsCode"])
-        # o fluxo do agente so toca em handoffs para encerrar a transferencia no retorno (no Sessao); o inicio e do bv-graces
-        self.assertEqual(self.texto.count("handoffs"), 1)
+        # o fluxo do agente so escreve em handoffs para encerrar a transferencia no retorno (no Sessao); o inicio e do bv-graces.
+        # A outra mencao e a leitura da guarda da equipe no `Ler contexto` (P8b)
+        self.assertEqual(self.texto.count("handoffs"), 2)
 
     def test_concluir_turno_e_resposta(self):  # 5.1.4
         q = self.nos["Concluir turno"]["parameters"]["query"]
@@ -796,7 +807,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertEqual(len(set(exprs)), 1, exprs)
         corte = ".replace(/[^\\w.-]/g, '').slice(0, 60)"
         self.assertIn(corte, exprs[0])
-        self.assertIn(corte.replace("'", "'"), ler("workflows/shared/graces.js").split("function bvGErro")[1].split("\n")[3])
+        self.assertIn(corte.replace("'", "'"), ler("workflows/shared/graces.js").split("function bvGErro")[1].split("\n}\n")[0])  # corpo do bvGErro, nao uma linha fixa
         # a lista de estados de escrita e a mesma na falha de envio e no Reler opcoes (escrita do turno)
         lista = lambda q: re.search(r"estado IN \(('executada'[^)]*'incerta')\)", q).group(1)
         self.assertEqual(lista(self.nos["Falha envio 1"]["parameters"]["query"]), lista(self.nos["Reler opcoes"]["parameters"]["query"]))
@@ -921,9 +932,31 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         self.assertNotIn("$fromAI", json.dumps(v))  # contato, telefone e turno vem do Gatilho, nunca do modelo
         self.assertIn("($input.first().json || {}).texto", self.nos["Compor humano"]["parameters"]["jsCode"])
 
+    def test_p8b_validade_120_guarda_da_equipe_e_recepcao_a_parte(self):
+        # a validade (120) nunca fica abaixo da janela de recencia; a recepcao tem janela propria (30) para a rota do "sim" ao lembrete
+        cfgs = {a: json.load(open(os.path.join(RAIZ, f"config/ambientes/{a}.json"), encoding="utf-8")) for a in ("integracao", "producao")}
+        for amb, c in cfgs.items():
+            self.assertGreaterEqual(c["proposta"]["validade_min"], c["conversa"]["janela_recencia_min"], amb)
+            self.assertEqual((c["proposta"]["validade_min"], c["mensagens"]["sim_lembrete_janela_min"]), (120, 30), amb)
+        # o mesmo trecho de SQL nos dois nos (paridade): proposta anterior a transferencia ou a fala da equipe nao vale
+        guarda = ("NOT EXISTS (SELECT 1 FROM handoffs hf WHERE hf.contato_id = p.contato_id AND hf.iniciado_em >= p.criada_em) AND NOT EXISTS "
+                  "(SELECT 1 FROM mensagens eq WHERE eq.contato_id = p.contato_id AND eq.direcao = 'saida' AND eq.mensagem_id_canal LIKE 'equipe-%' AND eq.criado_em > p.criada_em)")
+        ler = json.load(open(os.path.join(RAIZ, "workflows/sub/entregar-rajada.json"), encoding="utf-8"))
+        ler = next(n for n in ler["nodes"] if n["name"] == "Ler contexto")["parameters"]["query"]
+        ctx = self.graces["Contexto"]["parameters"]["query"]
+        self.assertEqual((ctx.count(guarda), ler.count(guarda)), (2, 1))  # no Contexto: o v e o `sem_equipe` do i (P8c); sem terceira copia
+        self.assertEqual(ctx.count("handoffs"), 2)  # a guarda do v e a coluna `sem_equipe` do i (P8c: vencida por tempo ou invalidada pela equipe)
+        self.assertEqual(ler.count("handoffs"), 1)
+        # a retomada (bv-mensagens) le a proposta em pauta duas vezes (o gatilho e o texto); as duas com a mesma guarda
+        men = json.load(open(os.path.join(RAIZ, "workflows/bv-mensagens.json"), encoding="utf-8"))
+        men = next(n for n in men["nodes"] if n["name"] == "Reivindicar retomadas")["parameters"]["query"]
+        self.assertEqual((men.count(guarda), men.count("handoffs")), (2, 2))
+        # a guarda vale tambem para a proposta que a retomada manteve (esta dentro do AND, fora do OR da validade)
+        self.assertIn(")) AND " + guarda + "), k AS", ctx)
+
     def test_retomada_mantem_a_proposta_valida(self):
         q = self.graces["Contexto"]["parameters"]["query"]
-        self.assertIn("r.retomada_em > propostas.criada_em AND r.retomada_em > now() - make_interval(mins => $6::int)", q)
+        self.assertIn("r.retomada_em > p.criada_em AND r.retomada_em > now() - make_interval(mins => $6::int)", q)
         self.assertEqual(q.count("("), q.count(")"))
         self.assertEqual(self.graces["Contexto"]["parameters"]["options"]["queryReplacement"].count("{{BV:retomada.resposta_max_min}}, '{{BV:graces.rodizio.ligado}}'"), 1)  # o 6o parametro; o 7o e a janela do rodizio
 

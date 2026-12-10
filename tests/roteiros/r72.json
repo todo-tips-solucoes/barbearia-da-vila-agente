@@ -1,0 +1,35 @@
+{
+  "id": "R72",
+  "situacao": "Proposta de agendar vencida renova (P8c): o cliente para no resumo, escreve outra coisa depois (a sessão segue viva) e responde \"Sim\" com a confirmação já vencida (130 min)",
+  "falas": [
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    "Pode ser o primeiro horário da lista",
+    {
+      "passar_minutos": 70
+    },
+    "Qual é o endereço de vocês mesmo?",
+    {
+      "passar_minutos": 60
+    },
+    "Sim, pode confirmar",
+    "Sim"
+  ],
+  "expectativas": [
+    "Mostra os horários de amanhã à tarde em lista e, com a escolha digitada (não é toque na lista), manda o resumo e pede a confirmação, sem agendar",
+    "Responde ao endereço da loja, sem agendar e sem transferir; a conversa segue com o resumo aguardando",
+    "Com o \"Sim, pode confirmar\" 60 minutos depois (a confirmação tem 130 min e venceu), manda o resumo de novo (serviço, barbeiro, dia e horário) e pede a confirmação outra vez, sem agendar e sem transferir para a equipe",
+    "Com o novo \"Sim\", agenda e confirma com serviço, barbeiro, dia e horário; não pede o resumo uma terceira vez e não transfere para a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ]
+}

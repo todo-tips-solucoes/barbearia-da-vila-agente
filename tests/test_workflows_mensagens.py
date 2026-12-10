@@ -507,6 +507,7 @@ class BvConfirmacao(Base, unittest.TestCase):
         self.assertEqual(self.nos["Graces conferir"]["parameters"]["method"], "GET")
         self.assertIn("'agendamentos' : 'completa'", self.nos["Graces conferir"]["parameters"]["url"])
         self.assertIn("$runIndex", self.nos["Avaliar"]["parameters"]["jsCode"])
+        self.assertIn("$input.first().json.body)", self.nos["Avaliar"]["parameters"]["jsCode"])  # o corpo vai ao bvMConfAvaliar: 200 com sucesso:false nao confirma (08/12)
 
     def test_trava_de_teste_antes_do_claim(self):  # 4.1.1
         self.assertIn("testeId", self.nos["Escolher"]["parameters"]["jsCode"])
@@ -578,6 +579,14 @@ class RevisaoOnda7(CodeNodes):
         q = next(n for n in q["nodes"] if n["name"] == "Confirmacao aberta?")["parameters"]["query"]
         for t in ("WITH ab AS (SELECT COALESCE(m.enviada_em, m.previsto_para) AS em", "COALESCE((SELECT max(em) FROM ab) <= now(), false) AND NOT EXISTS", "s.criado_em > (SELECT max(em) FROM ab) - make_interval(mins => $3::int))) AS lembrete_ultimo", "AS abertas", "LIKE 'conf-%' AND criado_em > now() - make_interval(secs => $2::int)) AS recentes", "AS propostas", "AS ultima_lista", "'agendada-%'", "motivo IS NULL", "estado = 'pendente'"):
             self.assertIn(t, q)
+
+    def test_p8b_rota_do_sim_ao_lembrete_usa_janela_propria(self):
+        # a validade da proposta (120) nao mexe na rota do "sim" ao lembrete: a contagem de propostas e a janela do lembrete_ultimo
+        # seguem a chave propria (30), nos dois usos do $3
+        no = next(n for n in json.load(open(os.path.join(RAIZ, "workflows", "bv-recepcao.json"), encoding="utf-8"))["nodes"] if n["name"] == "Confirmacao aberta?")["parameters"]
+        self.assertTrue(no["options"]["queryReplacement"].endswith("{{BV:mensagens.sim_lembrete_janela_min}}] }}"))
+        self.assertNotIn("validade_min", json.dumps(no))
+        self.assertEqual(no["query"].count("make_interval(mins => $3::int)"), 2)
 
     def test_item2_confirmacoes_no_prompt_mesmo_em_sessao_nova(self):
         import time
@@ -779,6 +788,7 @@ class FilaHumana(unittest.TestCase):
         p = nos["Filas paradas"]["parameters"]
         self.assertIn("(NOT $4::boolean OR c.fila_ultima_de = 'equipe')", p["query"])  # a chave so_respondido restringe a quem a equipe respondeu
         self.assertIn("coalesce(c.fila_ultima_de, '') AS ultima_de", p["query"])
+        self.assertIn("WHEN m.tipo = 'outro' THEN '[sem_leitura]' ELSE '?' END AS t", p["query"])  # 09/12: midia sem leitura tem marcador proprio; audio e imagem seguem '?'
         g = nos["Gravar encerramento"]["parameters"]
         # owner, 2026-11-17: encerra tambem com o cliente por ultimo, e so nesse caso o cliente e avisado (pela cadeia de aviso do vigia)
         self.assertIn("WHERE $2::int BETWEEN 200 AND 299 AND $3::text = 'cliente'", g["query"])

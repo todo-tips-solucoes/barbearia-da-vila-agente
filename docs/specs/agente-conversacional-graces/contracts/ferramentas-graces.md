@@ -15,16 +15,29 @@ Sinais do turno (plano de 2026-12-07): `sinais` é um JSON calculado uma vez no 
 (inválido ou ausente vale `{}`); o modelo nunca o preenche.
 Uso em `transferir_atendimento` (frente F1, 2026-12-07; a ferramenta também recebe `texto_cliente`, do fluxo):
 `nao_resolvi` só transfere com `laco_ativo`, `oferta_equipe_aceita`, `pediu_equipe` ou `origem: "fluxo"` (sem sinal:
-`ofereca_a_equipe`); `duas_pessoas` (recuo da D2, 2026-12-08) transfere também sem esses sinais quando a fala do turno
-cita quem escreve e outra pessoa (`cita_duas_pessoas`, derivado de `texto_cliente` no `bvGNormalizar`: o vocabulário da outra
-pessoa é o mesmo que tira o serviço de outra pessoa do cabelo e barba, e o de quem escreve vem de `BVG_TITULAR_JUNTO`, como
-"pra mim e", "eu e", "pros dois", "do pai ... do filho"; só o dependente, como no R6, não transfere e a recusa lembra o
-cadastro do titular, rodada 2, 2026-12-08), com a frase de abertura fixa e a orientação de resumir o pedido antes do texto; `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
+`ofereca_a_equipe`); `duas_pessoas` (D1 e D2 do owner, 2026-12-08: o agente marca as duas pessoas ou mais, todas no
+cadastro de quem escreve) segue a mesma regra: sem sinal devolve `marque_por_este_numero`, com a orientação de marcar neste número
+("do titular" só com cliente identificado; sem cadastro, o de quem escreve, feito na hora de marcar), sem convite a outro motivo;
+com sinal, transfere com a frase de abertura fixa e a orientação de resumir o pedido antes do texto. A prova da fala
+(`cita_duas_pessoas`, derivado de `texto_cliente` no `bvGNormalizar`, fora de `BVG_CAMPOS`, em duas camadas de parentes: a base de
+`BVG_OUTRA_PESSOA` mais quem escreve e a estendida, com marido, esposa, enteado, plurais, "N cadeiras", "N pessoas" e "para os N")
+não transfere: só liga a barreira em que `outra_pessoa` com a prova vira `duas_pessoas`, sem pedir o número do cadastro; `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
 chamada só transfere com o mesmo motivo, `recebida_min` depois de `em` e sem `corrida` (a escrita feita, a transferência e o
 turno de retorno apagam a marca); com proposta pendente de turno anterior e fala que passa no sim da fase 2 (`bvgConfirmou`,
 condição necessária, não suficiente), a primeira chamada do turno devolve `confira_a_proposta` (fora da `origem: "fluxo"`,
 da `corrida` e da `oferta_equipe_aceita`): executar a proposta se a mensagem aceita o resumo; se não, chamar de novo, e
 a segunda chamada do turno transfere.
+
+**Regra do sim num lugar só (P8a, 2026-12-08).** "Esta fala confirma esta proposta?" é `bvgFalaConfirma(texto, tipo)` em
+`shared/graces.js`, com três tipos: `cancelar_dito` (proposta de cancelar da lista "Remarcar / Cancelar mesmo": só o
+cancelamento dito), `cancelar` (a da pergunta direta, `sim_basta`: o sim basta) e `outra` (agendar, sequência, troca e remarcar:
+o sim sem cancelar antes dele). `bvgChaveConfirma(proposta)` escolhe o tipo da proposta pendente. O `bvGNormalizar` deriva a fala
+no campo `confirma` (`{ cancelar_dito, cancelar, outra }`), uma atribuição só, para `transferir_atendimento` e para o `cancelar`
+com `proposta_id` (substitui o antigo `so_sim`); nunca vem de fora (`campo_desconhecido`) e a fala é apagada. A trava
+`confira_a_proposta` e a fase 2 do cancelar leem as mesmas funções; sem `texto_cliente` (toque direto) não há `confirma` e nada é
+barrado. A chave `outra` vale também para a fase 2 de `agendar` e `reagendar`, que a alcançam por `bvgConfirmou` mais
+`sim_no_cancelar`. Garantia de teste: a trava segura exatamente quando a fase 2 aceitaria a fala pela ferramenta que ela manda
+chamar (`tests/graces.test.js`, "paridade"). O P8c reusa `bvgFalaConfirma` na renovação da proposta vencida.
 O gatilho do `bv-graces` é `executeWorkflowTrigger` 1.1 com `inputSource:"workflowInputs"`.
 
 Base `https://{{BV:graces.host}}/public/v1`, header `X-Api-Key` por credencial Header Auth
@@ -59,7 +72,7 @@ do novo e depois `DELETE` do antigo (US3-5).
 2. Qualquer `idProfissional` = `{{BV:graces.barbeiro_teste_id}}` vindo do modelo é recusado
    (FR-012). Em TESTE a escrita troca para o barbeiro de teste (research Decision 10).
 3. Fase 2 só executa se a proposta está `pendente`, é do mesmo contato, foi criada num turno
-   anterior ao corrente e está dentro de `proposta.validade_min` (FR-007). Exceção única (owner,
+   anterior ao corrente, está dentro de `proposta.validade_min` (120 min desde 08/12) e não é anterior a uma transferência (`handoffs.iniciado_em >= criada_em`) nem a uma fala da equipe (saída `equipe-%` posterior) (FR-007; P8b). Exceção única (owner,
    2026-12-04): no `agendar` de um horário ou de uma sequência, com o toque do cliente na lista
    comprovado em código (`toque` igual a `<id_opcao_horario>@<carimbo da oferta>`, vindo do fluxo), sem
    agendamento do cliente no mesmo dia do novo ou nos 3 dias seguintes (`graces.confirma_ate_dias`;
@@ -89,9 +102,9 @@ do novo e depois `DELETE` do antigo (US3-5).
 9. Fala que cita cancelar sem um sim antes ("pode cancelar", "ok, cancela esse", "só cancela por
    favor") só reivindica proposta de cancelar. A proposta de agendar, de sequência, de remarcar ou
    de trocar segue pendente e a ferramenta devolve `cliente_nao_confirmou` com uma pergunta fechada
-   (confirmar o resumo, ou cancelar); vencida, `proposta_expirada`. A `info` da proposta, na consulta
-   do `Contexto`, traz a ação e se ela ainda vale; a validade (`proposta.validade_min`, ou a retomada)
-   está escrita uma vez e vale para a reivindicação, para a `info` e para a `pendente` da regra 7.
+   (confirmar o resumo, ou cancelar); vencida **por tempo**, com uma fala que a executaria (a mesma que a fase 2 aceitaria: a entrada do `bvGNormalizar`, `i.acoes` e, no cancelar com proposta de remarcar ou trocar, `sim_geral`; o `cancelar_dito` é a barreira), data e hora ainda futuras e as barreiras da escrita livres (equipe, Jayme, segunda vez, barbeiro de teste, `cancelar_dito`), é **renovada** (P8c): proposta nova (`proposta_nova`) e o mesmo resumo para confirmar de novo, sem escrita, com a falha `graces|proposta_renovada` (código `proposta_renovada`); se uma barreira recusar, sai a recusa dela no lugar do resumo. Vencida que não renova (fala que não executa, data passada, ou anterior à passagem pela equipe: `info.sem_equipe`), `proposta_expirada`, com o texto de refazer a fase 1 sem `proposta_id` e a falha registrada como `graces|proposta_expirada`; proposta ainda válida chamada por outra ferramenta, `proposta_outra_ferramenta`. A `info` da proposta, na consulta
+   do `Contexto`, traz a ação, os dados, se ela ainda vale e se a equipe não passou depois dela (`sem_equipe`); a validade (`proposta.validade_min`, ou a retomada)
+   está escrita uma vez e vale para a reivindicação, para a `info` e para a `pendente` da regra 7. A guarda da equipe é o mesmo trecho de SQL no `Contexto` (CTE `v`) e no `Ler contexto` (`pendente`), com teste de paridade.
 10. Toda transferência para a equipe (`bvgEncaminhar`) zera a oferta (`conversas.opcoes = {}`): o texto de encaminhamento sai
     sem lista (2026-12-07). No turno de retorno do atendimento humano a transferência é recusada (`bvgSemRetransferir`) e a
     oferta em pauta fica.

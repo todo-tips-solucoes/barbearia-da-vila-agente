@@ -70,14 +70,14 @@
     "iteracoes_max": 8,
     "mensagens_contexto": 20,
     "turnos_max_contato_hora": 20,
-    "modelo_timeout_ms": 45000,
+    "modelo_timeout_ms": 15000,
     "modelo_retentativas": 1
   },
   "conversa": {
     "janela_recencia_min": 120
   },
   "proposta": {
-    "validade_min": 30
+    "validade_min": 120
   },
   "saida": {
     "max_mensagens": 4,
@@ -242,6 +242,7 @@
     "reconciliacao_min": 15,
     "reconciliacao_dias": 7,
     "espera_texto_s": 10,
+    "sim_lembrete_janela_min": 30,
     "titulo_sim": "Confirmo",
     "titulo_nao": "Não vou poder",
     "repetida_max_por_hora": 2,

@@ -13,6 +13,7 @@ Nenhuma coluna guarda celular, documento ou corpo de resposta da Graces (constit
 | `estado` | `CHECK` passa a aceitar também `parcial` |
 | `dados` | `agendar_conjunto`: `{idCliente, itens:[{ordem, idServico, servico, idProfissional, barbeiro, data, hora, minutos, valor}]}`. `cancelar_conjunto`: `{itens:[{ordem, idAgenda, horaInicio, recorrente, servico}]}`. `cadastrar_terceiro`: `{nome, celular, celular_do_remetente}` (`celular` só dígitos, DDD + número; é o do remetente quando o terceiro não tem, FR-007; apagado de `dados` quando a proposta termina) |
 | `resultado` | + `itens:[{ordem, estado, idAgenda?, code?, trace_id?}]`, `tentativas` (0..1 repetição), `verificada` (bool) |
+| `resultado.msg` | (08/12) motivo saneado (até 120 caracteres) da recusa 200 com `sucesso: false` sem `code`; só aqui, nunca ao modelo nem ao cliente (`docs/specs/remarcacao-recusada/`) |
 
 A migração troca o `CHECK` por `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` + `ADD CONSTRAINT` com os
 nomes que o Postgres gerou na 0006 (conferir com `\d propostas` no TESTE antes de escrever a 0007),

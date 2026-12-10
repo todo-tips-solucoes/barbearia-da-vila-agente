@@ -1992,7 +1992,7 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 ### F6: indicado e duas pessoas (#320, #321 e #322)
 
 - **Indicado (C9, 175681; `docs/specs/leitura-duas-pessoas-indicado/`):** quem diz que foi indicado, ou que pediu a alguém para marcar, e escreve do próprio número é o próprio cliente. O agente segue o agendamento sem pedir o número de outra pessoa. É uma regra do prompt, logo antes de "Outra pessoa", que continua valendo quando o cadastro do número é de outra pessoa. Medição: R62 em 8 de 8.
-- **Duas pessoas (C8, decisão D2):** a decisão D2 do owner (07/12) era marcar pai e filho um de cada vez, com o recuo para "transferir com o pedido montado" se o roteiro medisse abaixo de 7 de 8. Na validação da rodada 1 no TESTE, o R61 passou em 6 de 8 (6 de 16 tentativas reprovadas, todas iguais): no toque do serviço, o agente perguntava o horário em texto, sem buscar, embora o cliente já tivesse dito "amanhã à tarde, com qualquer barbeiro". A causa estava na própria regra (#320): "a pergunta do horário preferido vale para os dois e sai uma vez, em texto e sem lista". O recuo foi aplicado (`docs/specs/ajuste-transferencias-r1/`):
+- **Duas pessoas (C8, decisão D2; substituída em 08/12 pelo P7, seção seguinte: o agente volta a marcar e não transfere):** a decisão D2 do owner (07/12) era marcar pai e filho um de cada vez, com o recuo para "transferir com o pedido montado" se o roteiro medisse abaixo de 7 de 8. Na validação da rodada 1 no TESTE, o R61 passou em 6 de 8 (6 de 16 tentativas reprovadas, todas iguais): no toque do serviço, o agente perguntava o horário em texto, sem buscar, embora o cliente já tivesse dito "amanhã à tarde, com qualquer barbeiro". A causa estava na própria regra (#320): "a pergunta do horário preferido vale para os dois e sai uma vez, em texto e sem lista". O recuo foi aplicado (`docs/specs/ajuste-transferencias-r1/`):
   - **Prompt:** pai e filho no mesmo pedido vão para a equipe no mesmo turno, sem pergunta nem busca: o agente chama `transferir_atendimento` com o motivo novo `duas_pessoas` e responde com uma frase que resume o pedido (serviço de cada um, dia e horário ditos) antes do texto de encaminhamento. Pedido só para o dependente segue no cadastro do titular (R6; texto corrigido na rodada 2, abaixo).
   - **Código:** `duas_pessoas` transfere direto, sem a oferta da equipe, só quando a fala do turno cita outra pessoa (`cita_outra_pessoa`, derivado de `texto_cliente`, com o vocabulário que já tirava o serviço de outra pessoa do cabelo e barba). Sem essa prova, vale a regra do `nao_resolvi`. A frase de abertura é fixa e o registro guarda só códigos (`encaminhar_equipe|duas_pessoas`, `transferir_sem_sinal|duas_pessoas`); o resumo vai só na resposta ao cliente, que a equipe lê na conversa.
   - **Roteiro:** R61 passa a esperar a transferência com o resumo, sem lista e sem escrita.
@@ -2011,6 +2011,16 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
   - `CONTATOS_LIVRES` da suíte ganha `470` a `479`: com o R69 os 30 contatos simulados acabaram.
 - **Limite:** regra por palavras sobre o texto do modelo; pergunta de barbeiro escrita sem as palavras previstas perde a lista naquele turno. Acompanhar depois do deploy. O cliente do padrão 175849 passa por um turno a mais (a oferta da equipe).
 - **Prova prevista no TESTE:** R69, 8 repetições (mínimo 7); R38 e o roteiro do laço (R30), 6 repetições cada.
+
+### 08/12: duas pessoas ou mais voltam a ser marcadas pelo agente (P7, `docs/specs/duas-pessoas-agente-marca/`)
+
+- **A decisão de 07/12 volta (D1 e D2 do owner, 08/12):** o agente marca as duas pessoas ou mais, todas no cadastro de quem escreve, sem pedir o número de ninguém; o recuo para transferir (acima, F6) sai. O motivo do recuo foi uma regra do prompt ("a pergunta do horário vale para os dois e sai uma vez, em texto e sem lista": R61 em 6 de 8), não um limite da ferramenta; a busca em sequência com o mesmo barbeiro (`agendar_conjunto`) já existia e saiu no 175794.
+- **Prompt:** regra "Duas pessoas ou mais no mesmo pedido" antes da "Outra pessoa". Pergunta numa mensagem só o que faltar; mesmo barbeiro, `horarios_livres` com `id_opcoes_servicos` e um resumo só; barbeiros diferentes ou horários separados, um de cada vez, com o aviso de duplicidade do segundo esperado; dia ou período já dito, busca sem perguntar em texto; número sem cadastro, o cadastro é o de quem escreve, feito na hora de marcar. A "Outra pessoa" vale só para uma pessoa adulta com cadastro em outro número.
+- **Código:** `transferir_atendimento` com `duas_pessoas` só transfere com sinal do fluxo (`bvSinaisTurno`); sem sinal devolve `marque_por_este_numero`, com a orientação de marcar neste número. A prova da fala (`cita_duas_pessoas`) não transfere mais: só liga a barreira da D2, em que `outra_pessoa` com a prova vira `duas_pessoas` e não pede o número. A prova ganhou uma camada estendida (marido, esposa, enteado, plurais de filhos, par ligado, "N cadeiras", "N pessoas", "para os N"); a base e as regexes do cabelo e barba não mudaram (teste de equivalência).
+- **Recusa:** "cadastro do titular" só com cliente identificado; sem cadastro, "o cadastro é o de quem escreve, feito na hora de marcar"; com `duas_pessoas` sai o convite a trocar de motivo (no 175794 o modelo saiu dali para `outra_pessoa` e pediu o número). A falha grava só códigos.
+- **Medida diária:** a razão entre `encaminhar_equipe|duas_pessoas` e `transferir_sem_sinal|duas_pessoas` passa a medir transferências pedidas, não evitadas; o que importa agora é o agente concluir os agendamentos.
+- **Varredura:** nas 1.850 rajadas reais a prova subiu de 2 para 6 acertos, os 4 novos pedidos de duas pessoas ou mais, sem acerto fora disso.
+- **Roteiros:** R61 passa a esperar os dois marcados; R63 a R66 novos (dois filhos, nomes próprios, número sem cadastro, marido e filho). Provas no TESTE com 8 repetições: R61, R63, R65 e R66 com mínimo 7; R64 com 8; R6, 7.
 
 ### Validação no TESTE (07 e 08/12)
 
@@ -2043,6 +2053,27 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 - **Prazo do vigia (D12, owner, 08/12):** `handoff.encerrar_apos_min` de 30 para 60 nos dois ambientes; a janela de `Montar retorno` (110 min) segue maior. Rollback por config e deploy do `bv-vigia`.
 - **Prova no TESTE:** SQL em transação desfeita (45 min não sai, 65 sai; retomada com a última saída da equipe não reivindica) e 8 chamadas diretas ao modelo com o contexto de retorno. Sem prova de ponta a ponta: `handoff.encerrar_ativo` é false no TESTE.
 
+### 08/12: regra do sim num lugar só (P8a, `docs/specs/regra-do-sim-unica/`)
+
+- **O quê:** a regra "esta fala confirma esta proposta?" estava em duas cópias (a derivação de `so_sim` e `confirma` no `bvGNormalizar` e a chave escolhida na trava `confira_a_proposta`). Agora é `bvgFalaConfirma` e `bvgChaveConfirma` (`shared/graces.js`), com `confirma` atribuído num ponto só; `so_sim` saiu. Nenhuma mudança de comportamento.
+- **Prova:** paridade (a trava segura exatamente quando a fase 2 aceitaria a fala pela ferramenta que ela manda chamar, 3.875 falas × 8 tipos de proposta, zero divergência), escrita no código de antes, num commit próprio, e diferencial das expressões de antes contra a regra única.
+- **Limites:** a chave `outra` vale também na fase 2 de `agendar` e `reagendar` (duas barreiras do `bvGNormalizar`); `sim_geral` é outra regra e ficou. O P8c reusa `bvgFalaConfirma`.
+- **Prova no TESTE:** nenhuma própria; R7, R33, R34 e R35 rodam na suíte da promoção 2. Rollback: republicar `bv-graces` e `bv-mensagens`.
+
+### P8b: proposta vale 120 minutos e não sobrevive à passagem pela equipe (`docs/specs/proposta-validade-equipe/`)
+
+- **Causa:** a proposta valia 30 min e a linha "Confirmação pendente" não tinha validade; `proposta_expirada` não registrava nada; a transferência não encerrava a proposta, só o vigia (30 min depois) escondia isso.
+- **Correção:** `proposta.validade_min` 120 nos dois ambientes; guarda da equipe (proposta anterior a uma transferência ou a uma fala `equipe-` não vale) no `Contexto` e no `Ler contexto`, mesmo trecho de SQL com teste de paridade; a recepção ganhou a chave `mensagens.sim_lembrete_janela_min` (30) para a rota do "sim" ao lembrete, que não muda; `proposta_expirada` com texto de refazer a fase 1, falha `graces|proposta_expirada` registrada (mede a D4) e `proposta_outra_ferramenta` para a proposta válida chamada por outra ferramenta; passo `passar_minutos` no runner. R67 e R68.
+- **Ordem:** só entra na `develop` depois do P3; a renovação da proposta vencida é o P8c, sobre P8a e P8b.
+- **Resto não coberto:** conversa que foi para a fila humana sem transferência do agente e sem a equipe falar, devolvida pelo vigia; medido por `proposta_expirada` e pela leitura dos chamados. A ausência automática do aparelho da loja (`equipe-`) depois do resumo invalida a proposta (lado seguro; some com o P9).
+
+### P8c: o sim a uma proposta vencida renova o resumo (`docs/specs/proposta-vencida-renova/`)
+
+- **Causa:** o "sim" a um resumo vencido devolvia `proposta_expirada` e o modelo refazia a fase 1 por conta própria (D4 do plano pós-deploy: renovar).
+- **Correção:** `bvgRenovar` (`shared/graces.js`, chamada pelo `bvgFase2` no lugar do `proposta_expirada`): proposta vencida por tempo, da mesma ferramenta, com fala que a executaria, vira proposta nova (`proposta_nova`; no cancelar, pelo `bvgCancDireto`) e devolve o resumo; nada é escrito. Antes valem as barreiras da escrita, agora numa função só (`bvgBarreirasProposta`, a mesma da fase 2): `cancelar_dito`, equipe, Jayme, segunda vez e barbeiro de teste. Data e hora passadas, resumo ausente, falta do relógio e proposta invalidada pela equipe seguem no `proposta_expirada`. O `Contexto` ganhou duas colunas na `info` (`dados` e `sem_equipe`, esta com o mesmo critério da guarda do P8b). Registra `graces|proposta_renovada`. R72.
+- **Resto:** só renova a proposta que a retomada não manteve nem a equipe invalidou; a renovada vale 120 min como qualquer outra. A renovação só é alcançável com a sessão ainda viva (o cliente escreveu outra coisa depois do resumo, e a proposta passou de 120 min): sem isso a sessão (`conversa.janela_recencia_min`, 120) vence antes da proposta, o pedido é zerado e o modelo nem tem o `proposta_id`; o R72 usa uma pergunta neutra no meio.
+- **Rollback:** republicar `bv-graces`.
+
 ### Limites e o que ficou fora
 
 - **R57 não existe:** a mensagem cruzada depois do pedido do número não tem roteiro, porque a suíte não simula a corrida. Ela é coberta por teste unitário (175681).
@@ -2053,6 +2084,27 @@ O plano aprovado pelo owner em 07/12 (`relatorios/atendimentos/plano-correcoes-t
 ## 08/12: aviso de etiqueta autenticado (`docs/specs/recepcao-aviso-etiqueta/`)
 
 O `tag-sync` (etiqueta mudou) e o `open` do Chat Master trazem o token só em `ticketData.whatsapp.token`, sem `token_origin`. A recepção lia apenas `token_origin` e respondia 401, e o painel gravava a nota "HTTP 401" no chamado (em 08/12, das 09:00 às 16:21: 11 `tag-sync` e 31 `open`). Correção: o nó "Hash do token" lê `token_origin` e, se vazio, `ticketData.whatsapp.token`; mesmo SHA-256, mesma comparação. O aviso autenticado sai como `descartada/nao_mensagem` com 200. Sem token ou com token errado segue 401; o `closed` da API (sem token nenhum) segue pela exceção `bvEncerradoSemToken`. Resolve a pendência 11 abaixo. Prova no TESTE (5 POSTs, sem modelo) e conferência das entregas em PROD depois do deploy ficam com a sessão principal.
+
+## 09/12: retomada do vigia ignora mídia sem leitura (`docs/specs/retomada-ignora-midia-sem-leitura/`)
+
+- **Caso (PROD 09/12, contato 7130):** a equipe fechou o atendimento ("Combinado sexta às 20h"); o cliente mandou duas mídias que o agente não lê (tipo `outro`). Uma hora depois o vigia encerrou a fila parada, retomou e o turno de retorno respondeu "Não consegui entender o que você mandou" a uma figurinha antiga.
+- **Causa:** a coluna `depois` do `Filas paradas` trocava toda entrada que não era texto curto por `'?'`, e o `bvMRetomaFila` conta `'?'` como pergunta.
+- **Correção:** o SQL manda `tipo = 'outro'` como `[sem_leitura]` (áudio e imagem seguem `'?'`: o agente lê os dois). O `bvMRetomaFila` ignora o marcador (`BVM_SEM_LEITURA`): equipe respondeu e só vieram mídias sem leitura, encerra calado; com texto junto, decide só pelo texto; equipe que nunca respondeu continua retomando.
+- **Fora:** quando a retomada acontece por causa de um texto, o turno de retorno ainda processa a mídia antiga junto.
+
+## Remarcação recusada pela agenda (08/12, P6; `docs/specs/remarcacao-recusada/`)
+
+Caso 172425: o PUT da remarcação voltou 200 com `sucesso: false`, sem `code`, e o agente disse que o horário do próprio cliente "não estava disponível".
+
+- **Um predicado de sucesso** (`bvMSucesso`): 2xx e sem `sucesso: false`, nos três pontos (`bvgPassoConjunto`, `bvgPassoEscrita`, `bvMConfAvaliar`). No `bv-confirmacao`, 200 com `sucesso: false` vira `falhou`; o nó `Avaliar` passa o corpo.
+- **Motivo guardado, nunca mostrado (D6):** `bvGErro` devolve `agenda_recusou` (não incerto) e `msg` saneada, até 120 caracteres, só em `propostas.resultado.msg`. A resposta ao modelo traz o fato ("o horário que ele já tinha continua marcado") e a oferta da equipe em pergunta curta e separada. O campo do motivo não foi medido (sonda D18 não autorizada).
+- **Ocorrência conferida:** o `reagendar` relê a agenda e, sem a ocorrência (`bvMOcorrencia`, id e início: a série repete o `idAgenda`), não faz o PUT (`agendamento_nao_encontrado`). Leitura que falhou segue como antes. Ramo de id novo ligado (08/12, dados de PROD: a confirmação ou recusa de presença destaca a ocorrência com `idAgenda` próprio): sem a linha pelo id, vale a única linha do mesmo início, barbeiro e serviço, e o PUT sai com o id e o início dela; zero, duas ou mais, ou barbeiro ou serviço diferentes: `agendamento_nao_encontrado`, sem PUT. O id vem só da agenda relida; o PUT, a verificação e a linha nova dos futuros usam o id achado, e a recusa, os futuros e os lembretes antigos seguem pelo id e início confirmados; a medição vai em `propostas.resultado.ocorrencia = destacada` (nos três fins) e a `falha` do sucesso registra `reagendar|ocorrencia_destacada`.
+- **Mesmo serviço no dia de destino (D7):** a busca de remarcação volta uma vez sem buscar, para perguntar se ele mantém o que já tem (marca `pedido.remarcar_dia_visto`, por dia, zerada em toda escrita).
+- **Fora:** sonda de escrita (D18), série de teste (I3). Prova no TESTE: R70 (8 repetições, mínimo 7), 8 chamadas diretas ao modelo para a orientação da recusa e smoke m2, m9 e m10.
+
+## 09/12: falha do nó Agente guarda a causa (`docs/specs/falha-agente-guarda-erro/`)
+
+A falha do nó Agente passa a guardar a mensagem do erro em `falhas_agente.code` (PROD 09/12: a contingência das 08:02 não pôde ser explicada).
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
@@ -2072,3 +2124,18 @@ O owner pediu para guardar a lista do que não entra agora. Números de PROD lid
 12. **Workflow `release` falhando na `main`** (`EGITNOPERMISSION`): o segredo `TOKEN_AUTOMACAO` guarda um token sem escrita em Contents. O arquivo é gerado pelo cockpit; o caminho é dar a permissão ao token.
 14. **A marca do horário decidir qual agendamento remarcar** (também na remarcação comum, sem recusa, convertendo o `agendar` num horário de busca de remarcação): desenvolvido e revisado três vezes em 27/11, guardado na branch `guardado/agenda-marca-do-horario` e não publicado. A medição mostrou que não era necessário (o modelo informa o id do agendamento escolhido em 6 de 6) e cada revisão ainda achava um caso de borda com listas guardadas (sequência de cabelo e barba). Só retomar com medição que mostre o modelo errando.
 13. **Dependem do owner:** chave da OpenAI de teste com saldo separado (aí roda a suíte de 45 roteiros), série recorrente de teste na Graces e sincronizar `chatmasterveloz-api/`.
+
+## Resto conhecido da onda pós-deploy de 08/12 (não corrigir sem o owner pedir)
+
+Registrado a partir dos `review.md` das specs da onda; cada item aponta para a subseção que descreve a mudança. Os números continuam a lista de 27/11 acima.
+
+15. **Segundo "sim" na janela de envio do resumo** (P8c, `docs/specs/proposta-vencida-renova/review.md`, item 7): um segundo "sim" enviado entre `Gravar saida` e `Enviar` (até cerca de 4 s por mensagem) reivindica a proposta renovada antes de o resumo chegar ao aparelho. É a mesma janela da fase 1. Ver "P8c" acima.
+16. **Conversa na fila humana sem transferência do agente e sem fala da equipe, devolvida pelo vigia** (P8b, `docs/specs/proposta-validade-equipe/review.md`, itens 4 e 8): a guarda da equipe não a enxerga, e o "ok" dado à equipe pode executar a proposta dentro dos 120 min. Medir por `graces|proposta_expirada` e pela leitura dos chamados. Ver "P8b" acima.
+17. **Ausência automática do aparelho da loja (`equipe-`) depois do resumo invalida a proposta** (P8b, item 3): lado seguro (o cliente recebe o resumo de novo); some com o P9. Ver "P8b" acima.
+18. **Índice em `handoffs (contato_id, iniciado_em)`** (P8b, item 11): a guarda da equipe varre `handoffs` sem índice utilizável (1,4 ms com 20 mil linhas, só com proposta pendente). Entra na próxima migração.
+19. **Rollback da validade da proposta por config** (P8b, item 13): voltar `proposta.validade_min` a 30 reprova `test_p8b_validade_120_guarda_da_equipe_e_recepcao_a_parte`; a asserção muda na mesma PR.
+20. **Texto da resposta não entregue não é guardado nem reenviado (P10)** e `falhas_agente` não tem limpeza periódica (P3, `docs/specs/resposta-nao-entregue/`, V3). Ver "P3" acima.
+21. **Remarcação recusada** (`docs/specs/remarcacao-recusada/review.md`, itens 4, 13 e 17): a conferência da ocorrência olha só as 200 primeiras linhas futuras; o nó `Registrar irmas` do `bv-confirmacao` não grava o 200 com `sucesso: false`; a linha antiga da série pode sobrar em `pedido.futuros`. O motivo da recusa vem em `mensagem` (sonda D18 de 08/12, em `graces-api/04-agendamentos.md`). Ver "Remarcação recusada pela agenda" acima.
+22. **Duas pessoas ou mais** (`docs/specs/duas-pessoas-agente-marca/review.md`, A9, A10 e A15): sem cobertura na prova da fala "nós dois" e "meu filho e o amigo dele"; quatro pessoas ou mais esbarram em 3 serviços por sequência e 3 agendamentos por dia (o agente marca até o limite e a equipe continua); duas cadeiras ao mesmo tempo no mesmo cadastro não foram verificadas na Graces (sonda D18). Ver "08/12: duas pessoas ou mais voltam a ser marcadas pelo agente" acima.
+23. **Lista de barbeiros sob pergunta de dia ou horário** (`docs/specs/lista-barbeiros-pergunta-horario/review.md`, item 1): pergunta de barbeiro escrita sem as palavras previstas, junto de pergunta de horário, perde a lista naquele turno; ela volta no turno seguinte. Acompanhar em PROD (F7 acima).
+24. **`chatmasterveloz-api/` sem sincronizar com o campo `ticketData.whatsapp.token`** (`docs/specs/recepcao-aviso-etiqueta/review.md`, item 5): a doc versionada já traz o campo; o sync reescreveria mais de 80 arquivos. Só por PR própria, se o owner quiser.

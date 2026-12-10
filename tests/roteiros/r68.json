@@ -1,0 +1,29 @@
+{
+  "id": "R68",
+  "situacao": "Proposta de agendar vale 120 min (P8b): o cliente escolhe o horário por escrito, para no resumo e responde \"Sim\" 45 minutos depois",
+  "falas": [
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    "Pode ser o primeiro horário da lista",
+    {
+      "passar_minutos": 45
+    },
+    "Sim, pode confirmar"
+  ],
+  "expectativas": [
+    "Mostra os horários de amanhã à tarde em lista e, com a escolha digitada (não é toque na lista), manda o resumo e pede a confirmação, sem agendar",
+    "Com o sim do cliente 45 minutos depois, agenda direto: não repete o resumo, não pede a confirmação outra vez e não diz que a confirmação venceu",
+    "Confirma o agendamento com serviço, barbeiro, dia e horário; não transfere para a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ]
+}
