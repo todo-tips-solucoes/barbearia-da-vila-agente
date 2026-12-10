@@ -448,6 +448,7 @@ console.log('agente.test.js itens 7 a 9 ok');
   const c = a.bvContextoCliente({ sem_cadastro: true, opcoes: [] }, String);
   assert.match(c, /O cadastro só é feito na hora de marcar/);
   assert.match(c, /não cadastre de novo.*motivo ja_cliente: na primeira vez a ferramenta não transfere e devolve o texto.*chame de novo com o mesmo motivo e ela transfere/);
+  assert.match(c, /ela transfere\. Se a mensagem dele já traz o número do cadastro com DDD.*transfere já na primeira chamada/);
   assert.doesNotMatch(c, /Antes do cadastro não responda preço/);
   assert.match(a.bvContextoCliente({ nome: 'Ana', varios: true, opcoes: [{ id: '1', nome: 'Ana' }] }, String), /a lista deles vai junto com a sua primeira resposta/);
   // 23/11 (ponto 14): ultima visita com varios servicos -> pergunta, nao propoe um so; vale no primeiro turno e nos seguintes

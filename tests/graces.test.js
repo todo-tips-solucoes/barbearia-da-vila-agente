@@ -4490,3 +4490,51 @@ console.log('graces.test.js segunda analise ok');
   assert.doesNotMatch(rb.orientacao, /Chame horarios_livres/);
   console.log('graces.test.js dia da semana x data ok');
 }
+
+// Numero antigo (owner, 10/12, M28): ja_cliente com a prova da fala transfere ja na primeira chamada; a prova e derivada, nunca vem de fora
+{
+  const pc = { ...cfg, textos: { encaminhar_equipe: 'A equipe continua por aqui.' } };
+  const tr = (o, ctx) => g.bvGPlano(entrada({ operacao: 'transferir_atendimento', ...o }), { pedido: { idCliente: 'c1' }, agora_ms: Date.parse('2026-12-10T16:20:00.000Z'), ...ctx }, pc).final;
+  const SIM = ['Não tenho mais aquele número', 'já sou cliente, mas não uso mais o número do cadastro', 'ja sou cliente, so uso este numero agora', 'agora só uso este',
+    'n uso mais aquele chip', 'nao tenho aquele numero mais', 'mudei de número', 'troquei de celular, já sou cliente', '[áudio transcrito] eu não uso mais esse telefone não',
+    'meu cadastro tá no 11 90000-0001', 'meu número antigo é (11) 90000-0001', 'cadastro no +55 11 90000 0001', 'antigo: 011 90000-0001', 'meu fixo era 11 3000-0001', 'cadastro no 1180000001',
+    'Já sou cliente, mas não uso mais o número do meu cadastro', 'não uso mais o número do celular antigo', 'não tenho mais o número do chip antigo', 'não estou mais usando aquele número',
+    'não estou mais com aquele número', 'não tô usando mais esse número', 'esse número eu não uso mais', 'o número que tá no cadastro eu não tenho mais', 'não tenho mais acesso ao número do cadastro',
+    'perdi o número antigo', 'troquei o meu número', 'meu número mudou', 'só uso esse número aqui', 'antigo:11 90000-0001'];
+  const NAO = ['Eu já sou cliente de vocês, já cortei aí várias vezes', '11 99999-8888', '(11) 9999-8888', '+55 (11) 99999-8888', 'não uso mais barba', 'não tenho mais tempo essa semana',
+    'não tenho mais interesse', 'não tenho mais o número de vocês', 'não tenho mais o número do Kiel', 'não tenho mais o telefone da loja', 'não tenho mais o número dele',
+    'quero marcar dia 12/12 às 10:30', 'nasci em 15/05/1990', '10/12/2026 14:30', 'meu cpf é 123.456.789-09', 'cpf 39053344700', 'o pedido 2026121045 chegou',
+    'não tenho mais o whatsapp de vcs', 'não tenho mais o número de vc', 'não tenho mais o número da recepção', 'não tenho mais o telefone da minha esposa', 'não mudei de número',
+    'nunca troquei de número', 'troquei de celular mas o número é o mesmo', 'mudei de linha de ônibus', 'não uso mais o whatsapp business', 'não tenho mais telefone fixo', 'só tenho esse', 'só uso essa',
+    'só uso este shampoo', 'só tenho esse horário livre', 'mudei de ideia', 'troquei de barbeiro', 'mudei de endereço', '(sem texto)', undefined];
+  for (const texto_cliente of SIM) {
+    assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente }).numero_antigo, true, texto_cliente);
+    for (const sinais of [undefined, JSON.stringify({ corrida: true })]) {
+      const f = tr({ motivo: 'ja_cliente', texto_cliente, sinais });
+      assert.deepEqual([f.resultado.code, !!f.efeitos.handoff, f.efeitos.pedido.pediu_numero, f.efeitos.falha.motivo], ['encaminhar_equipe', true, null, 'encaminhar_equipe|ja_cliente|numero_antigo'], texto_cliente);
+      assert.match(f.resultado.texto, /^Como você já é cliente/, texto_cliente);
+    }
+  }
+  for (const texto_cliente of NAO) {
+    assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente }).numero_antigo, undefined, texto_cliente);
+    const f = tr({ motivo: 'ja_cliente', texto_cliente });
+    assert.equal(f.resultado.code, 'peca_o_numero_do_cadastro', texto_cliente);
+    assert.equal(f.efeitos.pedido.pediu_numero.motivo, 'ja_cliente');
+  }
+  // segunda chamada (marca pediu_numero valida) com a prova na fala transfere sem o sufixo da transferencia direta
+  {
+    const pn = { motivo: 'ja_cliente', turno: '99999999-9999-4999-8999-999999999999', em: '2026-12-10T16:00:00.000Z' };
+    const f = tr({ motivo: 'ja_cliente', texto_cliente: SIM[0], sinais: JSON.stringify({ recebida_min: '2026-12-10T16:10:00.000Z' }) }, { pedido: { idCliente: 'c1', pediu_numero: pn } });
+    assert.deepEqual([f.resultado.code, f.efeitos.falha.motivo], ['encaminhar_equipe', 'encaminhar_equipe|ja_cliente']);
+  }
+  // so ja_cliente; as barreiras de antes seguem; so a transferencia ganha a prova; de fora e campo desconhecido
+  assert.equal(tr({ motivo: 'outra_pessoa', texto_cliente: SIM[0] }).resultado.code, 'peca_o_numero_do_cadastro');
+  assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento', motivo: 'barbeiro_equipe', texto_cliente: SIM[0] }), { pedido: { idCliente: 'c1', cliente_sem_cadastro: true }, agora_ms: 0 }, { ...pc, cadastroLiberado: true }).final.resultado.code, 'encaminhar_equipe') // sem cadastro transfere na hora desde 10/12 (M15); a prova do numero antigo nao muda isso;
+  assert.equal(entrada({ operacao: 'meus_agendamentos', texto_cliente: SIM[0] }).numero_antigo, undefined);
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', numero_antigo: true }, cfg).resultado.code, 'campo_desconhecido');
+  // fala adversa de 600 caracteres: sem custo
+  const t0 = Date.now();
+  for (const x of ['nao ', '11 9', '(', '9 ', '1']) entrada({ operacao: 'transferir_atendimento', texto_cliente: x.repeat(Math.ceil(600 / x.length)) });
+  assert.ok(Date.now() - t0 < 200);
+  console.log('graces.test.js numero antigo ok');
+}

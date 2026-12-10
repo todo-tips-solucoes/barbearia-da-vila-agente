@@ -182,6 +182,7 @@ function bvGNormalizar(raw, cfg) {
   if (v.operacao === 'transferir_atendimento' && v.texto_cliente !== undefined) {
     if (bvgCitaDuasPessoas(v.texto_cliente)) v.cita_duas_pessoas = true; // prova do duas_pessoas; derivado da fala, nao entra de fora
     if (bvBarbeiroHumano({ nome: v.texto_cliente }, cfg.humanos)) v.cita_barbeiro_humano = true; // prova do motivo barbeiro_humano (M14); derivado da fala
+    if (bvgNumeroAntigo(v.texto_cliente, v.telefone)) v.numero_antigo = true; // prova do ja_cliente com numero antigo; derivado da fala, nao entra de fora
   }
   if (v.operacao === 'horarios_livres' && v.texto_cliente !== undefined) { const d = bvDiaDito(v.texto_cliente); if (d !== null) v.dia_dito = d; } // derivado da fala (bvDiaDito); nao esta em BVG_CAMPOS
   delete v.texto_cliente;
@@ -315,6 +316,31 @@ const bvgCitaDuasPessoas = (t) => {
   if (BVG_NOS_ACENTO.test(String(t || '').slice(0, 600).toLowerCase().normalize('NFC'))) return true;
   const n = bvgNomeNorm(String(t || '').slice(0, 600));
   return (BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n)) || BVG_DUAS_ESTENDIDA.some((re) => re.test(n)) || (BVG_PARENTE_ESTENDIDO.test(n) && new RegExp(BVG_TITULAR_EU).test(n));
+};
+// Prova do numero antigo (owner, 10/12): a fala traz um telefone com DDD diferente do deste WhatsApp, ou diz que nao usa mais o numero do cadastro
+// (ou que so usa este). So o booleano sai daqui: o numero dito nunca e guardado nem buscado na Graces (FR-020). Fala de terceiro (loja, barbeiro) nao vale.
+const BVG_FONE = '(?:numero|celular|telefone|fone|chip|linha|whats(?:app)?|zap)';
+const BVG_NUM_ART = '(?:(?:o|a|esse|essa|este|esta|aquele|aquela|meu|minha)\\s+){0,2}';
+const BVG_NUM_FONE = /(?<![\d/,])(?<!\d:)(?:\+?55[\s.-]{0,3})?\(?0?([1-9]{2})\)?[\s.-]{0,3}(9[\s.-]?\d{4}|[2-9]\d{3})[\s.-]?(\d{4})(?![\d/:])/g;
+// depois do objeto: de terceiro ("de vcs", "da loja", "dele", "da minha esposa") e variantes que nao sao o numero ("fixo", "business") nao valem; "do (meu) cadastro" e "do celular antigo" valem
+const BVG_NUM_FIM = `\\b(?!\\s+(?:fixo|business|dele|dela|deles|delas)\\b)(?!\\s+d[aeo]s?\\s+(?!(?:(?:meu|minha)\\s+)?(?:cadastro|${BVG_FONE.slice(3, -1)})\\b)\\w)`;
+const BVG_NUM_NEG = '(?:nao|n|nn|naum)';
+const BVG_NUM_USO = `(?:uso|tenho|utilizo|(?:estou|to|tou)\\s+(?:mais\\s+)?(?:usando|com))`;
+const BVG_NUM_DECL = [
+  new RegExp(`\\b${BVG_NUM_NEG}\\s+${BVG_NUM_USO}\\s+(?:mais\\s+)?(?:acesso\\s+(?:a|ao)\\s+)?${BVG_NUM_ART}${BVG_FONE}(?:\\s+mais\\b)?${BVG_NUM_FIM}`),
+  // objeto antes do verbo: "esse numero eu nao uso mais", "o numero que ta no cadastro eu nao tenho mais"
+  new RegExp(`\\b${BVG_NUM_ART}${BVG_FONE}\\b(?:(?!voces|vcs|\\bvc\\b|loja|barbearia|dele|dela)[^.!?;]){0,30}?\\b${BVG_NUM_NEG}\\s+${BVG_NUM_USO}\\s+mais\\b`),
+  new RegExp(`\\b(?:so|agora\\s+so)\\s+(?:uso|tenho|utilizo)\\s+(?:este|esse|esta|essa)(?:\\s+${BVG_FONE}(?:\\s+(?:agora|mesmo|hoje|atualmente|aqui))?|\\s+(?:agora|hoje|atualmente|aqui))(?=\\s*(?:[,.!?;:]|$))`),
+  new RegExp(`\\bagora\\s+so\\s+(?:uso|tenho|utilizo)\\s+(?:este|esse|esta|essa)\\b`),
+  new RegExp(`(?<!\\b(?:nao|nunca|n)\\s+)\\b(?:mudei|troquei|perdi)\\s+(?:de\\s+|d?o\\s+|meu\\s+)*(?:o\\s+)?(?:numero|celular|telefone|fone|chip|zap|whats(?:app)?)\\b${BVG_NUM_FIM}`),
+  /\bmeu\s+(?:numero|celular|telefone|chip)\s+mudou\b/,
+  new RegExp(`\\b(?:perdi|nao\\s+tenho\\s+mais)\\s+${BVG_NUM_ART}${BVG_FONE}\\s+antigo\\b`)];
+const BVG_NUM_MESMO = /\bo\s+mesmo\b|\bmesmo\s+(?:numero|celular|chip|whats)|\bcontinua\b/; // "troquei de celular mas o numero e o mesmo"
+const bvgNumeroAntigo = (texto, telefone) => {
+  const { t } = bvFala(texto);
+  if (!BVG_NUM_MESMO.test(t) && BVG_NUM_DECL.some((re) => re.test(t))) return true;
+  const meu = bvMCelular(telefone);
+  return [...t.matchAll(BVG_NUM_FONE)].some((m) => bvMCom9(m[1] + bvMDig(m[2]) + m[3]) !== meu);
 };
 const bvgCabeloEBarba = (t) => {
   const n = bvgNomeNorm(String(t || '').slice(0, 600).replace(/(^|\s)(?:é|é)(?=\s|$)/gi, '$1eh'));
@@ -944,13 +970,15 @@ function bvgPlanoUm(i, ctx0, cfg) {
         return bvgFim(bvgRecusa('confira_a_proposta', `ainda não transferiu: há uma confirmação pendente (linha "Confirmação pendente" do contexto) e a mensagem do cliente pode ser o sim a ela. Se a mensagem aceita o resumo, chame primeiro ${ferr} só com o proposta_id dessa linha e depois esta ferramenta de novo, com o mesmo motivo; na resposta, diga primeiro o que foi feito e depois ${mot === 'duas_pessoas' ? 'siga a orientação dela (as pessoas são marcadas por aqui)' : 'o texto da transferência'}. Se ela não aceita o resumo (dúvida, preço, quer falar com alguém antes de confirmar, ou o sim responde a outra pergunta), não chame ${ferr}: chame esta ferramenta de novo agora, com o mesmo motivo, que ${mot === 'duas_pessoas' ? 'orienta a marcar por aqui' : 'ela transfere'} e a confirmação fica pendente`),
           { pedido: { transferir_depois: i.turno_id }, falha: { motivo: `transferir_depois_da_proposta|${mot}`, operacao: 'transferir_atendimento', code: 'confira_a_proposta', status: 0, trace: null } });
       }
+      // Excecao (owner, 10/12): ja_cliente com a prova em codigo da fala (numero antigo dito, ou numero do cadastro que ele nao usa mais) transfere ja na primeira chamada.
       // Cadastro em outro numero (owner, 2026-11-16): antes de transferir, pedir o contato pelo numero do cadastro; a transferencia
       // so vale num turno seguinte, depois da resposta do cliente (o modelo as vezes transferia direto: suite R24). A marca guarda o
       // motivo e a hora do pedido (PROD 07/12: a marca da manha, de outro motivo, transferiu na primeira chamada da tarde, 174158; e a
       // mensagem que cruzou com a resposta contou como resposta, 175681): a segunda chamada so transfere com o mesmo motivo e com o
       // turno todo chegado depois do pedido, sem corrida. A marca em texto (anterior a esta versao) vale como pedido sem resposta.
       const pn = ctx.pedido.pediu_numero && typeof ctx.pedido.pediu_numero === 'object' ? ctx.pedido.pediu_numero : {};
-      if ((mot === 'ja_cliente' || mot === 'outra_pessoa') && !(pn.motivo === mot && pn.turno !== i.turno_id && Date.parse(sn.recebida_min) > Date.parse(pn.em) && !sn.corrida)) {
+      const segundaChamada = pn.motivo === mot && pn.turno !== i.turno_id && Date.parse(sn.recebida_min) > Date.parse(pn.em) && !sn.corrida;
+      if ((mot === 'ja_cliente' || mot === 'outra_pessoa') && !(mot === 'ja_cliente' && i.numero_antigo) && !segundaChamada) {
         // a ferramenta entrega o texto pronto: quando o modelo pedia o numero por conta propria, ela nao ficava sabendo (suite R24)
         const pedir = mot === 'ja_cliente'
           ? 'Como você já é cliente, seu cadastro deve estar com outro número. Você consegue me chamar pelo número que está no cadastro? Se não for possível, me avisa que eu passo para a equipe continuar por aqui.'
@@ -977,6 +1005,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // barbeiro da equipe ou fala que o cita). Pela palavra do modelo o motivo fica barbeiro_equipe e o vigia trata como os outros.
       const enc = bvgEncaminhar(mot === 'barbeiro_equipe' && (bvgDaEquipe(ctx) || i.cita_barbeiro_humano) ? 'barbeiro_humano' : mot, 'transferir_atendimento', cfg);
       enc.final.resultado.texto = BVG_MOTIVOS[mot] + (enc.final.resultado.texto || '');
+      if (mot === 'ja_cliente' && i.numero_antigo && !segundaChamada) enc.final.efeitos.falha.motivo += '|numero_antigo'; // distingue a transferencia direta da de segunda chamada
       // o pedido resumido vai na resposta ao cliente (a equipe le a conversa), nunca no registro
       if (mot === 'duas_pessoas') enc.final.resultado.orientacao = 'a conversa foi transferida para a equipe, que continua por aqui: responda com uma frase que resume o pedido (o serviço de cada pessoa e o dia e o horário que o cliente disse, sem nome de barbeiro e sem perguntar o que falta) e depois o texto de encaminhamento (texto), sem outro contato';
       return enc;
