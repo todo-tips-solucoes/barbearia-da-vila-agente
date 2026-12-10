@@ -11,6 +11,8 @@ Frente P9 do plano de correções pós-deploy de 08/12 (F8; D13 do owner: sim, a
 5. `Gravar encerramento` (`bv-vigia`) só devolve o turno de retorno quando fechou um handoff aberto.
 6. Vazão do vigia: `Filas paradas` conta como "retorno" (1 por rodada) só o cliente por último com handoff aberto; os segurados saem até 5 por rodada.
 
+7. Rodada 2 (recomendações da sessão principal, aguardam confirmação do owner): a marca da fala é `fila_ultima_de = 'fala'` (sem coluna nova); só ela é mantida pelo `Upsert contato`. A devolução explícita da fila humana real libera na hora (R28). O toque no título de uma lista do sistema (`bvMToqueSistema`, conferido contra a última lista do contato) passa ao agente e solta a marca.
+
 ## Fora do escopo
 
 Ler o corpo real do eco do aparelho no Chat Master (passo 0, da sessão principal). `bvMAusencia`, `handoff.ausencia_textos`. Nó, ligação, ciclo ou migração novos. Tocar no Jayme, nas barreiras de escrita ou no barbeiro de teste.

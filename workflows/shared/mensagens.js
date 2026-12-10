@@ -227,6 +227,14 @@ function bvMReconhecer(ev, cfg) {
   return null;
 }
 
+// Toque numa lista mandada pelo sistema (decisao do lembrete, convite de volta; owner, 2026-12-10): o toque volta como texto igual ao
+// titulo. Devolve o titulo ou null; a recepcao so o usa junto da lista que o contato recebeu (Upsert contato) para soltar a marca da fala
+// da equipe. shortcut: o titulo digitado a mao, igual e sozinho, vale como o toque (o canal entrega os dois iguais).
+function bvMToqueSistema(msg, cfg) {
+  if (!msg || msg.tipo !== 'texto') return null;
+  const t = String(msg.conteudo || '').trim();
+  return t && [...BVM_DECISAO.map((o) => o.rotulo), cfg.titulo_agendar, cfg.titulo_parar].includes(t) ? t : null;
+}
 // agenda: itens de /agenda/completa achatados [{idAgenda,idProfissional,horaInicio,horaFim,idStatusAgenda,ddiCelular,celularCliente,nomeServico,profissional}];
 // linhas: mensagens_agendadas [{id,graces_agendamento_id,tipo,situacao,previsto_para,inicio}]; contatos: [{id,telefone}].
 // Nao recria o que ja tem linha (enviada/falhou/cancelada) do mesmo idAgenda, tipo e previsto_para.
@@ -727,5 +735,5 @@ function bvMRetomaFila(l) {
   return !bvMSoAgradeceu(d, true);
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
+if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
   bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular };

@@ -117,13 +117,14 @@ console.log('rajada.test.js ok');
   // handoff.silencio_por_mensagem (owner, 2026-12-10, D13): fala de gente em qualquer fila conta; so o aparelho leva a marca da trava de 5 s
   const qf = (m, o, usuario) => r.bvEquipe(ev({ queueId: 107, ...td(o), mensagem: { id: 5, body: 'Qual valor?', ...m } }), 106, 'x', usuario === undefined ? 234 : usuario, true);
   const naoAssumido = { status: 'pending', userId: null };
-  assert.deepEqual(qf({ fromApp: true }, naoAssumido), { telefone: '5511999990000', fila: 106, id: '5', texto: 'Qual valor?', ticket: null, aparelho: true }); // aparelho, chamado ainda na fila do agente
-  assert.deepEqual(qf({ userId: 233 }, naoAssumido), { telefone: '5511999990000', fila: 106, id: '5', texto: 'Qual valor?', ticket: null }); // painel: conta, sem a marca
+  assert.deepEqual(qf({ fromApp: true }, naoAssumido), { telefone: '5511999990000', fila: 106, id: '5', texto: 'Qual valor?', ticket: null, fora: true, aparelho: true }); // aparelho, chamado ainda na fila do agente
+  assert.deepEqual(qf({ userId: 233 }, naoAssumido), { telefone: '5511999990000', fila: 106, id: '5', texto: 'Qual valor?', ticket: null, fora: true }); // painel: conta, sem a marca do aparelho
   assert.equal(qf({ fromApp: true }).aparelho, true); // assumido pelo aparelho: tambem examinado pela trava
   assert.equal(qf({}, naoAssumido), null); // eco do agente (API: sem userId nem fromApp)
   assert.equal(qf({ userId: 234 }, naoAssumido), null); // mensagem do proprio usuario do agente
   assert.equal(r.bvEquipe(ev({ queueId: 107, mensagem: { id: 5, body: 'Entendi! Vou passar você para a equipe', fromApp: true } }), 106, 'Vou passar você para a equipe', 234, true), null); // texto do agente segue de fora
   assert.equal(r.bvEquipe(ev({ queueId: 106, mensagem: { id: 5, body: 'Oi', fromApp: true } }), 106, 'x', 234, true).aparelho, undefined); // na fila humana nao ha trava
+  assert.equal(r.bvEquipe(ev({ queueId: 106, mensagem: { id: 5, body: 'Oi', fromApp: true } }), 106, 'x', 234, true).fora, undefined); // nem a marca `fala`: e fila real
   assert.equal(r.bvEquipe(ev({ queueId: 107, fromMe: false, mensagem: { id: 5, body: 'Oi', fromApp: true } }), 106, 'x', 234, true), null); // cliente
   const celQ = fx('26').body; // aparelho real (fixture 26), chamado na fila do agente
   assert.equal(r.bvEquipe(celQ, 106, 'texto do agente', celQ.ticketData.userId), null); // chave desligada: como antes

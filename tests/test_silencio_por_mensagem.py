@@ -52,11 +52,12 @@ class SilencioPorMensagem(unittest.TestCase):
     def run_q(self, wf, nome, args):
         return self.sql(f"PREPARE q AS {self.no(wf, nome)}; EXECUTE q({','.join(_lit(a) for a in args)}); DEALLOCATE q;")
 
-    def cliente(self, tel, fila, flag):
-        self.run_q("bv-recepcao", "Upsert contato", [tel, 1, None, fila, H, flag, 60])
+    def cliente(self, tel, fila, flag, toque=None):
+        self.run_q("bv-recepcao", "Upsert contato", [tel, 1, None, fila, H, flag, 60, toque])
 
-    def equipe(self, tel, id_, flag, aparelho=False, texto="oi da equipe"):
-        return self.run_q("bv-recepcao", "Registrar equipe", [tel, H, id_, texto, 9, flag, aparelho])
+    def equipe(self, tel, id_, flag, aparelho=False, texto="oi da equipe", fora=None):
+        # fora: o evento veio fora da fila humana (bvEquipe `fora`); por padrao acompanha o aparelho
+        return self.run_q("bv-recepcao", "Registrar equipe", [tel, H, id_, texto, 9, flag, aparelho, aparelho if fora is None else fora])
 
     def estado(self, tel):
         return self.sql(f"SELECT coalesce(fila_id::text,'-'), coalesce(fila_ultima_de,'-') FROM contatos WHERE telefone='{tel}'")
@@ -71,20 +72,64 @@ class SilencioPorMensagem(unittest.TestCase):
         self.cliente("551", A, True)
         self.entrada("551", "in-1", "30 s")
         self.equipe("551", "a1", True, True)
-        self.assertEqual(self.estado("551"), f"{H}|equipe")
+        self.assertEqual(self.estado("551"), f"{H}|fala")
         self.cliente("551", A, True)  # o chamado segue na fila do agente no evento do cliente
-        self.assertEqual(self.estado("551"), f"{H}|cliente")
+        self.assertEqual(self.estado("551"), f"{H}|fala")
         self.cliente("551", A, False)  # chave desligada: como antes
         self.assertEqual(self.estado("551"), f"{A}|-")
 
     def test_marca_vence_com_o_prazo_e_chamado_que_volta_da_fila_humana_real(self):
         self.cliente("558", A, True)
-        self.sql("UPDATE contatos SET fila_id = %d, fila_ultima_de = 'equipe', fila_interacao_em = now() WHERE telefone='558'" % H)
-        self.cliente("558", A, True)  # dentro do prazo (60 min): segura
-        self.assertEqual(self.estado("558"), f"{H}|cliente")
+        self.sql("UPDATE contatos SET fila_id = %d, fila_ultima_de = 'fala', fila_interacao_em = now() WHERE telefone='558'" % H)
+        self.cliente("558", A, True)  # fala do aparelho dentro do prazo (60 min): segura
+        self.assertEqual(self.estado("558"), f"{H}|fala")
         self.sql("UPDATE contatos SET fila_interacao_em = now() - interval '61 minutes' WHERE telefone='558'")
         self.cliente("558", A, True)  # marca vencida (e contato sem ticket no vigia): libera o agente
         self.assertEqual(self.estado("558"), f"{A}|-")
+
+    def test_devolucao_explicita_da_fila_humana_real_libera_na_hora(self):
+        # R28: a equipe respondeu na fila humana (evento da fila, nao fala fora dela) e o chamado volta a fila do agente
+        self.cliente("580", H, True)
+        self.equipe("580", "d1", True, False)  # fala na fila humana: marca de fila real
+        self.assertEqual(self.estado("580"), f"{H}|equipe")
+        self.cliente("580", A, True)
+        self.assertEqual(self.estado("580"), f"{A}|-")
+        # a fala fora da fila nao rebaixa a fila humana real (chamado ainda nela)
+        self.cliente("581", H, True)
+        self.equipe("581", "d2", True, True)
+        self.assertEqual(self.estado("581"), f"{H}|equipe")
+        self.cliente("581", A, True)
+        self.assertEqual(self.estado("581"), f"{A}|-")
+        # fila real que o cliente reabre na fila humana vence a fala
+        self.cliente("582", A, True)
+        self.equipe("582", "d3", True, True)
+        self.assertEqual(self.estado("582"), f"{H}|fala")
+        self.cliente("582", H, True)
+        self.assertEqual(self.estado("582"), f"{H}|cliente")
+        self.cliente("582", A, True)
+        self.assertEqual(self.estado("582"), f"{A}|-")
+
+    def lista_do_sistema(self, tel, itens):
+        self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,lista) SELECT id,'lst-{tel}','saida','lista','oi',{_lit(json.dumps(itens))}::jsonb FROM contatos WHERE telefone='{tel}'")
+
+    def test_toque_em_lista_do_sistema_passa_e_solta_a_marca(self):
+        itens = [{"id": "1", "rotulo": "Remarcar"}, {"id": "2", "rotulo": "Cancelar mesmo"}]
+        for tel, toque in (("590", "Remarcar"), ("591", "Cancelar mesmo")):
+            self.cliente(tel, A, True)
+            self.lista_do_sistema(tel, itens)
+            self.equipe(tel, "t" + tel, True, True)
+            self.assertEqual(self.estado(tel), f"{H}|fala")
+            self.cliente(tel, A, True, "texto livre")  # texto sem ser titulo (a recepcao manda null): segue segurado
+            self.cliente(tel, A, True)
+            self.assertEqual(self.estado(tel), f"{H}|fala")
+            self.cliente(tel, A, True, toque)  # toque no titulo da ultima lista: libera
+            self.assertEqual(self.estado(tel), f"{A}|-")
+        # titulo que nao esta na ultima lista enviada ao contato nao solta
+        self.cliente("592", A, True)
+        self.lista_do_sistema("592", [{"id": "x", "rotulo": "Agendar horário"}])
+        self.equipe("592", "t592", True, True)
+        self.cliente("592", A, True, "Remarcar")
+        self.assertEqual(self.estado("592"), f"{H}|fala")
 
     def test_aparelho_ate_5_s_com_contato_ja_segurado_conta(self):
         self.cliente("559", A, True)
@@ -95,7 +140,7 @@ class SilencioPorMensagem(unittest.TestCase):
 
     def test_fala_da_equipe_sem_texto_renova_a_fila_humana_com_a_chave(self):
         self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('560',1,{H},'cliente',now()-interval '30 minutes')")
-        self.run_q("bv-recepcao", "Registrar equipe", ["560", H, None, None, 9, True, False])
+        self.run_q("bv-recepcao", "Registrar equipe", ["560", H, None, None, 9, True, False, False])
         self.assertEqual(self.estado("560"), f"{H}|equipe")
         self.assertEqual(self.sql("SELECT fila_interacao_em > now() - interval '1 minute' FROM contatos WHERE telefone='560'"), "t")
 
@@ -113,12 +158,12 @@ class SilencioPorMensagem(unittest.TestCase):
         self.assertEqual(self.estado("553"), f"{A}|-")
         self.assertEqual(self.sql("SELECT count(*) FROM mensagens WHERE mensagem_id_canal = 'equipe-a3'"), "0")
         self.assertEqual(self.sql("SELECT tipo || '|' || motivo FROM falhas_recepcao"), "gravacao|ausencia_por_tempo")
-        self.equipe("553", "a4", True, False)  # painel (gente) logo depois do cliente conta
-        self.assertEqual(self.estado("553"), f"{H}|equipe")
+        self.equipe("553", "a4", True, False, fora=True)  # painel (gente) logo depois do cliente conta
+        self.assertEqual(self.estado("553"), f"{H}|fala")
 
     def test_equipe_que_fala_primeiro_cria_o_contato_so_com_a_chave(self):
         self.equipe("554", "a5", True, True)
-        self.assertEqual(self.estado("554"), f"{H}|equipe")
+        self.assertEqual(self.estado("554"), f"{H}|fala")
         self.equipe("555", "a6", False)
         self.assertEqual(self.sql("SELECT count(*) FROM contatos WHERE telefone='555'"), "0")
 
