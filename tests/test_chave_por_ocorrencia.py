@@ -110,6 +110,18 @@ class ChavePorOcorrencia(unittest.TestCase):
         self.assertEqual(self.sql("SELECT situacao || ':' || coalesce(motivo,'') FROM mensagens_agendadas ORDER BY id"), "cancelada:reagendada\npendente:")
         self.assertEqual(self.pend(), I3)
 
+    # ida e volta: remarcar e voltar ao horario original deixa o lembrete pendente (Aplicar e Persistir)
+    def test_ida_e_volta_recria_o_lembrete(self):
+        self.aplicar([], [self.linha(I1)])
+        v = int(self.sql("SELECT id FROM mensagens_agendadas"))
+        self.aplicar([{"id": v, "motivo": "reagendada"}], [self.linha(I2)])
+        v2 = int(self.sql("SELECT id FROM mensagens_agendadas WHERE situacao = 'pendente'"))
+        self.aplicar([{"id": v2, "motivo": "reagendada"}], [self.linha(I1)])
+        self.assertEqual(self.pend(), I1)
+        self.persistir([self.linha(I2)], [{"idAgenda": "S", "motivo": "reagendada", "inicio": I1}])
+        self.persistir([self.linha(I1)], [{"idAgenda": "S", "motivo": "reagendada", "inicio": I2}])
+        self.assertEqual(self.pend(), I1)
+
     def persistir(self, linhas, cancelar):
         self.run_q("sub/bv-graces", "Persistir", [1, None, None, None, None, None, "", None, None, None, None, None, None, None, linhas, cancelar, None, None])
 

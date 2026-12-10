@@ -150,6 +150,15 @@ assert.deepEqual([rc.criar, rc.cancelar], [[], []]);
 // uma ocorrencia some: so as linhas dela saem (orfa); a outra fica
 rc = bvMReconciliar(serie, linhasR.concat([{ id: 900, graces_agendamento_id: 'R', tipo: 'lembrete', situacao: 'pendente', previsto_para: '2026-10-26T15:00:00Z', inicio: '2026-10-26T14:00:00' }]), cts, now, cfg);
 assert.deepEqual(rc.cancelar, [{ id: 900, motivo: 'orfa' }]);
+// ida e volta (achado 1): a linha `reagendada` do horario original nao impede recriar o lembrete quando o horario volta
+{
+  const prog = progR('2026-10-22T14:00:00');
+  const velhas = prog.map((p, i) => ({ id: 300 + i, graces_agendamento_id: 'V', tipo: p.tipo, situacao: 'cancelada', motivo: 'reagendada', previsto_para: p.previsto_para, inicio: '2026-10-22T14:00:00' }));
+  assert.equal(bvMReconciliar([it('V', '2026-10-22T14:00:00')], velhas, cts, now, cfg).criar.length, 3);
+  assert.equal(bvMReconciliar([it('V', '2026-10-22T14:00:00')], velhas.map((l) => ({ ...l, motivo: 'orfa' })), cts, now, cfg).criar.length, 0); // outro motivo continua bloqueando
+  // uma ocorrencia viva e a linha de outra fora da janela: nao cancela (nao e desta rodada)
+  assert.deepEqual(bvMReconciliar([it('V', '2026-10-22T14:00:00')], [{ id: 1, graces_agendamento_id: 'V', tipo: 'lembrete_dia', situacao: 'pendente', previsto_para: '2026-12-01T12:00:00Z', inicio: '2026-12-01T14:00:00' }], cts, now, cfg).cancelar, []);
+}
 // a mesma ocorrencia repetida na resposta entra uma vez so (o upsert recusa duas linhas da mesma chave)
 rc = bvMReconciliar([it('A', '2026-10-22T14:00:00'), it('A', '2026-10-22T14:00:00')], [], cts, now, cfg);
 assert.deepEqual(rc.criar.map((x) => x.tipo).sort(), ['confirmacao', 'lembrete', 'pos_atendimento']);

@@ -156,7 +156,7 @@ class CodeNodes(unittest.TestCase):
         self.assertEqual(sorted(x["tipo"] for x in r["criar"]), ["lembrete_dia", "lembrete_hora"])  # owner, 2026-11-15: lembretes no Chat Master
         self.assertEqual(r["criar"][0]["dados"], {"servico": "Corte", "barbeiro": "Ze", "fim": "2099-10-22T14:45:00"})
         # M17: a antiga (outro inicio, outra chave) e cancelada aqui; a nova nasce no Aplicar
-        r = rodar(arq, "Reconciliar", [{"linhas": [{"id": 5, "graces_agendamento_id": "A", "tipo": "lembrete_dia", "situacao": "pendente", "previsto_para": "2099-10-21T14:00:00Z", "inicio": "2099-10-22T10:00:00"}], "contatos": [{"id": 1, "telefone": TEL}]}], {"Achatar": [{"agenda": [ag]}]})[0]
+        r = rodar(arq, "Reconciliar", [{"linhas": [{"id": 5, "graces_agendamento_id": "A", "tipo": "lembrete_dia", "situacao": "pendente", "previsto_para": "2099-10-21T14:00:00Z", "inicio": "2026-01-01T10:00:00"}], "contatos": [{"id": 1, "telefone": TEL}]}], {"Achatar": [{"agenda": [ag]}]})[0]
         self.assertEqual(r["cancelar"], [{"id": 5, "motivo": "reagendada"}])
 
     def test_reconciliar_sem_contato_so_para_quem_nao_vira_contato(self):  # 27/11: o no renderizado de PROD e de TESTE; a regra e do bvMReconciliar
@@ -332,9 +332,11 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertEqual(pc[0]["req"], {"m": "GET", "path": "/agenda/clientes", "qs": {"celular": "11999998888"}})  # M17: bvgReqCelular, 11 digitos sem o DDI
         self.assertEqual(rodar(self.ARQ, "Pedir cliente", [{**cand, "telefone": "551188887777"}])[0]["req"]["qs"], {"celular": "11988887777"})  # contato sem o nono digito
         U = "11111111-1111-4111-8111-111111111111"
-        reqs = rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}])
+        reqs = rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}], {"Pedir cliente": pc})
         self.assertEqual([r["req"]["path"] for r in reqs], ["/agenda/historico", "/agenda/agendamentos", "/agenda/pacotes"])
-        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": []}]), [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}])
+        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": []}], {"Pedir cliente": pc}), [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}])
+        # gemeo: encerra no Pedir convite, sem as tres leituras da Graces
+        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}], {"Pedir cliente": [{**pc[0], "gemeos": ["551199998888"]}]}), [{"fim": {"enviar": False, "motivo": "gemeo"}}])
         d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}], {"Pedir cliente": pc})
         self.assertEqual(d, [{"contato_id": "9", "origem": "convite", "texto": None, "req": None, "simulado": True, "convite": {"id": "77", "situacao": "cancelada", "motivo": "sem_cadastro"}}])
         # M17: gemeo (outro contato do mesmo celular, com o 9 ou sem) que pediu para parar ou recebeu o convite: fecha como `gemeo`

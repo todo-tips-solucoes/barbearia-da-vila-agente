@@ -249,7 +249,8 @@ function bvMToqueSistema(msg, cfg) {
 // (idAgenda, tipo, inicio); a mesma ocorrencia repetida na resposta entra uma vez so (o upsert recusa duas linhas da mesma chave).
 // Contato por bvMCelular: o cadastro com 13 digitos casa com o contato de 12 (sem o nono digito); com dois contatos do mesmo celular
 // vale o primeiro da lista (o Ler estado ordena pelo que falou por ultimo). Linha cujo agendamento mudou de horario (uma ocorrencia
-// viva so) sai como `reagendada`; serie que perdeu uma ocorrencia ou sumiu da janela sai como `orfa`, com o limite de sempre.
+// viva so, inclusive serie que caiu de 2 para 1) sai como `reagendada`; serie que perdeu uma ocorrencia (restam 2 ou mais) ou sumiu da janela
+// sai como `orfa`. As duas so valem dentro do limite da janela; a linha `reagendada` nao impede recriar o horario (ida e volta).
 // shortcut: o formato da serie na /agenda/completa nao foi medido (a ocorrencia pode vir com id proprio no dia); upgrade: medir em PROD.
 function bvMReconciliar(agenda, linhas, contatos, agora, cfg) {
   const t0 = new Date(agora).getTime();
@@ -275,7 +276,7 @@ function bvMReconciliar(agenda, linhas, contatos, agora, cfg) {
       let falta = false;
       for (const p of programar) {
         const meus = linhas.filter((l) => l.graces_agendamento_id === idAgenda && l.tipo === p.tipo && (!l.inicio || minuto(l.inicio) === minuto(it.horaInicio))); // sem inicio: linha antiga, vale pelo idAgenda
-        if (meus.some((l) => l.situacao !== 'pendente' && iso(l.previsto_para) === p.previsto_para)) continue;
+        if (meus.some((l) => l.situacao !== 'pendente' && l.motivo !== 'reagendada' && iso(l.previsto_para) === p.previsto_para)) continue;
         const pend = meus.find((l) => l.situacao === 'pendente');
         if (pend && iso(pend.previsto_para) === p.previsto_para) continue;
         if (!c) { falta = true; continue; }
@@ -290,11 +291,14 @@ function bvMReconciliar(agenda, linhas, contatos, agora, cfg) {
     if (l.situacao !== 'pendente') continue;
     const o = ocs.get(l.graces_agendamento_id);
     if (o && (!l.inicio || o.has(minuto(l.inicio)))) continue;
-    if (o && o.size === 1) out.cancelar.push({ id: l.id, motivo: 'reagendada' }); // horario mudou: a nova linha nasce no mesmo Aplicar
-    else if (bvMLocalParaInstante(bvMParseLocal(l.inicio)) <= limite) out.cancelar.push({ id: l.id, motivo: 'orfa' });
+    if (bvMLocalParaInstante(bvMParseLocal(l.inicio)) > limite) continue; // fora da janela: nao e desta rodada
+    out.cancelar.push({ id: l.id, motivo: o && o.size === 1 ? 'reagendada' : 'orfa' }); // reagendada: a nova linha nasce no mesmo Aplicar; a guarda de recriar ignora esse motivo (volta ao horario)
   }
   return out;
 }
+
+// gemeo: outro contato do mesmo celular (com o 9 e sem) pediu para parar ou ja recebeu o convite: um convite so por pessoa
+const bvMGemeo = (l) => (l.gemeos || []).some((t) => bvMCelular(t) === bvMCelular(l.telefone));
 
 const BV_M_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 function bvMDia(inicio) { // "2026-10-22T14:00:00" -> "quinta-feira (22/10)"
