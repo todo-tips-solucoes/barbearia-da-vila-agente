@@ -1537,8 +1537,7 @@ function bvgPassoUm(st, resps0, cfg) {
       // nada com o 9 acrescentado: uma busca a mais, so nesse caso, com o numero como veio (cadastro antigo gravado sem o 9)
       const sem9 = bvMSemDdi(i.telefone);
       if (cs.length === 0 && !meta.sem9 && sem9 !== bvMCelular(i.telefone)) return { reqs: [bvgReqCelular(i.telefone, sem9)], st: { ...st, meta: { ...meta, sem9: true } } };
-      if (cs.length === 0) return bvgFim({ ok: true, encontrado: false, cadastro_necessario: true, orientacao: BVG_ORIENT_CADASTRO }, { pedido: { idCliente: null, cliente_sem_cadastro: true, identificado: true,
-        } });
+      if (cs.length === 0) return bvgFim({ ok: true, encontrado: false, cadastro_necessario: true, orientacao: BVG_ORIENT_CADASTRO }, { pedido: { idCliente: null, cliente_sem_cadastro: true, identificado: true } });
       if (bvgHomonimos(cs)) { const cand = cs.slice(0, 3); return { reqs: cand.flatMap((c) => bvgReqsCliente(c.idCliente, cfg)), st: { ...st, meta: { ...meta, etapa: 'homonimo', cand } } }; }
       if (cs.length === 1) {
         const ped = bvgPedCliente(cs[0]);

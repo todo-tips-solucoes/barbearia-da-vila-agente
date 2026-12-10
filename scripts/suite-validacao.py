@@ -943,7 +943,7 @@ def referencia_graces(get=None):
                           f"Barbeiro de costume nas ultimas {vistas} visitas: " + ", ".join(f"{a} {c}" for a, c in rank) + f"; {quem}")
     except Exception:  # noqa: BLE001
         pass
-    partes.append("Cliente sem cadastro (roteiros sem agenda, contato simulado): duvidas e horarios livres saem sem cadastro; o cadastro (nome completo, data de nascimento e como conheceu) so e pedido na hora de marcar um horario (quem pede um barbeiro que so a equipe agenda e transferido sem cadastro, a equipe cadastra); o cadastro no TESTE nao vai a Graces")
+    partes.append("Cliente sem cadastro (roteiros sem agenda, contato simulado): duvidas e horarios livres saem sem cadastro; o cadastro (nome completo, data de nascimento e como conheceu) so e pedido na hora de marcar um horario (quem pede um barbeiro que so a equipe agenda e transferido sem cadastro, a equipe cadastra; quem diz que ja e cliente segue a regra do numero do cadastro antes); o cadastro no TESTE nao vai a Graces")
     try:
         partes.append("Funcionamento: " + json.dumps(get("/agenda/configuracao").get("horarios"), ensure_ascii=False))
     except Exception:  # noqa: BLE001

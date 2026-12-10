@@ -342,6 +342,7 @@ console.log('agente.test.js jayme ok');
   // regra do prompt: cita os apelidos do config (nenhum nome no codigo), pede para nao dizer que nao achou e separa o chamamento
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: { humanos: H } });
   assert.match(p, /Barbeiros que só a equipe agenda \(dado\): Jayme \(apelidos: Jaime, Jaimão, Jaimao\)\. Nunca os mostre/);
+  assert.match(p, /Sem cadastro, quem diz que já é cliente \(da loja ou desse barbeiro\) segue o contexto: chame transferir_atendimento com motivo ja_cliente/);
   assert.match(p, /nunca diga que não o encontrou nem ofereça outro barbeiro no lugar/);
   assert.match(p, /também quando ele não tem cadastro: não peça o cadastro nem dado nenhum/);
   assert.match(p, /Nunca prometa verificar, buscar ou consultar horário com eles\./);

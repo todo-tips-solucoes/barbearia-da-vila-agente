@@ -1189,7 +1189,7 @@ console.log('graces.test.js nome normal ok');
 }
 console.log('graces.test.js melhorias dos atendimentos ok');
 
-// Suite R18 e R21 (2026-11-16): servico pelo nome ou ja escolhido; cliente novo e cadastrado antes da transferencia
+// Suite R18 e R21 (2026-11-16): servico pelo nome ou ja escolhido; sem cadastro, quem pede o barbeiro da equipe e transferido na hora
 {
   const S = '046519b1-e111-44b4-8779-3e64366f9d8f';
   const inf = { idServico: S, nome: 'Corte Infantil ate 11 anos', preco: 70, minutos: 40, opcao_id: '1' };
