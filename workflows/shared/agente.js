@@ -4,10 +4,8 @@
 const BV_TESTE = /\bteste\b/i;
 // Nome do barbeiro de teste (ZZ TESTE INTEGRACAO - NAO AGENDAR); a palavra comum "teste" ("vou testar") nao entra aqui.
 const BV_NOME_TESTE = /\bZZ\s*TESTE\b|\bNAO\s+AGENDAR\b|\bNÃO\s+AGENDAR\b/i;
-// FR-005: sem acento/caixa (NFKD leva "ª"->"a", "º"->"o"); cobre "2ª/2º/2a/2o/2 vez".
-const BV_SEGUNDA_VEZ = /\b2\s*[ao]?\s*vez\b/i;
-const bvNormalizarDescricao = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '');
-const bvSegundaVez = (s) => BV_SEGUNDA_VEZ.test(bvNormalizarDescricao(s));
+if (typeof module !== 'undefined' && typeof bvSegundaVez === 'undefined') Object.assign(globalThis, require('./texto.js')); // BV:REQUIRE shared/texto.js
+// bvNormalizarDescricao e bvSegundaVez (FR-005) vivem em shared/texto.js
 
 // Clausula petrea (owner, 2026-11-14): barbeiro que so a equipe agenda (graces.barbeiros_humanos, hoje o Jayme) nunca e
 // listado nem agendado pelo agente, nem para contato de teste. Casa pelo id ou pelo nome como palavra no nome/apelido.
@@ -204,7 +202,7 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   // shortcut: nao olha se o cliente ja disse nao; pergunta de preco depois de um nao e rara, revisar se aparecer
   const ult = saida[saida.length - 1];
   // Owner, 2026-11-15: o "confirmado" do agendamento cita o preco e ganhava o convite logo depois de agendar
-  const escrita = saida.some((m) => BV_ESCRITA_FEITA.test(bvNormalizarDescricao(m.texto)));
+  const escrita = saida.some((m) => { const n = bvNormalizarDescricao(m.texto); return BV_ESCRITA_FEITA.test(n) || BV_ESTA_FEITO.test(n); });
   if (ult && !itens.length && !escrita && !saida.some((m) => m.texto.includes('?')) && saida.some((m) => /R\$\s?\d/.test(m.texto))) {
     ult.texto = `${ult.texto} ${bvConvite(cfg)}`;
   }
@@ -299,6 +297,8 @@ function bvContextoCliente(c, neutralizar, agora) {
 }
 
 // Resposta que fecha uma escrita (agendou, remarcou, cancelou): nao leva convite para agendar.
+// "seu agendamento esta feito" tambem fecha a escrita para o convite do K5; fora de BV_ESCRITA_FEITA de proposito (ela vale para outras barreiras)
+const BV_ESTA_FEITO = /\b(?:esta|ta|ficou|foi|tudo|agendamento|remarcacao|cancelamento|reserva) feit[oa]\b|^feit[oa]\b/i;
 const BV_ESCRITA_FEITA = /\b(confirmad[oa]s?|agendad[oa]s?|marcad[oa]s?|remarcad[oa]s?|cancelad[oa]s?|reservad[oa]s?|te esperamos)\b/i;
 
 // Datas por extenso no contexto (suite R11, 2026-11-16): logo depois da meia-noite o modelo tratava "amanha" como o proprio dia.
@@ -472,6 +472,10 @@ function bvPerguntaAberta(historico, textoCliente, agoraMs, maxMin = 30) {
   if (!q || !(min >= 0 && min <= maxMin)) return '';
   return `\nPergunta em aberto (dado): há ${min} min você perguntou "${bvNeutralizar(q)}" e o cliente ainda não respondeu. A mensagem nova é só um cumprimento: responda a ele em poucas palavras e faça essa mesma pergunta de novo; não recomece o atendimento.`;
 }
+// A barbearia falou primeiro (lembrete de 24 h ou de 1 hora, convite de volta): a resposta a ele nao abre com "Oi!" (PROD 02/12, 22+18 vezes)
+// recusa: a recusa do lembrete ainda valida (bvMRecusa); a retomada mais nova que a ultima fala do cliente tambem e a loja falando primeiro
+const bvLojaFalouPrimeiro = (ctx, convite, recusa) => !!(convite || recusa || (ctx && (ctx.lembrete_hora || (Array.isArray(ctx.confirmacoes) && ctx.confirmacoes.length)
+  || (ctx.retomada_ms != null && (ctx.ultima_ms == null || Number(ctx.retomada_ms) >= Number(ctx.ultima_ms))))));
 function bvSaudar(saida, sessaoNova) {
   if (!saida.length) return saida;
   if (!sessaoNova) { // no meio da conversa, o "Oi, Paulo!" do modelo sai
@@ -866,5 +870,5 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvPrimeiroHorario, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM };
+  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvPrimeiroHorario, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvLojaFalouPrimeiro };
 }

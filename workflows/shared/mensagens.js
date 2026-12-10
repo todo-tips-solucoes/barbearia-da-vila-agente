@@ -1,6 +1,7 @@
 // Logica pura das mensagens agendadas (sem rede). Incluida nos Code nodes via {{BV:INCLUDE:shared/mensagens.js}}.
 // Contrato: docs/specs/mensagens-agendadas/{research.md D3/D5/D6/D9, data-model.md, contracts/}.
 // Datas da Graces: horario local de Sao Paulo, sem offset ("AAAA-MM-DDTHH:mm:ss"). Saida em ISO UTC.
+if (typeof module !== 'undefined' && typeof bvSegundaVez === 'undefined') Object.assign(globalThis, require('./texto.js')); // BV:REQUIRE shared/texto.js
 const BV_M_TZ = 'America/Sao_Paulo';
 
 function bvMParseLocal(s) { // "AAAA-MM-DDTHH:mm[:ss]" -> ms "ingenuos" (relogio de parede em UTC)
@@ -80,7 +81,7 @@ function bvMDecisaoCancelar(row, idAgenda) {
   const r = row || {}, d = r.dados || {};
   if (!idAgenda || !r.inicio) return null;
   const servico = String(d.servico || 'horário');
-  const resumo = `Cancelar ${servico} em ${bvMDia(r.inicio)} às ${String(r.inicio).slice(11, 16)}`;
+  const resumo = `Cancelar ${bvSemSegundaVez(servico)} em ${bvMDia(r.inicio)} às ${String(r.inicio).slice(11, 16)}`;
   // idCliente: a fase 2 do cancelar le a agenda do cliente antes de apagar (agendamento de pacote vai para a equipe)
   return { dados: { idAgenda, horaInicio: String(r.inicio), recorrente: !!d.recorrente, servico, resumo, ...(r.graces_cliente_id ? { idCliente: String(r.graces_cliente_id) } : {}) }, opcoes: { tipo: 'decisao_cancelamento', itens: BVM_DECISAO } };
 }
@@ -308,11 +309,12 @@ const bvMSeguidora = (l) => { const g = bvMGrupo(l); return !!g && String(g[0].i
 // "corte adulto e barba design" com o mesmo barbeiro; barbeiros diferentes: "corte adulto com Kiel e barba design" + barbeiro do ultimo
 function bvMServicos(linha) {
   const d = linha.dados || {}, g = bvMGrupo(linha);
-  if (!g || bvMSeguidora(linha)) return { servico: d.servico, barbeiro: d.barbeiro };
+  // FR-005: a equipe apaga o "2a vez" no nome do servico na agenda; o lembrete nunca o repete (PROD 02/12)
+  if (!g || bvMSeguidora(linha)) return { servico: bvSemSegundaVez(d.servico), barbeiro: d.barbeiro };
   const e = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(', ') + ' e ' + xs[xs.length - 1] : xs[0]);
   const bs = g.map((x) => String(x.barbeiro || '').trim());
-  if (bs.every((b) => b === bs[0])) return { servico: e(g.map((x) => x.servico)), barbeiro: bs[0] };
-  return { servico: e(g.map((x, k) => (k < g.length - 1 && bs[k] ? `${x.servico} com ${bs[k]}` : x.servico))), barbeiro: bs[bs.length - 1] };
+  if (bs.every((b) => b === bs[0])) return { servico: e(g.map((x) => bvSemSegundaVez(x.servico))), barbeiro: bs[0] };
+  return { servico: e(g.map((x, k) => (k < g.length - 1 && bs[k] ? `${bvSemSegundaVez(x.servico)} com ${bs[k]}` : bvSemSegundaVez(x.servico)))), barbeiro: bs[bs.length - 1] };
 }
 
 function bvMTextoDe(linha, textos) {
@@ -608,7 +610,7 @@ function bvMConfConferir(resp, row, confirmado) {
   // Lembrete desatualizado (17/11: o cliente confirmou presenca, ouviu so "esse horario nao esta mais valendo" e marcou outro):
   // com a leitura feita pelo cliente (idCliente), a resposta diz o que esta marcado agora. Sem o cliente a leitura e do dia inteiro
   // (de todos), entao `atual` fica nulo e vale o texto antigo.
-  const atual = row.graces_cliente_id ? lista.filter((a) => a && a.idAgenda && a.horaInicio).slice(0, 5).map((a) => ({ servico: String(a.descricaoServico || a.servico || 'horário'), inicio: String(a.horaInicio) })) : null;
+  const atual = row.graces_cliente_id ? lista.filter((a) => a && a.idAgenda && a.horaInicio).slice(0, 5).map((a) => ({ servico: bvSemSegundaVez(String(a.descricaoServico || a.servico || 'horário')), inicio: String(a.horaInicio) })) : null;
   return { code: 'desatualizada', status: s, atual };
 }
 
@@ -695,7 +697,8 @@ const bvMPalavras = (t) => String(t == null ? '' : t).normalize('NFKD').replace(
 const BVM_GRATO = new Set(['ok', 'okay', 'oki', 'blz', 'beleza', 'obrigado', 'obrigada', 'obrigados', 'obrigadao', 'obg', 'obgd', 'obgda', 'brigado', 'brigada', 'brigadao', 'valeu',
   'vlw', 'flw', 'falou', 'fechou', 'show', 'perfeito', 'otimo', 'otima', 'combinado', 'fechado', 'certo', 'certinho', 'joia', 'legal', 'maravilha', 'top', 'tmj', 'tranquilo', 'tchau',
   'abraco', 'abs', 'grato', 'grata', 'gratidao', 'agradeco', 'agradecido', 'agradecida', 'thanks', 'entendi', 'entendido', 'ciente', 'amem', 'igualmente'].map(bvMJunta));
-const BVM_GRATO_APOIO = new Set(['muito', 'mesmo', 'isso', 'sim', 'ss', 'ta', 'entao', 'bom', 'boa', 'dia', 'tarde', 'noite', 'eu', 'que', 'te', 'voce', 'vc', 'voces', 'vcs', 'ate',
+// "mto"/"mt" so apoiam: "mto obrigado" fecha, "mto cedo" nao (sem palavra de agradecimento nao fecha)
+const BVM_GRATO_APOIO = new Set(['muito', 'mto', 'mt', 'mesmo', 'isso', 'sim', 'ss', 'ta', 'entao', 'bom', 'boa', 'dia', 'tarde', 'noite', 'eu', 'que', 'te', 'voce', 'vc', 'voces', 'vcs', 'ate',
   'mais', 'logo', 'la', 'amanha', 'deus', 'abencoe', 'tudo', 'pela', 'pelo', 'atencao', 'ajuda', 'atendimento', 'irmao', 'mano', 'amigo', 'pessoal', 'galera',
   'k', 'rs', 'rsrs', 'ha', 'haha', 'he', 'hehe'].map(bvMJunta));
 const BVM_EMOJI_FECHO = new Set([...'👍👌🙏🤝✅😊😉😀😁🙂🙌👏💪🤗😄😃🫡🤙'].concat(['❤', '♥']));
@@ -714,6 +717,7 @@ function bvMSoAgradeceu(textos, confirma) { // confirma: confirmacao tambem cont
     const emojis = [...cru].filter((ch) => /\p{Extended_Pictographic}/u.test(ch));
     if (emojis.some((ch) => !BVM_EMOJI_FECHO.has(ch))) return false; // 😡, 👎, 🤔 pedem resposta
     const ps = bvMPalavras(cru);
+    if (ps.some((w, k) => ['muito', 'mto', 'mt', 'mais'].includes(w) && ps[k + 1] === 'tarde')) return false; // "mto tarde" e queixa de horario, nao agradecimento
     if (!ps.length) return emojis.length > 0; // so um joinha fecha a conversa; so pontuacao, nao
     return (ps.some((w) => BVM_GRATO.has(w)) && ps.every((w) => BVM_GRATO.has(w) || BVM_GRATO_APOIO.has(w)))
       || (!!confirma && ps.some((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w)) && ps.every((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w) || BVM_CONFIRMA_APOIO.has(w)));

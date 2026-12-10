@@ -718,7 +718,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
     case 'listar_servicos':
     {
       // FR-005: pedido pelo nome "2a vez" busca o regular, sem desconto.
-      const t = i.texto ? i.texto.replace(/\b2\s*[ªaºo°]?\s*vez\b/gi, '').replace(/\s+/g, ' ').trim() : '';
+      const t = i.texto ? bvSemSegundaVez(i.texto).replace(/\s+/g, ' ').trim() : '';
       const dois = bvgListarOsDois(i, ctx, t);
       const busca = bvgTermosServico(t); // a busca do modelo segue junto (loja sem combinado: vale a lista dela); termo curto ja traz o catalogo todo
       // Com cadastro, le tambem os pacotes do cliente (uma chamada, em paralelo) e o catalogo todo: quem tem pacote de corte ou de

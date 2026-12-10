@@ -383,6 +383,19 @@ class EntregarRajadaAgente(unittest.TestCase):
     def _destinos(self, nome):
         return {i: [d["node"] for d in s] for i, s in enumerate(self.wf["connections"].get(nome, {}).get("main", []))}
 
+    def test_preparar_conta_a_loja_falando_primeiro(self):  # M04: sem a ligacao, voltar a `hist.length === 0` passaria na suite
+        js = self.nos["Preparar"]["parameters"]["jsCode"]
+        self.assertIn("primeira_da_sessao: hist.length === 0 && !bvLojaFalouPrimeiro(ctx, convite, bvMRecusa(", js)
+        if shutil.which("node"):  # agente.js + mensagens.js no mesmo no, com texto.js expandido duas vezes, compila
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("deploy_n8n_prep", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
+            dep = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(dep)
+            cfg = json.loads(ler("config/ambientes/integracao.json"))
+            rend = json.loads(dep.renderizar(json.dumps({"js": js}), cfg, RAIZ))["js"]
+            r = subprocess.run(["node", "-e", "new Function(require('fs').readFileSync(0, 'utf8'))"], input=rend, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr[:500])
+
     def test_horarios_livres_termina_em_data(self):
         """10/12: com `periodo`/`hora` por ultimo o modelo degenerava (chave inventada, recusa da OpenAI) na manha sem hora.
         A ordem dos $fromAI e a ordem em que ele escreve os argumentos: o objeto termina em `data`, sempre preenchida."""
