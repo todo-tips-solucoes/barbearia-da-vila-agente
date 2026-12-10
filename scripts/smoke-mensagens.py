@@ -220,7 +220,7 @@ def m8():
         checar(f"{resposta}: Graces com status {alvo} nos dois servicos", (st := [status_graces_em(a, alvo) for a in (ag1, ag2)]) == [alvo, alvo], str(st))
         checar(f"{resposta}: lembrete de 1 h da seguidora " + ("cancelado" if toque == "n" else "mantido"),
                estado_linha(h).startswith("cancelada/recusada" if toque == "n" else "pendente/"), estado_linha(h))
-        checar(f"{resposta}: nenhuma falha registrada", sa.sql(f"SELECT count(*) FROM falhas_agente WHERE contato_id={cid} AND motivo <> '{sa.SEM_LASTRO}';") == "0")
+        checar(f"{resposta}: nenhuma falha registrada", sa.sql(f"SELECT count(*) FROM falhas_agente WHERE contato_id={cid} AND motivo NOT IN ('{sa.SEM_LASTRO}', '{sa.MODELO_RESERVA}');") == "0")
 
 
 def m9():

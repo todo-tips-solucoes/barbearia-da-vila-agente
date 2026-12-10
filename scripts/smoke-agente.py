@@ -1,7 +1,7 @@
 """Smoke do agente no TESTE (quickstart cenarios 2, 3, 5, 9-15). So contatos SIMULADOS +5500000000xxx (teste.contatos_simulados);
 a saida e conferida em `mensagens` (nenhum envio real ao Chat Master: teste.contatos_escrita vazio, conferido no config e no workflow implantado).
 Chama a OpenAI e le a Graces de verdade. Nao confirma nenhuma proposta; se alguma ficar `executada`, o finally cancela na Graces (SC-010).
-Uso: python3 -I scripts/smoke-agente.py [--so NOME ...] | --limpar. NOMES: c2 c3 c5 c9 c10 c11 c14 c15 c12 c13 (c12/c13 trocam credencial so no TESTE); midia m1-m10 (arquivos fixos de tests/fixtures/midia-teste, servidos por infra/stack-midia-teste.yml; m3 troca a credencial do interpretar-midia; m6 ~7 min; m7 20 audios); roteiros r1-r11 (quickstart, chamada direta ao bv-graces, escrita real no barbeiro de teste) so por nome.
+Uso: python3 -I scripts/smoke-agente.py [--so NOME ...] | --limpar. NOMES: c2 c3 c5 c9 c10 c11 c14 c15 c12 c13 c13b (c12/c13/c13b trocam credencial so no TESTE); midia m1-m10 (arquivos fixos de tests/fixtures/midia-teste, servidos por infra/stack-midia-teste.yml; m3 troca a credencial do interpretar-midia; m6 ~7 min; m7 20 audios); roteiros r1-r11 (quickstart, chamada direta ao bv-graces, escrita real no barbeiro de teste) so por nome.
 Segredos vem de .env.smoke/.env.n8n (nunca impressos). Exit 1 se algum cenario falhar."""
 import contextlib
 import importlib.util
@@ -97,11 +97,12 @@ def propostas(n, estado_=None):
 
 
 SEM_LASTRO = "agente|sem_lastro"
+MODELO_RESERVA = "agente|modelo_reserva"  # registro de que o modelo de reserva atendeu o turno: tambem nao e falha
 
 
 def falhas(n):
     # agente|sem_lastro nao e falha: e o registro da afirmacao de dia e hora sem lastro (so medicao, 28/11)
-    r = sql(f"SELECT coalesce(json_agg(tipo||'|'||motivo||'|'||coalesce(code,'') ORDER BY id),'[]') FROM falhas_agente WHERE contato_id={cid(n) or 0} AND motivo <> '{SEM_LASTRO}';")
+    r = sql(f"SELECT coalesce(json_agg(tipo||'|'||motivo||'|'||coalesce(code,'') ORDER BY id),'[]') FROM falhas_agente WHERE contato_id={cid(n) or 0} AND motivo NOT IN ('{SEM_LASTRO}', '{MODELO_RESERVA}');")
     return json.loads(r)
 
 
@@ -339,23 +340,23 @@ def c15():
     checar("falhas_agente midia|host_recusado, sem URL", any(x.startswith("midia|host_recusado") and "://" not in x and "/" not in x for x in falhas(507)), str(falhas(507)))
 
 
-def _trocar_credencial(api, d, wid, tipo, falsa):
+def _trocar_credencial(api, d, wid, tipo, falsa, so_no=None):
     wf = api("GET", f"/workflows/{wid}")
     for n in wf["nodes"]:
-        if tipo in n.get("credentials", {}):
+        if tipo in n.get("credentials", {}) and so_no in (None, n["name"]):
             n["credentials"][tipo] = {"id": falsa, "name": "INVALIDA (smoke)"}
     api("PUT", f"/workflows/{wid}", d.corpo_put(wf))
     api("POST", f"/workflows/{wid}/publish", {})
     time.sleep(3)
 
 
-def _cenario_credencial(num, wf_chave, so_nome, tipo_cred, dados_cred, conversa, esperado):
+def _cenario_credencial(num, wf_chave, so_nome, tipo_cred, dados_cred, conversa, esperado, so_no=None):
     d, api = _api_deploy()
     wid = CFG["workflows_sub"][wf_chave]
     semear(num, {"idCliente": FANTASMA, "cliente_nome": "Teste"})
     cred = api("POST", "/credentials", {"name": "Barbearia Vila INVALIDA (smoke)", "type": tipo_cred, "data": dados_cred})["id"]
     try:
-        _trocar_credencial(api, d, wid, "openAiApi" if tipo_cred == "openAiApi" else "httpHeaderAuth", cred)
+        _trocar_credencial(api, d, wid, "openAiApi" if tipo_cred == "openAiApi" else "httpHeaderAuth", cred, so_no)
         t = turno(num, evento(num, conversa) if isinstance(conversa, str) else conversa)
         esperado(t)
     finally:
@@ -387,6 +388,17 @@ def c13():
         checar("turno concluido com a contingencia", bool(t) and t["estado"] == "concluido" and CFG["textos"]["contingencia"] in t["saidas"], str(t and t["saidas"])[:200])
         checar("falhas_agente agente|agente_falhou", any(x.startswith("agente|agente_falhou") for x in f), str(f))
     _cenario_credencial(509, "entregar_rajada", "entregar_rajada", "openAiApi", {"apiKey": "sk-invalida-smoke"}, "oi, tudo bem?", esperado)
+
+
+def c13b():
+    print("C13b modelo de reserva: credencial OpenAI invalida so no no Modelo (principal) do entregar-rajada de TESTE, restaurada no finally")
+
+    def esperado(t):
+        r = sql("SELECT count(*) FROM falhas_agente WHERE motivo = 'agente|modelo_reserva' AND operacao = 'respondeu' AND contato_id = " + str(cid(517) or 0) + ";")
+        checar("turno concluido com resposta real, sem a contingencia", bool(t) and t["estado"] == "concluido" and bool(t["saidas"]) and CFG["textos"]["contingencia"] not in t["saidas"], str(t and t["saidas"])[:200])
+        checar("registro agente|modelo_reserva|respondeu", r == "1", r)
+        checar("nenhuma falha do agente", not falhas(517), str(falhas(517)))
+    _cenario_credencial(517, "entregar_rajada", "entregar_rajada", "openAiApi", {"apiKey": "sk-invalida-smoke"}, "oi, tudo bem?", esperado, so_no="Modelo")
 
 
 def graces_post(caminho, corpo):
@@ -1143,7 +1155,7 @@ def verificar_implantado():
            "const BV_ESCRITA_TESTE = 'integracao' === 'integracao' ? [] : null;" in cod and "const simulado = bvSimulado(g.telefone);" in cod)
 
 
-CENARIOS = dict(p2=p2, c6=c6, c7=c7, c1=c1, c4=c4, c2=c2, c3=c3, c5=c5, c9=c9, c10=c10, c11=c11, c14=c14, c15=c15, c12=c12, c13=c13,
+CENARIOS = dict(p2=p2, c6=c6, c7=c7, c1=c1, c4=c4, c2=c2, c3=c3, c5=c5, c9=c9, c10=c10, c11=c11, c14=c14, c15=c15, c12=c12, c13=c13, c13b=c13b,
                 m1=m1, m2=m2, m3=m3, m4=m4, m5=m5, m6=m6, m7=m7, m8=m8, m9=m9, m10=m10,
                 r1=r1, r2=r2, r3=r3, r4=r4, r5=r5, r7=r7, r8=r8, r9=r9, r10=r10, r11=r11, r12=r12)
 

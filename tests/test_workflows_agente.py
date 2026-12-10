@@ -562,9 +562,10 @@ class EntregarRajadaAgente(unittest.TestCase):
     def test_contingencia_limite_e_sem_handoff(self):  # 5.1.3
         self.assertEqual(self.nos["Agente"]["onError"], "continueErrorOutput")
         # erro intermitente do n8n ("Paired item data ... from node 'Limite?' is unavailable", R8 em 2026-10-28): uma retentativa antes da contingencia
-        # e a recusa intermitente da OpenAI ("Request blocked."/"flagged", ou a chamada presa ate o timeout; 3862 em PROD, 09/12): o mesmo
-        # pedido repetido passa, entao sao duas retentativas antes da contingencia
-        self.assertEqual((self.nos["Agente"]["retryOnFail"], self.nos["Agente"]["maxTries"]), (True, 3))
+        # e a recusa intermitente da OpenAI ("Request blocked."/"flagged", ou a chamada presa ate o timeout; 3862 em PROD, 09/12): a rede de
+        # seguranca e o modelo de reserva (needsFallback, por chamada ao modelo); a retentativa do no recomeca o laco do zero (reexecuta
+        # ferramentas), por isso so mais uma (maxTries 2) e o maxRetries do SDK em 0 (10/12)
+        self.assertEqual((self.nos["Agente"]["retryOnFail"], self.nos["Agente"]["maxTries"]), (True, 2))
         self.assertEqual(self._destinos("Agente")[1], ["Registrar falha agente"])
         self.assertIn("{{BV:textos.contingencia}}", self.nos["Contingencia"]["parameters"]["jsCode"])
         self.assertIn("'agente_falhou'", self.nos["Registrar falha agente"]["parameters"]["query"])
@@ -589,11 +590,42 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("ok: true", self.nos["Responder ok"]["parameters"]["jsCode"])
         self.assertIn("ok: false", self.nos["Responder falha"]["parameters"]["jsCode"])
 
+    def test_modelo_de_reserva_nativo_do_agente(self):  # owner, 10/12/2026: rede de seguranca contra a recusa ou a chamada presa do modelo
+        self.assertIs(self.nos["Agente"]["parameters"]["needsFallback"], True)  # sem a ligacao no indice 1 derruba todo turno: os dois juntos
+        self.assertEqual(sum(n["type"] == "@n8n/n8n-nodes-langchain.agent" for n in self.wf["nodes"]), 1)
+        lms = [n for n in self.wf["nodes"] if n["type"] == "@n8n/n8n-nodes-langchain.lmChatOpenAi"]
+        self.assertEqual(sorted((n["name"], n["typeVersion"]) for n in lms), [("Modelo", 1.3), ("Modelo reserva", 1.3)])
+        lig = {n["name"]: [(d["node"], d["index"]) for s in self.wf["connections"][n["name"]]["ai_languageModel"] for d in s] for n in lms}
+        self.assertEqual(lig, {"Modelo": [("Agente", 0)], "Modelo reserva": [("Agente", 1)]})
+        p, r = self.nos["Modelo"], self.nos["Modelo reserva"]
+        self.assertEqual(p["parameters"]["model"]["value"], "{{BV:agente.modelo}}")
+        self.assertEqual(r["parameters"]["model"]["value"], "{{BV:agente.modelo_reserva}}")
+        self.assertNotEqual(p["id"], r["id"])
+        for k in ("responsesApiEnabled", "options"):  # mesmas opcoes: so o modelo muda
+            self.assertEqual(p["parameters"][k], r["parameters"][k])
+        self.assertEqual({k: v for k, v in p["parameters"]["model"].items() if k != "value"}, {k: v for k, v in r["parameters"]["model"].items() if k != "value"})
+        self.assertEqual((p["credentials"], p["typeVersion"]), (r["credentials"], r["typeVersion"]))  # a reserva sem a mesma credencial derruba todo turno
+        self.assertEqual(r["credentials"]["openAiApi"]["id"], "{{BV:credenciais.openai}}")
+        ferr = [n["name"] for n in self.wf["nodes"] if n["type"] == "@n8n/n8n-nodes-langchain.toolWorkflow"]
+        self.assertEqual(len(ferr), 13)
+        for t in ferr:
+            self.assertEqual([d["node"] for s in self.wf["connections"][t]["ai_tool"] for d in s], ["Agente"])
+        for amb in ("integracao", "producao"):
+            c = json.loads(ler(f"config/ambientes/{amb}.json"))
+            self.assertTrue(c["agente"]["modelo_reserva"])
+            self.assertEqual((c["agente"]["modelo_retentativas"], c["alerta"]["modelo_reserva_limiar"]), (0, 5))
+        # o registro de que a reserva atendeu: CTE irmao do sem_lastro, sem migracao; o alerta de falhas (agente_falhou) nao o conta
+        q = self.nos["Concluir turno"]["parameters"]["query"]
+        self.assertIn("'agente', 'agente|modelo_reserva', $6::text, $2::bigint FROM t WHERE $6::text IN ('respondeu', 'contingencia')", q)
+        qr = self.nos["Concluir turno"]["parameters"]["options"]["queryReplacement"]
+        self.assertIn("$('Modelo reserva').isExecuted ? ($('Contingencia').isExecuted ? 'contingencia' : 'respondeu') : ''", qr)
+        self.assertEqual(sorted(set(int(x) for x in re.findall(r"\$(\d+)", q))), [1, 2, 3, 4, 5, 6])
+
     def test_registra_afirmacao_de_dia_e_hora_sem_lastro(self):
         # PROD, 25/11: "Recebi sua confirmação para sábado, 28/11, às 09:20", sem nada marcado. Por decisao do owner (28/11) o agente so
         # REGISTRA a frase que afirma dia e hora sem lastro na agenda: o texto ao cliente nao muda. Nenhum no, ligacao ou parametro de
         # configuracao novo; nenhuma chamada a mais a Graces ou ao modelo.
-        self.assertEqual((len(self.wf["nodes"]), sum(len(sai or []) for v in self.wf["connections"].values() for tipo in v.values() for sai in tipo)), (82, 103))
+        self.assertEqual((len(self.wf["nodes"]), sum(len(sai or []) for v in self.wf["connections"].values() for tipo in v.values() for sai in tipo)), (83, 104))
         # Reler opcoes (um por turno): a mesma consulta devolve o lastro, pelos indices que ja existem (propostas_contato_idx e
         # mensagens_agendadas_contato_idx): os agendamentos futuros que a conversa conhece, os dados das escritas executadas no ultimo
         # dia e os horarios (sem repetir) com mensagem programada e nao cancelada. Das mensagens ja enviadas, so sai a do agendamento
@@ -620,16 +652,19 @@ class EntregarRajadaAgente(unittest.TestCase):
                          "c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now(), "
                          "pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END RETURNING 1), "  # 07/12: toque do cliente sem cadastro
                          "f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) SELECT 'agente', 'agente|sem_lastro', CASE WHEN $4::text = 'true' THEN 'com_proposta' END, $3::text, $2::bigint FROM t "
-                         "WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1) "  # 04/12: `toque` = afirmou a escrita no turno do toque sem nada gravado
+                         "WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1), "  # 04/12: `toque` = afirmou a escrita no turno do toque sem nada gravado
+                         "r AS (INSERT INTO falhas_agente (tipo, motivo, operacao, contato_id) SELECT 'agente', 'agente|modelo_reserva', $6::text, $2::bigint "  # 10/12: a reserva atendeu o turno
+                         "FROM t WHERE $6::text IN ('respondeu', 'contingencia') RETURNING 1) "
                          "SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c")
         rep = self.nos["Concluir turno"]["parameters"]["options"]["queryReplacement"]
         self.assertEqual(rep, "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true), "
-                              "(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })()] }}")
+                              "(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })(), "
+                              "(() => { try { return $('Modelo reserva').isExecuted ? ($('Contingencia').isExecuted ? 'contingencia' : 'respondeu') : ''; } catch (e) { return ''; } })()] }}")
         self.assertIn("CHECK (tipo IN ('graces','chatmaster','agente','turno','midia','mensagem'));", ler("db/migrations/0010_mensagens_agendadas.sql"))  # 'agente' e aceito
         # O Concluir turno le a marca do no Saidas, que roda em todo caminho que conclui o turno (o Compor nao roda na contingencia, no
         # so midia, no limite por hora nem no silencio, e referir um no nao executado derrubaria a conclusao)
         # (07/12: o $5, do Preparar, vem num try: no silencio e na contingencia o Preparar pode nao ter rodado, e ai vale vazio)
-        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", self.nos["Concluir turno"]["parameters"]["query"])}), [1, 2, 3, 4, 5])
+        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", self.nos["Concluir turno"]["parameters"]["query"])}), [1, 2, 3, 4, 5, 6])
         con = self.wf["connections"]
         chegam = {o for o, v in con.items() for sai in v.get("main", []) for d in (sai or []) if d["node"] == "Concluir turno"}
         self.assertEqual(chegam, {"Pos 1?", "Pos 2?", "Pos 3?", "Pos 4?", "Gravada 4?", "Simulado 4?", "Enviado 4?"})
@@ -757,15 +792,17 @@ class EntregarRajadaAgente(unittest.TestCase):
                                 json.dumps(refs)], capture_output=True, text=True)
             self.assertEqual(x.returncode, 0, x.stderr[:500])
             return json.loads(x.stdout)
-        self.assertEqual(params(s1), ["t1", 7, "28/11 09:20", "false", ""])
-        self.assertEqual(params(s2), ["t1", 7, "28/11 09:20", "true", ""])
-        self.assertEqual(params(s0), ["t1", 7, None, "false", ""])  # cinco parametros sempre, nenhum indefinido (sem o Preparar: vazio)
+        self.assertEqual(params(s1), ["t1", 7, "28/11 09:20", "false", "", ""])
+        self.assertEqual(params(s2), ["t1", 7, "28/11 09:20", "true", "", ""])
+        self.assertEqual(params(s0), ["t1", 7, None, "false", "", ""])  # seis parametros sempre, nenhum indefinido (sem o Preparar: vazio)
         self.assertEqual(params(s0, {"toque_cadastro": "2@x"})[4], "2@x")  # 07/12: toque do cliente sem cadastro, guardado no pedido
         # O alerta a equipe conta so as falhas do agente de verdade: o registro novo (outro motivo) nao dispara aviso
         alerta = json.loads(ler("workflows/bv-alerta.json"))
         qa = next(n for n in alerta["nodes"] if n["name"] == "Checar banco")["parameters"]["query"]
         self.assertTrue(qa.endswith("FROM falhas_agente WHERE motivo = 'agente_falhou' AND criado_em > now() - make_interval(mins => $1::int)"))
-        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 2)  # leituras da tabela no alerta: agente_falhou e (P3) envio_falhou, esta numa subconsulta so
+        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 3)  # leituras da tabela no alerta: agente_falhou e, em subconsultas, envio_falhou (P3) e agente|modelo_reserva (10/12)
+        self.assertIn("motivo = 'agente|modelo_reserva' AND criado_em > now() - make_interval(mins => $2::int)) AS reservas", qa)
+        self.assertIn("{{BV:alerta.modelo_reserva_limiar}}", json.dumps(alerta))
         self.assertIn("motivo = 'envio_falhou'", qa)
         self.assertIn("operacao LIKE '%com_escrita'", qa)
         self.assertIn("{{BV:alerta.envio_falhou_limiar}}", json.dumps(alerta))
@@ -775,8 +812,9 @@ class EntregarRajadaAgente(unittest.TestCase):
         # e os smokes do TESTE que contam falhas por contato nao contam o registro (nao e falha): um ajudante so, e a consulta solta
         sm = ler("scripts/smoke-agente.py")
         self.assertIn('SEM_LASTRO = "agente|sem_lastro"', sm)
-        self.assertIn("FROM falhas_agente WHERE contato_id={cid(n) or 0} AND motivo <> '{SEM_LASTRO}';", sm)
-        self.assertIn("FROM falhas_agente WHERE contato_id={cid} AND motivo <> '{sa.SEM_LASTRO}';", ler("scripts/smoke-mensagens.py"))
+        self.assertIn('MODELO_RESERVA = "agente|modelo_reserva"', sm)
+        self.assertIn("FROM falhas_agente WHERE contato_id={cid(n) or 0} AND motivo NOT IN ('{SEM_LASTRO}', '{MODELO_RESERVA}');", sm)
+        self.assertIn("FROM falhas_agente WHERE contato_id={cid} AND motivo NOT IN ('{sa.SEM_LASTRO}', '{sa.MODELO_RESERVA}');", ler("scripts/smoke-mensagens.py"))
 
     def test_envio_por_posicao(self):  # 5.2.1 / 5.2.3
         self.assertIn("const lista = m.tipo === 'lista' ? JSON.stringify((m.opcoes || []).map((o) => ({ id: o.id, rotulo: o.rotulo }))) : null;", self.nos["Saidas"]["parameters"]["jsCode"])
@@ -1305,6 +1343,16 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
             # a marca da ultima mensagem tem de durar a rajada inteira (teto) mais uma janela
             self.assertGreaterEqual(c["redis"]["ttl"]["ultima_s"], c["buffer"]["teto_s"] + c["buffer"]["janela_s"])
 
+    def test_orcamento_de_tempo_do_agente_com_reserva(self):  # 10/12: pior caso de um turno que falha por inteiro cabe no teto do turno
+        ag = next(n for n in self.rajada["nodes"] if n["name"] == "Agente")
+        for a, c in self.cfgs.items():
+            ag_c, ch, d = c["agente"], c["chatmaster"], c["digitando"]
+            # cada tentativa do no chama o principal e, se ele falha, a reserva; cada chamada tem timeout e as retentativas do SDK
+            passo = ag["maxTries"] * 2 * (1 + ag_c["modelo_retentativas"]) * ag_c["modelo_timeout_ms"] / 1000 + (ag["maxTries"] - 1) * ag["waitBetweenTries"] / 1000
+            # a contingencia: uma mensagem (Digitando + espera + Enviar, como em scripts/verificar-repo.py)
+            conting = (ch["digitando_timeout_ms"] + 1000 * -(-d["max_ms"] // 1000) + ch["timeout_ms"]) / 1000
+            self.assertLessEqual(passo + c["graces"]["timeout_ms"] / 1000 + conting, c["execucao"]["turno_timeout_s"], a)
+
 
 class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovado no horario da lista agenda na mesma chamada, sem resumo
     EM = "2026-12-04T15:00:00.000Z"
@@ -1339,7 +1387,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         # nenhum no nem ligacao nova (um laco em torno do Agente ja travou o n8n): so campo do fluxo, codigo e SQL em nos que ja existiam
         conta = lambda w: (len(w["nodes"]), sum(len(sai or []) for v in w["connections"].values() for tipo in v.values() for sai in tipo))
         # bv-graces: + 3 nos e 4 ligacoes do ramo linear do nome do contato (owner, 07/12, D5), depois do Persistir e longe do Agente
-        self.assertEqual((conta(self.rajada), conta(self.wg)), ((82, 103), (25, 30)))
+        self.assertEqual((conta(self.rajada), conta(self.wg)), ((83, 104), (25, 30)))
         wi = self.nos["Ferramenta agendar"]["parameters"]["workflowInputs"]
         self.assertEqual(wi["value"]["toque"], "={{ $('Preparar').first().json.toque }}")
         self.assertIn("toque", [s["id"] for s in wi["schema"]])
@@ -1371,7 +1419,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertIn("const toqueCadastro = '{{BV:graces.agendar_no_toque}}' === 'True' && !retorno && !pedT.idCliente && pedT.cliente_sem_cadastro ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
         ct = self.nos["Concluir turno"]["parameters"]
         self.assertIn("pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END", ct["query"])
-        self.assertIn("(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })()] }}", ct["options"]["queryReplacement"])
+        self.assertIn("(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })(), ", ct["options"]["queryReplacement"])
         self.assertIn("escolheu_opcao: poupa, sinais: JSON.stringify(sinais), toque: direto, toque_cadastro: toqueCadastro,", p)
         for c in self.cfgs.values():
             self.assertEqual(c["textos"]["toque_sem_escrita"], "Não consegui concluir esse agendamento agora. Pode tocar de novo no horário?")
