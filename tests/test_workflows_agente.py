@@ -425,7 +425,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertNotEqual(prod["credenciais"]["chatmaster"], integ_cred := json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))["credenciais"]["chatmaster"])  # 159 e de outra conta
         integ = json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))
         self.assertEqual((integ["chatmaster"], integ["handoff"]["setor_id"]), ({"whatsapp_id": "160", "timeout_ms": 20000, "digitando_timeout_ms": 10000, "queue_id": "0", "user_id": "100", "etiquetas": {"confirmado": 0, "cancelado": 0}}, 78))
-        self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}} }", ler("workflows/shared/config.js"))
+        self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}}, funcionamento: {{BV:handoff.funcionamento}}, fechados: {{BV:convite.dias_sem_envio}} }", ler("workflows/shared/config.js"))
 
     def test_corrida_nao_repete_resposta(self):  # atendimentos de 2026-11-15: respostas duplicadas
         self.assertIn("bvCorrida(itens, hist)", ler("workflows/shared/agente.js")[ler("workflows/shared/agente.js").index("function bvSinaisTurno"):])  # 07/12: nos sinais do turno
@@ -452,7 +452,8 @@ class EntregarRajadaAgente(unittest.TestCase):
             self.assertEqual(j["nome"], "Jayme")
             self.assertLessEqual({"Jaime", "Jaimão"}, set(j["apelidos"]))  # 07/12 (175694): o apelido aciona as mesmas barreiras
         self.assertIn("humanos: {{BV:graces.barbeiros_humanos}}", ler("workflows/shared/config.js"))
-        self.assertIn("textos: { encaminhar_equipe: '{{BV:textos.encaminhar_equipe}}' }", ler("workflows/shared/config.js"))  # texto da transferencia chega a ferramenta
+        for k in ("encaminhar_equipe", "encaminhar_aberta", "encaminhar_fechada"):
+            self.assertIn(f"{k}: '{{{{BV:textos.{k}}}}}'", ler("workflows/shared/config.js"))  # texto da transferencia chega a ferramenta
 
     def test_sessao_comeca_na_mensagem_que_a_abriu(self):  # 2026-11-14: a 1a mensagem sumia do historico do turno seguinte
         q = self.nos["Sessao"]["parameters"]["query"]
@@ -1252,6 +1253,8 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
             self.assertEqual([c["ambiente"], c["agendamentosMaxDia"], c["testeLiberado"]], [amb, 3, False])
             self.assertEqual(c["recusaJanelaMin"], self.cfgs[amb]["conversa"]["janela_recencia_min"])  # a janela da recusa e a do Preparar
             self.assertEqual(c["handoff"]["setor_id"], self.cfgs[amb]["handoff"]["setor_id"])
+            self.assertEqual(c["handoff"]["funcionamento"], self.cfgs[amb]["handoff"]["funcionamento"])
+            self.assertEqual(c["textos"], {k: self.cfgs[amb]["textos"][k] for k in ("encaminhar_equipe", "encaminhar_aberta", "encaminhar_fechada")})
             self.assertEqual(c["graces"]["max_estagios"], self.cfgs[amb]["graces"]["max_estagios"])
             self.assertTrue(c["humanos"])  # clausula petrea: os barbeiros so da equipe chegam a todos os nos
 
