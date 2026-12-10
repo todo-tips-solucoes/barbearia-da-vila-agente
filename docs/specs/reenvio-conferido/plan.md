@@ -16,7 +16,7 @@ mesmo com a chave desligada: **sem a migração aplicada, a falha de envio e o n
 `ord >= N`, `WHERE $6::boolean`), parâmetros `$6` (chave), `$7` (reqs em JSON) e `$8` (validade). O N continua só em `$3` e em
 `$('Enviar N')`, então o molde segue idêntico nas quatro.
 
-## `workflows/bv-mensagens.json` (11 nós novos)
+## `workflows/bv-mensagens.json` (15 nós novos)
 
 `A cada reenvio` → `Ha reenvio?` (gate: chave e existência de pendente ou de linha encerrada para limpar) → `Estado da conexao` →
 `Conexao no ar` (reusa `bvAlertaConexao`) → `Reivindicar reenvios` (vence, descarta, limpa e reserva numa consulta) → `Montar reenvio` →
