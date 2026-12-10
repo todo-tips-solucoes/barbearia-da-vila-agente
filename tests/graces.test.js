@@ -1478,6 +1478,7 @@ console.log('graces.test.js motivos de transferencia ok');
     'queria horário pros meus netos', 'meu marido e meu filho, sexta à tarde', 'preciso de duas cadeiras amanhã', 'tem horário para os dois?',
     // D9 (10/12): "nos dois" sem acento e colega com "dele/dela"
     'nós dois, amanhã à tarde', 'meu filho e o amigo dele, sábado', 'pra nós dois', 'nós 2', 'nós dois amanhã à tarde', 'pra nós dois às 15h', 'meu filho e um amigo',
+    'nós dois queremos cortar amanhã', 'nós dois às 15h', 'nós dois podemos ir amanhã?', 'nós dois vamos cortar', 'nós dois mais tarde', 'nós dois juntos', 'Nós 3 queremos horário', 'nos dois queremos cortar amanhã', 'nos dois às 15h', 'meu filho e o amiguinho dele', 'meu filho e o colega dele', 'meu filho e o priminho', 'meu filho e o irmãozinho dele',
     'minha filha e a amiga dela', 'meu filho e o primo dele', 'meu filho e o irmão dele',
     'Oi! Queria marcar corte juvenil pro meu filho e o amigo dele amanhã à tarde, um corte pra cada, pode ser com qualquer barbeiro'];
   for (const fala of devem) {
@@ -1490,11 +1491,11 @@ console.log('graces.test.js motivos de transferencia ok');
     'quero remarcar os 3 agendamentos', 'pode cancelar os 3', 'nos 3 próximos sábados', 'quais os 3 primeiros dígitos?', 'os 3 serviços', 'pode ser às 3',
     'Queria marcar pro meu filho de 10 anos', 'Eu queria marcar pro meu filho', 'queria marcar pra mim um horário pro meu filho', 'meu filho e eu levo ele',
     'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou',
-    'nós dois vamos pensar', 'nós dois podemos ir amanhã?', 'eu e você', 'meu filho', 'pode ser nos dois dias', 'nos dois horários', 'nos dois primeiros horários',
+    'nos dois últimos horários', 'nos dois mesmos horários', 'pro meu filho e o irmão dele leva ele', 'meu filho e o irmão dele vai levar', 'pro meu sobrinho e o primo dele traz ele', 'meu filho e o amigo dele vai levar ele', 'eu e você', 'meu filho', 'pode ser nos dois dias', 'nos dois horários', 'nos dois primeiros horários',
     'nos 20 de dezembro', 'meu filho e a mãe dele', 'meu filho e o tio dele', 'meu filho e o avô dele', 'meu filho e o amigo vai levar', 'tenho um filho e uma filha', 'o amigo do meu filho'];
   // lacunas conhecidas (D9, 10/12), fixadas como estao: a prova nao dispara; quem decide e o modelo e a barreira so orienta.
   // Se a prova passar a cobrir, mover para `devem`
-  const lacunas = ['eu e um amigo, sábado', 'nós dois às 15h', 'nós dois queremos cortar amanhã', 'meu filho e os amigos dele', 'meu filho e o coleguinha dele'];
+  const lacunas = ['eu e um amigo, sábado', 'meu filho e os amigos dele', 'meu filho e o coleguinha dele'];
   for (const fala of [...nao, ...lacunas]) assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
   assert.equal(entrada({ operacao: 'horarios_livres', data: '2026-12-08', qualquer: true, texto_cliente: fPai }).cita_duas_pessoas, undefined); // so a transferencia le a prova
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', motivo: 'duas_pessoas', cita_duas_pessoas: true }, cfg).resultado.code, 'campo_desconhecido'); // derivado, nao entra de fora

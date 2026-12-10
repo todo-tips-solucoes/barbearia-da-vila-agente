@@ -291,7 +291,7 @@ const BVG_PAR_PLURAL = 'filh[oa]s|sobrinh[oa]s|net[oa]s|entead[oa]s|pais|irma[os
 const BVG_PAR = `(?:${BVG_PAR_BASE})`;
 const BVG_ART = '(?:(?:meu|minha|o|a|pr[oa]|para|d[oa])\\s+)';
 // colega que tambem corta (subconjunto de BVG_PAR_BASE): "o amigo dele" e a segunda pessoa; "o pai dele" e acompanhante
-const BVG_PAR_COLEGA = 'amig[oa]|prim[oa]|irma[os]?';
+const BVG_PAR_COLEGA = 'amig[oa]|amiguinh[oa]|colega|prim[oa]|priminh[oa]|irma[os]?|irmaozinh[oa]|irmazinh[oa]';
 const BVG_LEVA = 'leva|levo|traz|vai|vao|vem|veem';
 const BVG_NUM_EXT = 'dois|tres|quatro|cinco|seis';
 const BVG_NUM = `[2-9]|${BVG_NUM_EXT}`;
@@ -301,14 +301,17 @@ const BVG_DUAS_ESTENDIDA = [
   new RegExp(`\\b(?:pr[oa]s?|para|d[oa]s?)\\s+(?:(?:os|as|meus|minhas|dois|duas|[2-9])\\s+){0,2}(?:${BVG_PAR_PLURAL})\\b`),
   new RegExp(`(?<!\\b(?:tenho|tem|temos|tinha)\\s+(?:meus\\s+)?)\\b(?:dois|duas|tres|quatro|[2-9])\\s+(?:${BVG_PAR_PLURAL})\\b`), // "meus dois filhos" ("tenho dois filhos" nao e pedido)
   // par ligado por "e", "mais" ou "+", sem o acompanhante que leva ("meu filho e o pai dele vao la", "pro meu filho e minha esposa leva ele")
-  new RegExp(`\\b${BVG_ART}{0,2}${BVG_PAR}\\s*(?:\\b(?:e|mais)\\b|\\+)\\s*${BVG_ART}{0,3}(?:(?:uma?\\s+)?(?:${BVG_PAR_COLEGA})\\b(?!\\s+(?:${BVG_LEVA}))|${BVG_PAR}\\b(?!\\s+(?:dele|dela|${BVG_LEVA})))`),
-  // "nos N" (sem acento): depois de pra/para e o pronome; sozinho, so sem plural nem verbo em -mos logo a seguir ("nos dois horarios", "nos dois vamos")
-  new RegExp(`\\b(?:pr[ao]|para)\\s+${BVG_NOS_N}\\b|\\b${BVG_NOS_N}\\b(?!\\s+[a-z]+s\\b)`),
+  new RegExp(`\\b${BVG_ART}{0,2}${BVG_PAR}\\s*(?:\\b(?:e|mais)\\b|\\+)\\s*${BVG_ART}{0,3}(?:(?:uma?\\s+)?(?:${BVG_PAR_COLEGA})\\b(?!\\s+(?:del[ea]\\s+)?(?:${BVG_LEVA}))|${BVG_PAR}\\b(?!\\s+(?:dele|dela|${BVG_LEVA})))`),
+  // "nos N" (sem acento, pode ser a contracao): depois de pra/para e o pronome; sozinho, so sem plural logo a seguir ("nos dois horarios"); verbo em -mos, "as/mais/depois/antes/juntos" liberam. "nós N" com acento: BVG_NOS_ACENTO
+  new RegExp(`\\b(?:pr[ao]|para)\\s+${BVG_NOS_N}\\b|\\b${BVG_NOS_N}\\b(?!\\s+(?!(?:as|mais|depois|antes|juntos|[a-z]+(?<!proxi|ulti|mes|pri)mos)\\b)[a-z]+s\\b)`),
   // "pras 3" e a hora: so "pros N" e "para os N"
   new RegExp(`\\b(?:${BVG_NUM}|duas)\\s+(?:cadeiras|pessoas)\\b|\\b(?:pros|para\\s+os)\\s+(?:${BVG_NUM})(?=\\s*(?:[,.!?;:]|$))|\\bsomos\\s+(?:${BVG_NUM})\\b|\\b(?:para|pra)\\s+(?:${BVG_NUM_EXT})(?=\\s*(?:[,.!?;:]|$))`),
   /\bfilh[oa]\s+de\s+\d+(?:\s+anos?)?\s+e\s+(?:o|a)\s+de\s+\d+/]; // "meu filho de 8 e o de 12"
 const BVG_PARENTE_ESTENDIDO = new RegExp(`\\b(?:meu|minha)\\s+${BVG_PAR}\\b`); // so junto de quem escreve
+// "nós" com acento e sempre o pronome (o acento some em bvgNomeNorm, por isso a prova olha o texto cru)
+const BVG_NOS_ACENTO = /(?:^|[^\p{L}])nós\s+(?:[2-9]|dois|duas|tres|três|quatro|cinco|seis)(?![\p{L}\d])/u;
 const bvgCitaDuasPessoas = (t) => {
+  if (BVG_NOS_ACENTO.test(String(t || '').slice(0, 600).toLowerCase().normalize('NFC'))) return true;
   const n = bvgNomeNorm(String(t || '').slice(0, 600));
   return (BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n)) || BVG_DUAS_ESTENDIDA.some((re) => re.test(n)) || (BVG_PARENTE_ESTENDIDO.test(n) && new RegExp(BVG_TITULAR_EU).test(n));
 };
