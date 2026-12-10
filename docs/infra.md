@@ -25,7 +25,7 @@ Recriado pelo repo, sem copiar segredos da origem: banco `barbearia_vila_teste` 
 | Credencial OpenAI | `tVRedGvpa2XF0gX1` |
 | Credencial OpenAI do TESTE (chave própria, owner 2026-11-18) | `zm8LmmbPm1BzU4ym` |
 | Credencial Graces | `lSsJYIq9jbpkmYlr` |
-| Credencial Chat Master (TESTE, conexao 145) | `Gt9C67GDkOEnB4BZ` |
+| Credencial Chat Master (TESTE, conexao 160; ate 12/2026 a 145, que deixou de existir na conta) | `Gt9C67GDkOEnB4BZ` |
 | `bv-verificacao` | `mAKBRCHQ1Bd78S7R` |
 | `bv-captura` | `KV66loTQW9KHtW86` |
 | `bv-recepcao` | `n2Dy8IyVnDHQ6KyF` |

@@ -110,7 +110,7 @@ class CodeNodes(unittest.TestCase):
         r = rodar("workflows/bv-mensagens.json", "Decidir", [ag], {"Reservar": [l]}, each=True)
         self.assertEqual((r["acao"], r["tipo_msg"]), ("enviar", "lista"))
         self.assertEqual([x["RowId"] for x in r["req"]["body"]["body"]["List"]], ["bvc:7:s", "bvc:7:n"])
-        self.assertEqual(r["req"]["body"]["whatsappId"], "145")
+        self.assertEqual(r["req"]["body"]["whatsappId"], "160")
         self.assertIn("quinta-feira (22/10)", r["texto"])
 
     def test_decidir_falha_da_graces_adia_e_nao_envia_as_cegas(self):
