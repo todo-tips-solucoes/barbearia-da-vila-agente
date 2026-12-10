@@ -4505,6 +4505,10 @@ console.log('graces.test.js segunda analise ok');
     const aberto = tr('2026-12-08T15:00:00Z'), fechado = tr('2026-12-08T01:30:00Z'); // terca 12:00 e segunda 22:30 (SP)
     assert.equal(aberto, `${CAB} Já já alguém te responde por aqui, tá?`, amb);
     assert.equal(fechado, `${CAB} A equipe te responde assim que a loja abrir.`, amb);
+    // relogio do turno (ctx.agora_ms) e feriado (convite.dias_sem_envio)
+    const cx = { ...cf, handoff: { ...c.handoff, fechados: c.convite.dias_sem_envio } };
+    assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), { pedido: {}, agora_ms: Date.parse('2026-12-08T01:30:00Z') }, cx).final.resultado.texto, fechado, amb);
+    assert.equal(g.bvGPlano(entrada({ operacao: 'transferir_atendimento' }), { pedido: {}, agora_ms: Date.parse('2026-12-25T15:00:00Z') }, cx).final.resultado.texto, fechado, amb); // feriado
     const ev = (texto) => ({ acao: 'from_internal', fromMe: true, queueId: c.handoff.setor_id, sender: '5500000000000', mensagem: { id: 1, body: texto } });
     for (const t of [aberto, fechado]) assert.equal(bvEquipe(ev(t), c.handoff.setor_id, c.textos.encaminhar_equipe, 1), null, amb); // eco do agente
     assert.ok(bvEquipe(ev('Oi, aqui é da equipe'), c.handoff.setor_id, c.textos.encaminhar_equipe, 1), amb); // fala de gente segue

@@ -115,6 +115,8 @@ class T(unittest.TestCase):
         self.assertTrue(vr.regras_encaminhar("producao", {"handoff": {}, "textos": txt}))
         self.assertTrue(erros(encaminhar_fechada="d'agua"))
         self.assertTrue(erros(encaminhar_aberta=""))
+        for ruim in ('diz "oi"', "barra \\ aqui", "duas\nlinhas"):
+            self.assertTrue(erros(encaminhar_equipe=ruim), ruim)
         self.assertTrue(vr.regras_encaminhar("producao", {"handoff": {"funcionamento": {"1": ["08:00", "22:00"]}}, "textos": {"encaminhar_equipe": "a"}}))
 
     def test_regras_do_habitual(self):  # barbeiro habitual pelos ultimos atendimentos, 26/11/2026

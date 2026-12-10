@@ -425,7 +425,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertNotEqual(prod["credenciais"]["chatmaster"], integ_cred := json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))["credenciais"]["chatmaster"])  # 159 e de outra conta
         integ = json.load(open(os.path.join(RAIZ, "config", "ambientes", "integracao.json"), encoding="utf-8"))
         self.assertEqual((integ["chatmaster"], integ["handoff"]["setor_id"]), ({"whatsapp_id": "145", "timeout_ms": 20000, "digitando_timeout_ms": 10000, "queue_id": "0", "user_id": "100", "etiquetas": {"confirmado": 0, "cancelado": 0}}, 78))
-        self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}}, funcionamento: {{BV:handoff.funcionamento}} }", ler("workflows/shared/config.js"))
+        self.assertIn("handoff: { setor_id: {{BV:handoff.setor_id}}, funcionamento: {{BV:handoff.funcionamento}}, fechados: {{BV:convite.dias_sem_envio}} }", ler("workflows/shared/config.js"))
 
     def test_corrida_nao_repete_resposta(self):  # atendimentos de 2026-11-15: respostas duplicadas
         self.assertIn("bvCorrida(itens, hist)", ler("workflows/shared/agente.js")[ler("workflows/shared/agente.js").index("function bvSinaisTurno"):])  # 07/12: nos sinais do turno

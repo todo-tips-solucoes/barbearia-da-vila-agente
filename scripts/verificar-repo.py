@@ -146,8 +146,8 @@ def regras_encaminhar(amb, c):
                 erros.append(f"{amb}: handoff.funcionamento[{d!r}] deve ser [abre, fecha] em HH:MM, com abre < fecha, e o dia de 1 a 7")
     for k in ("encaminhar_equipe", "encaminhar_aberta", "encaminhar_fechada"):
         v = c.get("textos", {}).get(k)
-        if not isinstance(v, str) or not v.strip() or "'" in v:
-            erros.append(f"{amb}: textos.{k} deve ser texto nao vazio e sem apostrofo")
+        if not isinstance(v, str) or not v.strip() or re.search(r"['\"\\\n\r]", v):
+            erros.append(f"{amb}: textos.{k} deve ser texto nao vazio, sem apostrofo, aspas, barra invertida nem quebra de linha")
     return erros
 
 

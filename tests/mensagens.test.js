@@ -906,6 +906,8 @@ console.log('mensagens.test.js toque em lista do sistema ok');
   assert.equal(aberta('2026-12-13T21:00:00Z'), false); // domingo 18:00
   assert.equal(aberta('2026-12-08T05:00:00Z'), false); // madrugada
   assert.equal(aberta('2026-12-09T15:00:00Z'), false); // quarta sem faixa = fechada
+  assert.equal(bvMLojaAberta(Date.parse('2026-12-08T15:00:00Z'), f, ['2026-12-08']), false); // terca 12:00 em data fechada (feriado)
+  assert.equal(bvMLojaAberta(Date.parse('2026-12-08T15:00:00Z'), f, ['2026-12-25']), true);
   assert.equal(bvMLojaAberta(Date.now(), undefined), true); // sem config = aberta
   assert.equal(bvMLojaAberta(NaN, f), true);
   console.log('mensagens.test.js loja aberta ok');

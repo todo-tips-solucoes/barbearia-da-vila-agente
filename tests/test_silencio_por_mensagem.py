@@ -5,6 +5,7 @@ import glob, json, os, subprocess, unittest, uuid
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMG = "postgres:17.10"
 H, A = 106, 107  # fila humana e fila do agente
+ABERTA = json.dumps({str(d): ["00:00", "24:00"] for d in range(1, 8)})  # loja aberta o dia todo (a faixa real vem da config)
 
 
 def _tem_imagem():
@@ -187,7 +188,7 @@ class SilencioPorMensagem(unittest.TestCase):
         self.sql("INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone='591'")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-f1','saida','texto','oi',now()-interval '80 min' FROM contatos")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'in-f1','entrada','texto','oi',now()-interval '75 min' FROM contatos")
-        l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True]).split("|")
+        l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, ABERTA, "[]"]).split("|")
         self.assertEqual(l[5], "f")  # marca fala nunca vira turno de retorno
 
     def test_vigia_vazao_com_cinco_segurados(self):
@@ -196,7 +197,7 @@ class SilencioPorMensagem(unittest.TestCase):
         self.sql("INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone IN ('566','567')")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-v'||id,'saida','texto','oi',now()-interval '80 min' FROM contatos")
         def rodada(flag):
-            out = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag])
+            out = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]"])
             return [l.split("|")[1] for l in out.splitlines()]
         com = rodada(True)  # os 5 segurados sem transferencia saem juntos; so 1 dos 2 com transferencia aberta (vira turno do agente)
         self.assertEqual(len(com), 6)
@@ -211,10 +212,26 @@ class SilencioPorMensagem(unittest.TestCase):
                 self.sql(f"INSERT INTO handoffs(contato_id,motivo) SELECT id,'x' FROM contatos WHERE telefone='{t}'")
             if fala:
                 self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-r{t}','saida','texto','oi',now()-interval '80 min' FROM contatos WHERE telefone='{t}'")
-            l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True]).split("|")
+            l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, ABERTA, "[]"]).split("|")
             self.assertEqual(l[5], "t" if retorna else "f", t)
             r = self.run_q("bv-vigia", "Gravar encerramento", [int(l[0]), 200, "cliente", H, False, "[]", retorna])  # mesmo retorna
             self.assertEqual(bool(r), retorna, t)
+
+    def test_vigia_nao_encerra_com_a_loja_fechada_agora_ou_ha_60_min(self):
+        # chamado parado ha 70 min; so encerra se a loja esta aberta agora E estava aberta 60 min atras (a equipe teve a hora dela)
+        self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('581',581,{H},'cliente',now()-interval '70 min')")
+        q = lambda func, fechados="[]": self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, json.dumps(func), fechados])
+        dias = lambda faixa: {str(d): faixa for d in range(1, 8)}
+        self.assertTrue(q(dias(["00:00", "24:00"])))  # aberta o dia todo: encerra
+        self.assertEqual(q(dias(["00:00", "00:01"])), "")  # fechada agora
+        self.assertEqual(q({}), "")  # dia sem faixa = fechada
+        hoje = self.sql("SELECT to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD')")
+        self.assertEqual(q(dias(["00:00", "24:00"]), json.dumps([hoje])), "")  # feriado
+        self.assertTrue(q(dias(["00:00", "24:00"]), json.dumps(["2000-01-01"])))
+        # abriu ha menos de 60 min: abre 30 min antes de agora (SP); o ponto de 60 min atras ainda estava fechado
+        ab = self.sql("SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo') - interval '30 min', 'HH24:MI')")
+        if ab < "23:30":  # evita a virada do dia no relogio do teste
+            self.assertEqual(q(dias([ab, "24:00"])), "")
 
 
 if __name__ == "__main__":

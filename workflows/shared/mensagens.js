@@ -348,11 +348,11 @@ function bvMLocal(iso, sep) {
 }
 
 // Loja aberta agora? func = { '1'..'7' (segunda..domingo): [abre, fecha] 'HH:mm' }; dia ausente = fechada; sem func = aberta (texto de sempre)
-// shortcut: feriado e faixa que cruza a meia-noite nao entram; upgrade: lista de datas fechadas
-function bvMLojaAberta(agoraMs, func) {
+// fechados: datas 'AAAA-MM-DD' sem expediente (convite.dias_sem_envio, feriados). shortcut: faixa que cruza a meia-noite nao entra
+function bvMLojaAberta(agoraMs, func, fechados) {
   if (!func || !Number.isFinite(new Date(agoraMs).getTime())) return true;
   const l = bvMLocal(agoraMs, 'T'), f = func[new Date(`${l}:00Z`).getUTCDay() || 7], h = l.slice(11);
-  return Array.isArray(f) && h >= f[0] && h < f[1];
+  return Array.isArray(f) && h >= f[0] && h < f[1] && !(fechados || []).includes(l.slice(0, 10));
 }
 
 // Sincronizacao com o modulo de Agendamentos do Chat Master (owner, 2026-11-15). A tabela mensagens_agendadas segue a fonte unica;
