@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { bvMProgramar, bvMLista, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar } = require('../workflows/shared/mensagens.js');
+const { bvMProgramar, bvMLista, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMToqueSistema, bvMReenvio, bvMReenvioNota } = require('../workflows/shared/mensagens.js');
 
 const cfg = { confirmacao_hora: '18:00', lembrete_antes_min: 120, pos_depois_min: 60, retentativas_min: [1, 5, 15], titulo_sim: 'Confirmo', titulo_nao: 'Não vou poder',
   wid: '145', botao: 'Responder', topo: 'Confirmação', reconciliacao_dias: 7 };
@@ -840,4 +840,41 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.strictEqual(bvMContatoNome('Carlos Mendes', '242273', []), null);
   assert.ok(bvMContatoNome('Carlos Mendes', '138449', null));
   console.log('mensagens.test.js nome do contato ok');
+}
+
+// Toque em lista do sistema (decisao do lembrete, convite): so o titulo exato, em texto; a recepcao ainda confere a ultima lista do contato
+{
+  const c = { titulo_agendar: 'Agendar horário', titulo_parar: 'Não receber mais' };
+  for (const t of ['Remarcar', 'Cancelar mesmo', 'Agendar horário', 'Não receber mais']) assert.equal(bvMToqueSistema({ tipo: 'texto', conteudo: ` ${t} ` }, c), t);
+  for (const m of [{ tipo: 'texto', conteudo: 'quero remarcar' }, { tipo: 'audio', conteudo: 'Remarcar' }, { tipo: 'texto', conteudo: '' }, null]) assert.equal(bvMToqueSistema(m, c), null);
+}
+console.log('mensagens.test.js toque em lista do sistema ok');
+{ // reenvio conferido (P10, I4): so envia depois de um GET que prova que a mensagem nao esta no chamado
+  const saida = { texto: 'Posso marcar\n sábado  às 9h?', desde: '2026-12-10T12:00:00.000Z' };
+  const msg = (o) => ({ fromMe: true, origemDoEnvio: 'api', mediaType: 'chat', createdAt: '2026-12-10T12:00:20.000Z', body: 'Posso marcar sábado às 9h?', aguardandoEnvio: false, ...o });
+  const acao = (l, s = saida) => bvMReenvio(s, { messages: l }).acao;
+  // sem GET (null, corpo fora do formato) nunca envia
+  for (const r of [null, undefined, {}, { messages: 'x' }, 'html']) assert.equal(bvMReenvio(saida, r).acao, 'sem_conferencia');
+  assert.equal(acao([]), 'enviar'); // GET feito e a mensagem nao esta la
+  assert.equal(acao([msg()]), 'ja_entregue'); // espacos e quebras normalizados
+  assert.equal(acao([msg({ aguardandoEnvio: true })]), 'ja_entregue'); // na fila do Chat Master (conexao fora): conta como aceita
+  // so casa mensagem da API: aparelho, painel e sistema nao
+  for (const o of ['app', 'agendamento', 'sistema', undefined, null]) assert.equal(acao([msg({ origemDoEnvio: o })]), 'enviar', String(o));
+  assert.equal(acao([msg({ fromMe: false })]), 'enviar'); // fala do cliente com o mesmo texto
+  assert.equal(acao([msg({ mediaType: 'internal' })]), 'enviar'); // nota interna que o cliente nunca viu
+  assert.equal(acao([msg({ createdAt: '2026-12-10T11:00:00.000Z' })]), 'enviar'); // igual, mas de antes do turno
+  assert.equal(acao([msg({ createdAt: null })]), 'ja_entregue'); // data ilegivel: na duvida, nao duplica
+  assert.equal(acao([msg({ body: 'outra coisa' })]), 'enviar');
+  // lista: o texto da pergunta fica em interativo.texto
+  assert.equal(acao([msg({ body: '', interativo: { texto: 'Posso marcar sábado às 9h?', opcoes: [{ titulo: '09:00' }] } })]), 'ja_entregue');
+  assert.equal(acao([null, msg()]), 'ja_entregue'); // entrada nula na lista nao quebra
+  // nota interna: uma por chamado e turno, na ordem das posicoes, so texto do agente; sem chamado nao ha nota
+  const n = bvMReenvioNota([{ ticket_id: '9', turno_id: 't', posicao: 2, texto: 'B' }, { ticket_id: 9, turno_id: 't', posicao: 1, texto: 'A' },
+    { ticket_id: null, turno_id: 'u', posicao: 1, texto: 'C' }, { ticket_id: '0', turno_id: 'v', posicao: 1, texto: 'D' }]);
+  assert.equal(n.length, 1);
+  assert.equal(n[0].ticketId, '9');
+  assert.match(n[0].body, /- A\n- B$/);
+  assert.deepEqual(bvMReenvioNota([]), []);
+  assert.deepEqual(bvMReenvioNota(undefined), []);
+  console.log('mensagens.test.js reenvio conferido ok');
 }
