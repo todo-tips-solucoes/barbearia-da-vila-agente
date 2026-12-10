@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { bvAlertaConexao, bvAlertaDecidir, bvAlertaFiltrar } = require('../workflows/shared/alerta.js');
 
-const cfg = { rotulo: 'PROD', limiar: 3, janela_min: 10, repetir_min: 60 };
+const cfg = { rotulo: 'PROD', limiar: 3, reserva_limiar: 5, janela_min: 10, repetir_min: 60 };
 assert.equal(bvAlertaDecidir(null, cfg)[0].tipo, 'postgres');
 assert.match(bvAlertaDecidir(null, cfg)[0].texto, /PROD.*Postgres/);
 assert.deepEqual(bvAlertaDecidir(2, cfg), []);
@@ -30,6 +30,19 @@ assert.match(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 2, escrita: 1 })[
 assert.deepEqual(bvAlertaDecidir(2, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }), []);
 assert.deepEqual(bvAlertaDecidir(3, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }).map((a) => a.tipo), ['agente']);
 assert.deepEqual(bvAlertaDecidir(0, cfgE, 'DISCONNECTED', 0, { total: 5, escrita: 5 }).map((a) => a.tipo), ['whatsapp']); // queda da conexao: um alerta so
+// modelo de reserva em uso sustentado (10/12): 5 turnos na janela avisam; 4, ausente ou consulta falha nao; o tipo e proprio e tambem sai com o alerta de falhas
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }, 5).map((a) => [a.tipo, a.reserva]), [['modelo_reserva', false]]);
+assert.match(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, null, '7')[0].texto, /PROD.*7 turno\(s\).*modelo de reserva.*60 min/);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, { total: 0, escrita: 0 }, 4), []);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, null, undefined), []);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, null, null), []);
+assert.deepEqual(bvAlertaDecidir(3, cfgE, 'CONNECTED', 0, null, 9).map((a) => a.tipo), ['agente', 'modelo_reserva']);
+assert.deepEqual(bvAlertaDecidir(0, cfgE, 'DISCONNECTED', 0, null, 9).map((a) => [a.tipo, a.reserva]), [['whatsapp', true], ['modelo_reserva', true]]);
+{ // no maximo um aviso por repetir_min; a folga de 1 min deixa o aviso da rodada seguinte a 60 min sair
+  const e3 = {};
+  const al = (m) => bvAlertaFiltrar(bvAlertaDecidir(0, cfgE, 'CONNECTED', 0, null, 6), e3, t0 + m * 60000 + (m === 10 ? 900 : 0), cfgE, 'CONNECTED').length;
+  assert.deepEqual([10, 20, 60, 70].map(al), [1, 0, 0, 1]);
+}
 // linha do tempo (rodada a cada 10 min, janela de contagem = repetir_min como o Checar banco): falha de envio que cai 10 a 60 min depois
 // de um alerta nao se perde; ela sai na primeira rodada em que o alerta anterior ja pode repetir
 {

@@ -124,6 +124,8 @@ class Alerta(unittest.TestCase):  # 3.6
         # os tipos que ja existiam: falhas do agente, Postgres com erro (sem contagem de lembretes) e conexao fora (um por queda, pela reserva)
         self.assertEqual(self.decidir({"falhas": 3, "lembretes": 0}, {})[0], [("agente", False)])
         self.assertEqual(self.decidir({"falhas": 2, "lembretes": 1}, {})[0], [("lembrete", False)])
+        self.assertEqual(self.decidir({"falhas": 0, "lembretes": 0, "reservas": 5}, {})[0], [("modelo_reserva", False)])  # modelo de reserva em uso sustentado (10/12)
+        self.assertEqual(self.decidir({"falhas": 0, "lembretes": 0, "reservas": 4}, {})[0], [])
         self.assertEqual(self.decidir({"error": "connection refused"}, {})[0], [("postgres", False)])
         tipos, est = self.decidir({"falhas": 0, "lembretes": 4}, {}, "DISCONNECTED")
         self.assertEqual(tipos, [("whatsapp", True)])  # com a conexao fora o lembrete nao alerta junto
