@@ -353,7 +353,7 @@ class BvGraces(unittest.TestCase):
     def test_logica_pura_em_node(self):
         if not shutil.which("node"):
             self.skipTest("node ausente")
-        for t in ("agente.test.js", "graces.test.js"):
+        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js"):
             r = subprocess.run(["node", os.path.join(RAIZ, "tests", t)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
 
@@ -1436,6 +1436,9 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertEqual([c["graces"]["confirma_ate_dias"] for c in self.cfgs.values()], [3, 3])
         self.assertEqual(ler("workflows/shared/config.js").count("confirmaAteDias: {{BV:graces.confirma_ate_dias}},"), 1)
         self.assertEqual(ler("workflows/shared/graces.js").count("cfg.confirmaAteDias"), 1)
+        # "Outro dia com ele" busca os proximos dias (owner, 10/12): a chave vem da config, lida num lugar so (config.js -> bvgDiasAdiante)
+        self.assertEqual([c["graces"]["outro_dia_dias"] for c in self.cfgs.values()], [6, 6])
+        self.assertEqual(ler("workflows/shared/config.js").count("outro_dia_dias: {{BV:graces.outro_dia_dias}}"), 1)
         p = self.nos["Preparar"]["parameters"]["jsCode"]
         self.assertIn("const direto = '{{BV:graces.agendar_no_toque}}' === 'True' && !retorno && pedT.idCliente && !(pedT.ultimo || {}).humano ? bvToqueDireto(itens, rec.opcoes, hist) : '';", p)
         # 07/12: sem cadastro, a prova vai so ao Concluir turno, que a guarda no pedido para o agendar depois do cadastro
