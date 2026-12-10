@@ -57,6 +57,7 @@ SEGREDOS = ("CHATMASTER_TOKEN_TESTE", "OPENAI_API_KEY", "OPENAI_API_KEY_TESTE", 
 # (dec: evita colisao e limpeza cruzada entre os dois smokes; >= 520 e o telefone do cliente de teste)
 CONTATOS_LIVRES = [*range(510, 520), *range(490, 500), *range(480, 490), *range(470, 480)]
 FILA_HUMANA = sa.CFG["handoff"]["setor_id"]
+FILA_AGENTE = 1  # a mesma que o smoke-agente.evento() usa para o chamado do agente
 FILA_AGENDA = 520
 # R58 (nome do contato, D5): contato simulado da conta do Chat Master do TESTE, criado na medicao da F2 (07/12; a API nao apaga contato).
 # O id dele e o unico de teste.contato_nome_ids: o TESTE nao troca o nome de nenhum outro contato.
@@ -327,26 +328,29 @@ def _esperar(consulta, limite, passo_s=3):
     return ""
 
 
-def equipe(ex, n, texto, parar):
-    """Uma pessoa da equipe responde pela mesma conversa (evento from_internal na fila humana); o agente nao e chamado."""
+def equipe(ex, n, texto, parar, aparelho=False):
+    """Uma pessoa da equipe responde pela mesma conversa (evento from_internal na fila humana); o agente nao e chamado.
+    aparelho (P9, R71): a fala sai do celular da loja (fromApp) com o chamado ainda na fila do agente, sem passar pela fila humana."""
     if parar.is_set():
         raise Interrompido()
     b = json.load(open(os.path.join(RAIZ, "tests", "fixtures", "chatmaster", "evento-03.json"), encoding="utf-8"))["body"]
     ident = int(time.time() * 1000)
-    b.update(sender=sa.tel(n), token_origin=sa.TOKEN, queueId=FILA_HUMANA)
-    b["mensagem"].update(body=texto, id=ident, queueId=FILA_HUMANA)
+    fila = FILA_AGENTE if aparelho else FILA_HUMANA
+    b.update(sender=sa.tel(n), token_origin=sa.TOKEN, queueId=fila)
+    b["mensagem"].update(body=texto, id=ident, queueId=fila, **({"fromApp": True} if aparelho else {}))
     s, _ = sa.post(b)
     if s != 200 or not _esperar(f"SELECT 1 FROM mensagens WHERE contato_id={sa.cid(n)} AND mensagem_id_canal = 'equipe-{ident}';", 20):
         raise InfraTurno(f"mensagem da equipe nao foi registrada (HTTP {s})")
-    passo(ex, "Equipe (uma pessoa da loja, pela mesma conversa)", texto)
+    passo(ex, "Equipe (uma pessoa da loja, " + ("pelo aparelho, com o chamado na fila do agente" if aparelho else "pela mesma conversa") + ")", texto)
 
 
-def na_fila_humana(ex, n, texto, parar):
-    """Fala do cliente com a conversa na fila da equipe: o agente tem de ficar calado (falha deterministica se responder)."""
+def na_fila_humana(ex, n, texto, parar, fila=FILA_HUMANA):
+    """Fala do cliente com a conversa na fila da equipe: o agente tem de ficar calado (falha deterministica se responder).
+    fila = FILA_AGENTE (P9, R71): o chamado segue na fila do agente no evento, e quem segura o contato e a fala da equipe."""
     if parar.is_set():
         raise Interrompido()
     ev = sa.evento(n, texto)
-    ev["queueId"] = FILA_HUMANA
+    ev["queueId"] = fila
     t = sa.turno(n, ev, limite=SEM_SAIDA_S)
     if t is None or t.get("http") or t["estado"] != "concluido":
         raise InfraTurno("turno na fila humana nao terminou")
@@ -570,6 +574,10 @@ def executar(r, n, orc, parar, referencia=""):
                 equipe(ex, n, fala["equipe"], parar)
             elif isinstance(fala, dict) and "fila_humana" in fala:
                 na_fila_humana(ex, n, fala["fila_humana"], parar)
+            elif isinstance(fala, dict) and "equipe_aparelho" in fala:
+                equipe(ex, n, fala["equipe_aparelho"], parar, aparelho=True)
+            elif isinstance(fala, dict) and "cliente_calado" in fala:
+                na_fila_humana(ex, n, fala["cliente_calado"], parar, fila=FILA_AGENTE)
             elif isinstance(fala, dict) and "passar_minutos" in fala:
                 passar_minutos(ex, n, fala["passar_minutos"], parar)
             elif isinstance(fala, dict) and "passar_horas" in fala:

@@ -762,9 +762,9 @@ class FilaHumana(unittest.TestCase):
     def test_recepcao_guarda_a_fila_e_a_mensagem_da_equipe(self):
         nos, con = self.nos("workflows/bv-recepcao.json")
         up = nos["Upsert contato"]["parameters"]
-        self.assertIn("fila_id = $4::int", up["query"])
-        self.assertTrue(up["options"]["queryReplacement"].endswith("msg.filaId ?? null, {{BV:handoff.setor_id}}] }}"))
-        self.assertIn('bvEquipe(ev.body, {{BV:handoff.setor_id}}, "{{BV:textos.encaminhar_equipe}}", {{BV:chatmaster.user_id}})', nos["Normalizar"]["parameters"]["jsCode"])
+        self.assertIn("ELSE $4::int END", up["query"])
+        self.assertTrue(up["options"]["queryReplacement"].endswith("msg.filaId ?? null, {{BV:handoff.setor_id}}, '{{BV:handoff.silencio_por_mensagem}}' === 'True'] }}"))
+        self.assertIn('bvEquipe(ev.body, {{BV:handoff.setor_id}}, "{{BV:textos.encaminhar_equipe}}", {{BV:chatmaster.user_id}}, \'{{BV:handoff.silencio_por_mensagem}}\' === \'True\')', nos["Normalizar"]["parameters"]["jsCode"])
         # chamado assumido por um atendente vale como fila humana (owner, 2026-11-25): o no passa a fila humana e o usuario do agente
         self.assertIn("bvNormalizar(ev, { filaHumana: {{BV:handoff.setor_id}}, usuarioAgente: {{BV:chatmaster.user_id}}, maxKb:", nos["Normalizar"]["parameters"]["jsCode"])
         self.assertEqual(con["Responder 200 descartada"], [["Registrar equipe"]])
@@ -775,6 +775,12 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("a.canal_texto = $4::text", q)  # eco de lembrete agendado nao conta como resposta da equipe
         self.assertEqual(q.count("("), q.count(")"))
         self.assertTrue(nos["Registrar equipe"]["alwaysOutputData"])
+        # P9 (D13): fala de gente em qualquer fila segura o contato; a fila so e marcada se a mensagem entrou; trava de 5 s do aparelho
+        self.assertIn("RETURNING 1 AS gravada", q)
+        self.assertIn("(NOT $6::boolean OR id IN (SELECT contato_id FROM ins))", q)
+        self.assertIn("e.direcao = 'entrada' AND e.criado_em > now() - interval '5 seconds'", q)
+        self.assertIn("'gravacao', 'ausencia_por_tempo'", q)  # sem texto: so o motivo
+        self.assertTrue(nos["Registrar equipe"]["parameters"]["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', e.aparelho === true]; })() }}"))
 
     def test_agente_calado_na_fila_humana(self):
         nos, _ = self.nos("workflows/sub/entregar-rajada.json")
@@ -804,8 +810,10 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("~ '(vou|vamos) (ver|verificar|conferir|checar|olhar|confirmar|consultar)|j[aá] te |te retorn|te aviso|um moment|um instant|um minut|aguarde|j[aá] volto' OR (coalesce(m.conteudo, '') ~ '[?]' AND coalesce(m.conteudo, '') !~* '[0-9]{1,2} ?(h|:[0-9]{2})')) AS pendente", p["query"])  # pergunta com horario e proposta ("Pode ser às 12h40?"), nao pendencia (25/11)
         # por rodada: 1 encerramento com o cliente por ultimo (pode virar turno do agente, e a guarda de concorrencia do Montar
         # retorno nao pode envelhecer esperando os turnos dos outros) e ate 5 dos demais, que so encerram
-        self.assertIn("row_number() OVER (PARTITION BY coalesce(c.fila_ultima_de, '') = 'cliente' ORDER BY c.fila_interacao_em) AS ordem", p["query"])
-        self.assertTrue(p["query"].endswith(") z WHERE z.ordem <= CASE WHEN z.ultima_de = 'cliente' THEN 1 ELSE 5 END ORDER BY z.ordem"))
+        # P9 (10/12): so conta como "retorno" o cliente por ultimo com transferencia aberta (com a chave desligada, todo cliente por ultimo)
+        self.assertIn("row_number() OVER (PARTITION BY r.retorna ORDER BY c.fila_interacao_em) AS ordem, r.retorna", p["query"])
+        self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR EXISTS (SELECT 1 FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto'))) AS retorna", p["query"])
+        self.assertTrue(p["query"].endswith(") z WHERE z.ordem <= CASE WHEN z.retorna THEN 1 ELSE 5 END ORDER BY z.ordem"))
         self.assertIn("m.mensagem_id_canal LIKE 'equipe-%' AND m.criado_em > now() - interval '24 hours' ORDER BY m.criado_em DESC LIMIT 1) e ON true", p["query"])
         self.assertIn("m.direcao = 'entrada' AND m.criado_em > e.em ORDER BY m.criado_em DESC LIMIT 7", p["query"])
         self.assertIn("length(coalesce(m.conteudo, '')) <= 80 AND coalesce(m.conteudo, '') !~ '[?0-9@]'", p["query"])  # texto longo, pergunta, numero, e-mail e midia viram "?": nao viajam pela execucao
@@ -848,6 +856,10 @@ class FilaHumana(unittest.TestCase):
                          ["each", True, "continueRegularOutput", "{{BV:workflows_sub.entregar_rajada}}"])  # um turno por contato, um por vez; a falha de um nao derruba os outros
         self.assertIn("{{BV:INCLUDE:shared/mensagens.js}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertIn("'{{BV:handoff.encerrar_ativo}}' === 'True'", p["options"]["queryReplacement"])
+        for n in ("Filas paradas", "Gravar encerramento"):
+            self.assertTrue(nos[n]["parameters"]["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True'] }}"), n)
+        # P9: so o encerramento de uma transferencia aberta devolve o turno de retorno (contato segurado so pela fala da equipe fecha calado)
+        self.assertIn("AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM hf))", g["query"])
         self.assertEqual(nos["Encerrar atendimento"]["parameters"]["url"], "https://api.chatmasterveloz.com/api/tickets/updateAPI")
         self.assertIn("status: 'closed'", nos["Encerrar atendimento"]["parameters"]["jsonBody"])
         for n in ("Filas paradas", "Gravar encerramento"):
@@ -860,6 +872,7 @@ class FilaHumana(unittest.TestCase):
             self.assertEqual([c["handoff"]["encerrar_ativo"], c["handoff"]["encerrar_apos_min"], c["handoff"]["encerrar_so_respondido"]], [ativo, 60, False])
             self.assertNotIn("fila_sem_resposta", c["textos"])  # owner, 2026-11-25
             self.assertEqual([c["retomada"]["resposta_max_min"], c["retomada"]["apos_min_urgente"]], [720, 20])
+            self.assertIs(c["handoff"]["silencio_por_mensagem"], amb == "integracao")  # P9 (D13): ligada so no TESTE, para a prova
 
     def test_lembrete_recem_enviado_vale_como_enviado(self):
         # a regra mora numa funcao SQL (migracao 0018, revisao de 17/11); nenhuma consulta a copia

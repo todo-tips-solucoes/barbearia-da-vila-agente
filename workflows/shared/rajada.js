@@ -25,11 +25,15 @@ function bvEncerradoSemToken(b) { return !!b && typeof b === 'object' && b.acao 
 // encaminhamento do proprio agente chega como eco ja na fila humana: nao conta como resposta da equipe.
 // Fora da fila humana so conta o chamado assumido, e so a mensagem escrita por gente (painel: userId; aparelho: fromApp): o eco
 // de uma resposta do agente que saiu enquanto alguem assumia nao vira fala da equipe.
-function bvEquipe(b, filaHumana, textoAgente, usuarioAgente) { // ticket: chamadoId do evento (e ele que o vigia encerra)
+// Fala de gente em qualquer fila (owner, 2026-12-10, D13; `handoff.silencio_por_mensagem`): com `qualquerFila`, a mensagem do aparelho ou do
+// painel conta mesmo com o chamado na fila do agente (so o eco do proprio agente, sem fromApp nem userId de gente, continua de fora), e
+// `aparelho` marca a que veio do celular da loja fora da fila humana, a unica que a trava de 5 s do `Registrar equipe` examina.
+function bvEquipe(b, filaHumana, textoAgente, usuarioAgente, qualquerFila) { // ticket: chamadoId do evento (e ele que o vigia encerra)
   if (!b || b.acao !== 'from_internal' || b.fromMe !== true) return null;
   const m = b.mensagem && !Array.isArray(b.mensagem) && typeof b.mensagem === 'object' ? b.mensagem : null;
   const deGente = !!m && (m.fromApp === true || (Number.isInteger(m.userId) && m.userId > 0 && m.userId !== Number(usuarioAgente)));
-  if (bvFila(b) !== Number(filaHumana) && !(bvAssumido(b, usuarioAgente) && deGente)) return null;
+  const foraDaFila = bvFila(b) !== Number(filaHumana);
+  if (foraDaFila && !(deGente && (qualquerFila === true || bvAssumido(b, usuarioAgente)))) return null;
   if (!m || typeof b.sender !== 'string' || !b.sender || b.isGroup === true) return null;
   let texto = typeof m.body === 'string' && m.body.trim() ? m.body.slice(0, 4000) : null;
   // Midia da equipe: o body traz o nome do arquivo ("<uuid>_<n>.mp3"), que entrava no historico como se fosse a fala (17/11).
@@ -43,7 +47,7 @@ function bvEquipe(b, filaHumana, textoAgente, usuarioAgente) { // ticket: chamad
   // eco de lista enviada pela API (lembrete de 24 h, decisao de remarcar/cancelar): o painel a registra como "MENU ENVIADO ..." e, com o
   // contato na fila humana, ela virava fala da equipe e renovava o prazo do vigia (revisao de 27/11)
   if (texto && /^MENU ENVIADO\b/.test(texto)) return null;
-  return { telefone: b.sender, fila: Number(filaHumana), id: m.id === undefined || m.id === null ? null : String(m.id), texto, ticket: /^\d+$/.test(String(b.chamadoId)) ? Number(b.chamadoId) : null };
+  return { telefone: b.sender, fila: Number(filaHumana), id: m.id === undefined || m.id === null ? null : String(m.id), texto, ticket: /^\d+$/.test(String(b.chamadoId)) ? Number(b.chamadoId) : null, ...(qualquerFila === true && foraDaFila && m.fromApp === true ? { aparelho: true } : {}) };
 }
 
 function bvNormalizar(evento, opcoes) {
