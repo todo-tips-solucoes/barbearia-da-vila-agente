@@ -8,7 +8,14 @@ nenhum nó novo no `entregar-rajada` (só a consulta dos quatro `Falha envio N` 
 `saidas_pendentes`: uma linha por saída (`turno_id`, `posicao`, `tipo`, `texto`, `lista`, `envio` = `{path, body}` pronto, `desde`,
 `validade_em`, `situacao`, `tentativas`, `reservada_em`, `criada_em`, `encerrada_em`). `UNIQUE (turno_id, posicao)`; `CHECK` amarra
 `situacao = 'pendente'` a `encerrada_em IS NULL`. Idempotente e só aditiva. O `entregar-rajada` e o `bv-mensagens` referenciam a tabela
-mesmo com a chave desligada: **sem a migração aplicada, a falha de envio e o novo gatilho dão erro de SQL**.
+mesmo com a chave desligada: **sem a migração aplicada, a falha de envio e o novo gatilho dão erro de SQL**. O efeito real: o `Falha envio N` é uma instrução só (P3 + INSERT), então sem a 0021 ela falha inteira, a proposta fica `pendente` (o "sim" a um resumo nunca visto executa de novo), o `Concluir falhou` não roda e o alerta `envio` não sai. O deploy não confere `schema_migrations`: o owner confere a 0021 antes de publicar `entregar-rajada` e `bv-mensagens` (separar o INSERT em nó próprio criaria quatro nós no `entregar-rajada`; fica para decisão do owner).
+
+## Carência, handoff e retenção (revisão adversarial)
+
+- `reenvio.espera_s` (60): a saída só é reivindicada depois dessa idade, e o POST do reenvio sem resposta mantém `reservada_em` (a `reserva_min` vale como carência antes de nova conferência): o Chat Master pode entregar tarde e o GET não mostraria a mensagem ainda.
+- Fechar o turno também marca como processadas as entradas pendentes até `desde` (`p` no `Gravar reenvio`), como o `Concluir turno`: a mensagem já respondida não volta ao modelo e o toque na lista reenviada vira toque direto.
+- Vencimento e limpeza correm fora da chave (`Ha reenvio?` sem `reenvio.ativo`); a chave só governa a reivindicação.
+- `alerta` `reenvio` tem o `!fora &&` dos demais; o texto não promete a nota interna.
 
 ## `workflows/sub/entregar-rajada.json`
 

@@ -1007,14 +1007,14 @@ class ReenvioConferido(CodeNodes):
             self.assertEqual(c["reenvio"]["validade_min"], 5)
             self.assertEqual(c["alerta"]["reenvio_vencido_limiar"], 1)
         q = self.nos["Ha reenvio?"]["parameters"]["query"]
-        self.assertIn("WHERE $1::boolean AND", q)  # chave desligada: nenhuma linha, e o resto do ramo nem roda
+        self.assertNotIn("$1::boolean", q)  # vencimento e limpeza correm com a chave desligada; so a reivindicacao depende dela
         self.assertTrue(q.endswith("HAVING count(*) > 0"))
-        self.assertIn("'{{BV:reenvio.ativo}}' === 'True'", self.nos["Ha reenvio?"]["parameters"]["options"]["queryReplacement"])
+        self.assertIn("'{{BV:reenvio.ativo}}' === 'True'", self.nos["Reivindicar reenvios"]["parameters"]["options"]["queryReplacement"])
 
     def test_reivindicacao_reserva_e_conexao_antes_da_tentativa(self):
         q = self.nos["Reivindicar reenvios"]["parameters"]["query"]
         # estado da conexao lido antes: fora do ar nao reivindica (nao gasta tentativa), so vence
-        self.assertIn("WHERE $1::boolean AND s.situacao = 'pendente' AND s.validade_em > now() AND s.tentativas < $2::int", q)
+        self.assertIn("WHERE $1::boolean AND s.situacao = 'pendente' AND s.validade_em > now() AND s.criada_em <= now() - make_interval(secs => $6::int) AND s.tentativas < $2::int", q)
         # reserva gravada na reivindicacao, sem corrida entre instancias
         self.assertIn("FOR UPDATE OF s SKIP LOCKED", q)
         self.assertIn("SET reservada_em = now(), tentativas = s.tentativas + 1", q)
@@ -1028,7 +1028,8 @@ class ReenvioConferido(CodeNodes):
         self.assertIn("DELETE FROM saidas_pendentes WHERE situacao <> 'pendente' AND encerrada_em < now() - make_interval(days => $5::int)", q)
         self.assertNotIn("INSERT INTO mensagens", q)
         # as quatro consultas leem o estado so pelos parametros (sem texto de cliente em lugar nenhum)
-        self.assertEqual(self.nos["Reivindicar reenvios"]["parameters"]["options"]["queryReplacement"].count("{{BV:reenvio."), 4)
+        self.assertEqual(self.nos["Reivindicar reenvios"]["parameters"]["options"]["queryReplacement"].count("{{BV:reenvio."), 6)
+        self.assertIn("s.criada_em <= now() - make_interval(secs => $6::int)", q)  # carencia: o Chat Master pode entregar tarde
 
     def test_conexao_no_ar_reusa_o_alerta(self):
         js = lambda r: rodar("workflows/bv-mensagens.json", "Conexao no ar", [r])[0]["conectada"]
@@ -1082,6 +1083,10 @@ class ReenvioConferido(CodeNodes):
         ent = json.load(open(os.path.join(RAIZ, "workflows", "sub", "entregar-rajada.json"), encoding="utf-8"))
         ct = next(n for n in ent["nodes"] if n["name"] == "Concluir falhou")["parameters"]["query"]
         self.assertIn("ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now()", ct)
+        # fecha as entradas do turno (processada_em), como o Concluir turno: a mensagem ja respondida nao volta ao modelo
+        self.assertIn("p AS (UPDATE mensagens SET processada_em = now() WHERE contato_id = (SELECT contato_id FROM t) AND direcao = 'entrada' AND processada_em IS NULL AND criado_em <= (SELECT desde FROM u)", q)
+        # sem resposta do POST: a reserva fica (carencia antes de conferir de novo)
+        self.assertIn("reservada_em = CASE WHEN $3::text = 'SEM_RESPOSTA' THEN s.reservada_em ELSE NULL END", q)
         usados = sorted({int(x) for x in re.findall(r"\$(\d+)", q)})
         self.assertEqual(usados, [1, 2, 3, 4])
 

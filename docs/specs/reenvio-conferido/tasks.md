@@ -7,6 +7,8 @@
 - [x] Validade de 5 min: `reenvio_vencido`, nota interna e alerta pelo `bv-alerta`.
 - [x] Config (`reenvio.*`, `alerta.reenvio_vencido_limiar`) e `docs/infra.md`.
 - [x] Testes (js e python).
+- [ ] **Sessão principal, TESTE:** a mensagem aceita mas ainda não entregue já aparece no GET do chamado? Medir antes de reduzir `reenvio.espera_s`. E, depois de um reenvio, a mensagem seguinte do cliente chega sozinha no turno e o toque na lista reenviada agenda direto.
+- [ ] **Owner:** conferir a 0021 antes de publicar `entregar-rajada` e `bv-mensagens`; sem ela a falha de envio deixa a proposta `pendente` e o turno em andamento.
 - [ ] **Owner:** aplicar a 0021 em TESTE e em PROD antes do deploy (PROD precisa da tabela mesmo com a chave desligada).
 - [ ] **Sessão principal, TESTE:** medir de 6 a 8 vezes se o texto gravado pelo Chat Master (`body` / `interativo.texto` no GET) é igual ao
   enviado (texto e lista; acentos, quebras de linha, emoji, markdown). Se diferir, o `bvMReenvio` não casa e o reenvio duplica; ajustar a

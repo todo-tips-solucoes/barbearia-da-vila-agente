@@ -2,7 +2,7 @@
 -- Cada linha e uma mensagem do agente que o `Enviar N` do entregar-rajada nao conseguiu entregar (a falha e a primeira e as posicoes
 -- seguintes do turno, que nem foram tentadas). O bv-mensagens confere no Chat Master (GET das mensagens do chamado) antes de reenviar:
 -- o Chat Master nao tem chave contra mensagem duplicada. `desde` = inicio do turno (limite inferior da conferencia).
--- Contem o texto da resposta e o telefone (envio.body.number): linha encerrada sai do banco apos reenvio.retencao_dias.
+-- Contem o texto da resposta e o telefone (envio.body.number): linha encerrada sai do banco apos reenvio.retencao_dias (mesmo com a chave desligada).
 CREATE TABLE IF NOT EXISTS saidas_pendentes (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   contato_id bigint NOT NULL REFERENCES contatos(id) ON DELETE CASCADE,

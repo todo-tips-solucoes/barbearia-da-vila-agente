@@ -31,5 +31,7 @@ e não há chave contra mensagem duplicada; por isso vale "confere antes de reen
 
 - A proposta que o P3 levou a `substituida` não volta a `pendente`: um "sim" ao resumo reenviado não executa; o agente pergunta de novo.
   É o lado seguro (nada é gravado na agenda por um resumo que o cliente viu minutos depois).
+- O fechamento pelo reenvio não replica `pedido.toque_cadastro` nem os registros `sem_lastro` e `modelo_reserva` do `Concluir turno`; só estado do turno, relógio da conversa e `processada_em` das entradas.
+- Handoff: o reenvio não consulta o atendimento humano; a primeira fala da equipe gravada como `equipe-` descarta a pendente (janela estreita, aceita).
 - Mídia e outros tipos de saída (o agente só envia texto e lista).
 - Ligar em PROD: depende da medição no TESTE (tasks.md).

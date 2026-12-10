@@ -115,6 +115,7 @@ assert.equal(bvAlertaFiltrar(bvAlertaDecidir(null, cfg), est, t0 + 20 * 3600000,
   assert.equal(a[0].tipo, 'reenvio');
   assert.match(a[0].texto, /PROD.*2 resposta\(s\).*não foram entregues nem reenviadas/);
   assert.ok(!/cliente|telefone|\d{8}/i.test(a[0].texto.replace(/2|60/g, ''))); // so numeros: nenhum texto de conversa
+  assert.deepEqual(bvAlertaDecidir(0, c2, 'DISCONNECTED', 0, null, null, 2).map((x) => x.tipo), ['whatsapp']); // conexao fora: um alerta so
   // repete so depois de repetir_min (menos 1 min de folga, como o envio)
   const e3 = {};
   assert.equal(bvAlertaFiltrar(a, e3, t0, c2, 'CONNECTED').length, 1);

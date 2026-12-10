@@ -358,6 +358,7 @@
     "varredura_min": 1,
     "max_tentativas": 3,
     "reserva_min": 2,
+    "espera_s": 60,
     "max_por_varredura": 5,
     "retencao_dias": 7
   },
