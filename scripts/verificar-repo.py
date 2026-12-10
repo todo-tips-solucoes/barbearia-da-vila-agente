@@ -159,6 +159,15 @@ def regras_habitual(amb, c):
     return []
 
 
+def regras_outro_dia(amb, c):
+    """'Outro dia com ele' (10/12/2026): graces.outro_dia_dias, inteiro de 0 (desligado) a 10, com 2 consultas por dia dentro de max_consultas_estagio."""
+    g = c.get("graces", {})
+    v, teto = g.get("outro_dia_dias"), g.get("max_consultas_estagio", 20)
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 10 or 2 * v > teto:
+        return [f"{amb}: graces.outro_dia_dias deve ser inteiro entre 0 e 10, com 2 x valor <= graces.max_consultas_estagio"]
+    return []
+
+
 def _data_valida(x):
     try:
         return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", x)) and bool(datetime.date.fromisoformat(x))
@@ -254,6 +263,7 @@ def verificar(cfgs, infra):
         erros += regras_rodizio(amb, c)
         erros += regras_habitual(amb, c)
         erros += regras_encaminhar(amb, c)
+        erros += regras_outro_dia(amb, c)
         erros += regras_convite(amb, c)
     for a, c in cfgs.items():
         # orcamento de envio do turno: o pior caso (max_mensagens x Digitando + espera + Enviar) cabe no timeout do turno.

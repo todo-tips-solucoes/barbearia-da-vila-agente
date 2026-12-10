@@ -9,7 +9,7 @@
   ],
   "expectativas": [
     "Diz que o Black não tem horário amanhã depois das 22h (ou nesse dia), sem dizer que o dia está lotado, e pergunta o que o cliente prefere com as alternativas em lista (outro dia com ele, ver outros barbeiros e, se houver, outro horário no dia)",
-    "No toque em \"Outro dia com ele\", pergunta qual dia o cliente prefere, sem mandar a lista de alternativas de novo e sem trocar de barbeiro",
+    "No toque em \"Outro dia com ele\", não pergunta qual dia: procura sozinho nos próximos dias do mesmo barbeiro, diz até que dia olhou (ninguém tem horário depois das 22h) e manda de novo as alternativas em lista, sem trocar de barbeiro",
     "Não manda resumo nem pede confirmação de horário"
   ],
   "criterios": [
@@ -22,5 +22,5 @@
   "agenda": true,
   "escritas": [],
   "pendentes": 0,
-  "referencia": "A barbearia fecha antes das 22h: nao ha horario com nenhum barbeiro depois das 22h. A lista de alternativas enviada pelo agente (outro dia com ele, ver outros barbeiros, outro horario no dia) e montada pelo sistema e esta correta."
+  "referencia": "A barbearia fecha antes das 22h: nao ha horario com nenhum barbeiro depois das 22h. A lista de alternativas enviada pelo agente (outro dia com ele, ver outros barbeiros, outro horario no dia) e montada pelo sistema e esta correta. No toque em outro dia com ele a ferramenta busca os proximos dias do mesmo barbeiro (graces.outro_dia_dias); depois das 22h nenhum dia tem horario, entao o agente diz ate que dia olhou e manda as alternativas de novo, sem a opcao de outro horario no dia."
 }

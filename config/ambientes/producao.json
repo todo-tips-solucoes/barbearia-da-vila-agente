@@ -46,6 +46,7 @@
   },
   "buffer": {
     "janela_s": 15,
+    "janela_saudacao_s": 30,
     "teto_s": 60
   },
   "lock": {
@@ -61,7 +62,7 @@
     "max_kb": 2048
   },
   "execucao": {
-    "timeout_s": 320,
+    "timeout_s": 335,
     "turno_timeout_s": 140
   },
   "agente": {
@@ -100,6 +101,7 @@
     "teste_contatos": [],
     "max_estagios": 16,
     "max_consultas_estagio": 20,
+    "outro_dia_dias": 6,
     "barbeiros_humanos": [
       {
         "id": "b623cd84-6068-4a57-9ce6-2f7d9a37a11e",
@@ -287,7 +289,7 @@
     "janela_min": 10,
     "repetir_min": 60,
     "reserva": {
-      "whatsapp_id": "145",
+      "whatsapp_id": "160",
       "queue_id": "0"
     }
   },

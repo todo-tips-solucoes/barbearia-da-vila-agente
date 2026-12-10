@@ -35,7 +35,7 @@ TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.
 def cfg(prefixo, banco, db=2, **extra):
     base = {"redis": {"prefixo": prefixo, "db": db}, "postgres": {"database": banco, "credencial_id": ""},
             "midia": dict(MIDIA), "workflows_sub": {"interpretar_midia": ""},
-            "handoff": {"funcionamento": {"1": ["12:00", "22:00"]}}, "textos": {"midia_nao_entendida": "x", "midia_grande": "y", "encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}}}
+            "handoff": {"funcionamento": {"1": ["12:00", "22:00"]}}, "textos": {"midia_nao_entendida": "x", "midia_grande": "y", "encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}, "outro_dia_dias": 6}}
     return {**base, **extra}
 
 
@@ -127,6 +127,16 @@ class T(unittest.TestCase):
         for ruim in (0, 21, "5", 2.5, True, None):
             self.assertIn("graces.habitual.visitas", "\n".join(erros(ruim)))
         self.assertTrue(vr.regras_habitual("producao", {"graces": {}}))
+
+    def test_regras_do_outro_dia(self):  # 'Outro dia com ele' busca os proximos dias, 10/12/2026
+        def erros(v, teto=20):
+            return vr.regras_outro_dia("integracao", {"graces": {"outro_dia_dias": v, "max_consultas_estagio": teto}})
+        for bom in (0, 6, 10):
+            self.assertEqual(erros(bom), [])
+        for ruim in (-1, 11, "6", 2.5, True, None):
+            self.assertIn("graces.outro_dia_dias", "\n".join(erros(ruim)))
+        self.assertTrue(erros(6, 10))  # 12 consultas > teto 10
+        self.assertTrue(vr.regras_outro_dia("producao", {"graces": {}}))
 
     def test_regras_de_mensagens(self):  # 5.1.3
         import copy

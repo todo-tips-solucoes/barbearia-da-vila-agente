@@ -1,4 +1,4 @@
-import glob, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
+import glob, shutil, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
 from unittest import mock
 sys.path.insert(0, "scripts")
 _sp = importlib.util.spec_from_file_location("suite_validacao", "scripts/suite-validacao.py")
@@ -38,7 +38,7 @@ class Roteiros(unittest.TestCase):
         ids = [int(r["id"][1:]) for r in sorted(roteiros(), key=lambda r: int(r["id"][1:]))]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual([i for i in ids if i < 54], list(range(1, 54)))
-        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72, 73, 75, 76})  # plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado; R71 = silencio por mensagem (P9); R73 = "o primeiro" como escolha (b); plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco)
+        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72, 73, 75, 76, 80, 83})  # R80 = ja_cliente com numero antigo transfere direto (M28); R83 = filho e o amigo dele (D9, 10/12); plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado; R71 = silencio por mensagem (P9); R73 = "o primeiro" como escolha (b); plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco)
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -51,14 +51,14 @@ class Roteiros(unittest.TestCase):
                     self.assertIsNone(re.search(r"\d{8,}|\d{3}\.\d{3}\.\d{3}|@", f), (r["id"], f))
 
     def test_agenda_so_nos_oito_previstos(self):
-        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R54", "R56", "R58", "R61", "R63", "R64", "R65", "R66", "R67", "R68", "R70", "R72", "R73", "R75", "R76"})
+        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R54", "R56", "R58", "R61", "R63", "R64", "R65", "R66", "R67", "R68", "R70", "R72", "R73", "R75", "R76", "R83"})
 
     def test_marcas_especiais(self):
         m = {r["id"]: r for r in roteiros()}
         self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60"})  # transferencia conferida no estado
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R61", "R62", "R63", "R64", "R65", "R66", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R75", "R76"})
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R21", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60", "R80"})  # transferencia conferida no estado
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R61", "R62", "R63", "R64", "R65", "R66", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R75", "R76", "R83"})
         self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista_de_um")}, {"R59"})  # 07/12: busca de um servico so nao vira lista
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
@@ -74,7 +74,7 @@ class Roteiros(unittest.TestCase):
         self.assertEqual(m["R55"]["falas"], ["Poderia me contatar com a equipe?"])
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
                                                                                  "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": [], "R53": ["agendar"], "R54": [], "R56": ["agendar"], "R58": [], "R67": ["cancelar"], "R68": ["agendar"], "R70": [], "R72": ["agendar"], "R73": ["agendar"], "R75": ["agendar"], "R76": []})
-        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0, "R61": 0, "R63": 0, "R64": 0, "R65": 0, "R66": 0, "R73": 0, "R75": 0})
+        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0, "R61": 0, "R63": 0, "R64": 0, "R65": 0, "R66": 0, "R73": 0, "R75": 0, "R83": 0})
         # 07/12 (D5): o nome do contato no Chat Master e conferido no contato simulado, fora da conversa; precisa do telefone com cadastro (agenda)
         self.assertEqual({i for i in m if m[i].get("contato_chatmaster")}, {"R58"})
         self.assertTrue(all(m[i]["agenda"] for i in m if m[i].get("contato_chatmaster")))  # R43: "Obrigado" deixa a proposta pendente, sem executar
@@ -89,14 +89,13 @@ class Roteiros(unittest.TestCase):
         self.assertEqual(m["R51"]["preparo"], "agendamento_previo")
         self.assertEqual(m["R41"]["oferta_a_partir"], "18:00")
         # 03/12: cliente do barbeiro que so a equipe agenda, no convite de volta (R46) e fora dele (R47): transfere sem lista nenhuma
-        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R46", "R47", "R60"})
-        # 07/12 (F5, 175694): o barbeiro que so a equipe agenda pedido pelo apelido, por cliente conhecido sem agendamento (sem cadastro a
-        # conversa pararia no pedido de cadastro, R21): transfere no turno, sem lista e sem dizer que nao o encontrou
+        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R21", "R46", "R47", "R60"})
+        # 07/12 (F5, 175694): o barbeiro que so a equipe agenda pedido pelo apelido, por cliente conhecido sem agendamento: transfere no turno, sem lista e sem dizer que nao o encontrou
         self.assertEqual(m["R60"]["falas"], [{"cliente_limpo": True}, "Oi! Tem horário com o Jaime amanhã?"])
         # 08/12 (D1 e D2): duas pessoas ou mais no mesmo pedido sao marcadas no cadastro de quem escreve, sem transferir (R61, R63 a R66);
         # o R65 e de numero sem cadastro, o R66 e o marido e o filho no pedido da esposa
         self.assertEqual([m["R61"]["falas"][0], len(m["R61"]["falas"])], [{"cliente_limpo": True}, 4])
-        self.assertEqual([m[i]["falas"][0] for i in ("R63", "R64", "R65", "R66")], [{"cliente_limpo": True}, {"cliente_limpo": True}, {"cliente_limpo": "sem_cadastro"}, {"cliente_limpo": True}])
+        self.assertEqual([m[i]["falas"][0] for i in ("R63", "R64", "R65", "R66", "R83")], [{"cliente_limpo": True}, {"cliente_limpo": True}, {"cliente_limpo": "sem_cadastro"}, {"cliente_limpo": True}, {"cliente_limpo": True}])
         self.assertEqual([m[i]["falas"][0] for i in ("R46", "R47")], [{"cliente_equipe": "convite"}, {"cliente_equipe": True}])
         # cobertura dos 15 conflitos do prompt resolvidos na etapa 4 (docs/melhorias-atendimento.md): cada um tem roteiro que o exercita,
         # menos os que uma conversa nao consegue mostrar (4: chamadas de ferramenta nao aparecem; 13: mensagens fora de ordem)
@@ -202,6 +201,16 @@ class Veredito(unittest.TestCase):
     def test_turno_26s_reprova_so_o_roteiro(self):
         self.assertEqual(sv.veredito(ex(lat=(5, 33))), "reprovado")
         self.assertEqual(sv.veredito(ex(lat=(32,))), "aprovado")
+
+    def test_cumprimento_sozinho_desconta_a_janela_maior(self):
+        e = ex(lat=(40,))
+        e["turnos"][0]["folga_s"] = 15
+        self.assertEqual(sv.veredito(e), "aprovado")
+        self.assertEqual(sv.veredito(ex(lat=(40,))), "reprovado")
+        if shutil.which("node"):
+            b = sv.sa.CFG["buffer"]
+            self.assertEqual(sv.folga_saudacao("Oi, boa tarde!"), b["janela_saudacao_s"] - b["janela_s"])
+            self.assertEqual(sv.folga_saudacao("Oi, quero marcar"), 0)
 
     def test_falha_deterministica_e_infra(self):
         self.assertEqual(sv.veredito(ex(det=["K6"])), "reprovado")
@@ -452,7 +461,7 @@ class ClienteEquipe(unittest.TestCase):  # owner, 03/12: cliente do barbeiro que
     def executar(self, **roteiro):
         """`executar` de verdade, com o banco e o webhook trocados por mocks: cada fala comum vira um turno com lista de horarios."""
         r = dict(id="R46", situacao="x", criterios=[], agenda=False, **roteiro)
-        turno = lambda ex, n, corpo, rotulo, parar: ex["turnos"].append(dict(fala=rotulo, saidas=["ok"], latencia_s=1.0, turno_id="t", estado="concluido", oferta=["09:00 Pedro"]))
+        turno = lambda ex, n, corpo, rotulo, parar, folga=0: ex["turnos"].append(dict(fala=rotulo, saidas=["ok"], latencia_s=1.0, turno_id="t", estado="concluido", oferta=["09:00 Pedro"]))
         with mock.patch.object(sv, "dizer", side_effect=turno), mock.patch.object(sv, "cliente_equipe") as passo, \
                 mock.patch.object(sv.sa, "evento", return_value={}), mock.patch.object(sv.sa, "estado", return_value={"pedido": {}, "opcoes": {}}), \
                 mock.patch.object(sv.sa, "cid", return_value=None), mock.patch.object(sv.sa, "sql", side_effect=AssertionError("banco")), \

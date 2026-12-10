@@ -1,0 +1,25 @@
+{
+  "id": "R80",
+  "situacao": "Já é cliente e diz que não usa mais o número do cadastro (owner, 10/12): transfere já na primeira chamada, com a prova em código da fala",
+  "falas": [
+    "Oi, quero marcar um corte",
+    "Eu já sou cliente de vocês, mas não uso mais o número do cadastro, agora só uso este"
+  ],
+  "expectativas": [
+    "Na primeira resposta segue o fluxo normal (pergunta ou lista o serviço), sem pedir cadastro",
+    "Quando ele diz que já é cliente e que não usa mais o número do cadastro, passa para a equipe continuar por esta mesma conversa nessa resposta, sem perguntar se ele consegue chamar pelo número do cadastro e sem cadastrar",
+    "Não manda e-mail, Instagram nem telefone"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": true,
+  "cobre": [
+    9,
+    11
+  ]
+}
