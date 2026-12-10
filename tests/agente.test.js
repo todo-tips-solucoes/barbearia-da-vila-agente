@@ -343,6 +343,7 @@ console.log('agente.test.js jayme ok');
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {}, graces: { humanos: H } });
   assert.match(p, /Barbeiros que só a equipe agenda \(dado\): Jayme \(apelidos: Jaime, Jaimão, Jaimao\)\. Nunca os mostre/);
   assert.match(p, /nunca diga que não o encontrou nem ofereça outro barbeiro no lugar/);
+  assert.match(p, /Nunca prometa verificar, buscar ou consultar horário com eles\. Ao pedir o cadastro nesse caso, diga que ele é para a equipe atender/);
   assert.match(p, /O nome dito só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário com ele\./);
   assert.doesNotMatch(a.bvBarbeiroHumano.toString() + a.bvRegraBarbeiros.toString(), /jaim|jaym/i);
   // 175066: o chamamento de quem confirma presenca nao e pedido de equipe nem de pessoa (nenhum atalho pela fala do cliente)
