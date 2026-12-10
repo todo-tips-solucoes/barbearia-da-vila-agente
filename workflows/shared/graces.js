@@ -744,12 +744,13 @@ function bvgPlanoUm(i, ctx0, cfg) {
     }
     case 'horarios_livres': {
       // "Outro dia com ele" (owner, 10/12): o id do item refaz a busca que falhou (servico, barbeiro e periodo do item, nunca do modelo)
-      // nos proximos dias de uma vez (i.dias, derivado, fora de BVG_CAMPOS); com o dia dito pelo cliente vale a busca comum desse dia.
+      // nos proximos dias de uma vez (i.dias, derivado, fora de BVG_CAMPOS); com outra data vale a busca comum dessa data (a decisao e
+      // pela data, nao pelo dia dito: "sexta, ou o primeiro dia que tiver" traz dia dito e a mesma data do item).
       // Antes de dia_nao_bate: o id nao e modo de encadeamento.
       const od = i.id_opcao ? bvgResolver(i.id_opcao, 'decisao_sem_horario', ctx) : null;
       if (od && od.acao === 'outro_dia' && od.data) {
         delete i.id_opcao;
-        if (i.dia_dito === undefined) {
+        if (!i.data || i.data === od.data) {
           for (const k of ['id_opcao_servico', 'servico_nome', 'id_opcoes_servicos', 'id_opcao_barbeiro', 'hora', 'periodo', 'a_partir', 'id_opcao_agendamento']) delete i[k];
           Object.assign(i, { qualquer: false, data: od.data, dias: bvgDiasAdiante(cfg), ...(od.periodo ? { periodo: od.periodo } : {}), ...(od.a_partir ? { a_partir: od.a_partir } : {}), ...(od.ag ? { id_opcao_agendamento: od.ag } : {}) });
         }
@@ -1669,7 +1670,7 @@ function bvgPassoUm(st, resps0, cfg) {
         const od = decisao && decisao.itens.find((x) => x.valor.acao === 'outro_dia');
         return bvgFim({ ok: true, total: 0, ...(decisao ? { opcoes: decisao.itens.map((x) => ({ id: x.id, rotulo: x.rotulo })) } : {}),
           orientacao: `${b0.apelido} não tem horário ${bvgQuando(meta, true, `até ${bvgDiaSem(ultimo)}`)} (você só consultou ele). Diga isso e ${decisao ? 'pergunte o que ele prefere; as opções vão em lista junto' : 'pergunte qual outro dia ele prefere'}${od ? `; se ele pedir para olhar mais dias, chame horarios_livres de novo com id_opcao ${od.id} e a data ${ultimo}` : ''}` },
-        { opcoes: decisao || {}, pedido: { busca: bvgBusca(i, 0) }, ...(ruim ? { falha: bvGErro(ruim, op).falha } : {}) });
+        { opcoes: decisao || {}, pedido: { busca: bvgBusca(i, 0) } });
       }
       if (meta.etapa === 'ag_prof') {
         const bs = bvgBarbeiros(lista, cfg, ctx.rodizio, 'idProfissional')

@@ -353,7 +353,7 @@ class BvGraces(unittest.TestCase):
     def test_logica_pura_em_node(self):
         if not shutil.which("node"):
             self.skipTest("node ausente")
-        for t in ("agente.test.js", "graces.test.js"):
+        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js"):
             r = subprocess.run(["node", os.path.join(RAIZ, "tests", t)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
 

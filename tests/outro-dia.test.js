@@ -131,6 +131,16 @@ const passo = (p, grades, c = cfg) => g.bvGPasso(p.st, [...grades, ...grades.map
   assert.equal(p.st.meta.dias, undefined);
 }
 
+// 9b. mesma data do item com dia dito (sexta, ou o primeiro dia que tiver): vale a busca de varios dias; data nova sem dia dito: busca comum
+{
+  const p = plano({ data: '2026-12-11', texto_cliente: 'quero sexta de manhã com ele, ou o primeiro dia que tiver' });
+  assert.equal(p.reqs.length, 12);
+  assert.deepEqual(p.st.meta.dias, D6);
+  const q = plano({ data: '2026-12-20', texto_cliente: 'tenta dia 20 então' });
+  assert.equal(q.reqs.length, 2);
+  assert.equal(q.st.meta.dias, undefined);
+}
+
 // 11. oferta sem data com id_opcao: opcao_desconhecida; desligado, nao muda
 {
   const c = ctxDe(); c.opcoes.itens[1].valor = { acao: 'outro_dia' };
