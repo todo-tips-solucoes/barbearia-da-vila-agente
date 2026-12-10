@@ -2090,4 +2090,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO };
+if (typeof module !== 'undefined') module.exports = { bvgLivre, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO };

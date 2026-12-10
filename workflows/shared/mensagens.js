@@ -95,7 +95,8 @@ function bvMConvite(l, sessoes, cfg) {
   const nome = bvMNomeProprio(String((l && l.nome) || '').trim().split(/\s+/)[0]);
   const pacote = n === 1 ? t.convite_pacote_uma : n > 1 ? bvMTemplate(t.convite_pacote, { sessoes: n }) : '';
   const texto = bvMTemplate(t.convite, { nome, pacote: pacote ? ` ${pacote}` : '' }).replace(/,\s*!/g, '!').replace(/\s{2,}/g, ' ').trim();
-  return { texto, req: bvMListaDe(texto, [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }], l.telefone, cfg) };
+  const itens = [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }]; // o Gravar retomada grava os mesmos itens
+  return { texto, itens, req: bvMListaDe(texto, itens, l.telefone, cfg) };
 }
 // Pedido para nao receber mais o convite (opt-out), por palavras: so vale com convite enviado ha pouco (quem decide e o Preparar).
 // "nao precisa" so vale com "mais" ou com o objeto (lembrete, mensagem, aviso): "nao precisa mandar a localizacao" e "nao precisa
@@ -227,6 +228,14 @@ function bvMReconhecer(ev, cfg) {
   return null;
 }
 
+// Toque numa lista mandada pelo sistema (decisao do lembrete, convite de volta; owner, 2026-12-10): o toque volta como texto igual ao
+// titulo. Devolve o titulo ou null; a recepcao so o usa junto da lista que o contato recebeu (Upsert contato) para soltar a marca da fala
+// da equipe. shortcut: o titulo digitado a mao, igual e sozinho, vale como o toque (o canal entrega os dois iguais).
+function bvMToqueSistema(msg, cfg) {
+  if (!msg || msg.tipo !== 'texto') return null;
+  const t = String(msg.conteudo || '').trim();
+  return t && [...BVM_DECISAO.map((o) => o.rotulo), cfg.titulo_agendar, cfg.titulo_parar].includes(t) ? t : null;
+}
 // agenda: itens de /agenda/completa achatados [{idAgenda,idProfissional,horaInicio,horaFim,idStatusAgenda,ddiCelular,celularCliente,nomeServico,profissional}];
 // linhas: mensagens_agendadas [{id,graces_agendamento_id,tipo,situacao,previsto_para,inicio}]; contatos: [{id,telefone}].
 // Nao recria o que ja tem linha (enviada/falhou/cancelada) do mesmo idAgenda, tipo e previsto_para.
@@ -727,5 +736,35 @@ function bvMRetomaFila(l) {
   return !bvMSoAgradeceu(d, true);
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
-  bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular };
+// Reenvio conferido da resposta que falhou (P10, owner D14; I4: o Chat Master enfileira com a conexao fora e NAO tem chave contra
+// duplicada, entao "confere antes de reenviar"). saida: { texto, desde } (desde = inicio do turno); resp: corpo do GET
+// /api/tickets/{id}/messages (null = a conferencia falhou). -> { acao }: 'enviar' (conferido: a mensagem nao esta la),
+// 'ja_entregue' (casou, inclusive a que espera na fila do Chat Master: aguardandoEnvio) ou 'sem_conferencia' (sem GET nao envia).
+// So casa mensagem da API (fromMe e origemDoEnvio 'api'), nao-interna, do turno em diante, com o mesmo texto (lista: interativo.texto).
+// Duvida pende para NAO enviar: createdAt ilegivel conta como dentro da janela.
+const bvMNorm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+function bvMReenvio(saida, resp) {
+  const l = resp && Array.isArray(resp.messages) ? resp.messages : null;
+  if (!l) return { acao: 'sem_conferencia' };
+  const alvo = bvMNorm(saida.texto), desde = Date.parse(saida.desde);
+  const m = l.find((x) => x && x.fromMe === true && x.origemDoEnvio === 'api' && x.mediaType !== 'internal' && !(Date.parse(x.createdAt) < desde)
+    && bvMNorm(x.interativo && x.interativo.texto != null ? x.interativo.texto : x.body) === alvo);
+  return { acao: m ? 'ja_entregue' : 'enviar' };
+}
+
+// Nota interna para a equipe quando a validade do reenvio acabou: uma por chamado e turno, com o que o cliente nao recebeu. So texto
+// do agente: nunca o texto do cliente. rows: linhas 'vencida' do Reivindicar (ticket_id, turno_id, posicao, texto) -> [{ ticketId, body }].
+function bvMReenvioNota(rows) {
+  const por = new Map();
+  for (const r of rows || []) {
+    const t = Number(r.ticket_id) || 0;
+    if (!t) continue; // sem chamado nao ha onde por a nota (o alerta cobre)
+    const k = t + '|' + r.turno_id;
+    if (!por.has(k)) por.set(k, { ticketId: String(t), partes: [] });
+    por.get(k).partes.push({ n: Number(r.posicao) || 0, texto: String(r.texto || '') });
+  }
+  return [...por.values()].map((x) => ({ ticketId: x.ticketId, body: 'Resposta do agente que não chegou ao cliente (a conexão falhou e o reenvio venceu). Confira a conversa e responda por aqui:\n'
+    + x.partes.sort((a, b) => a.n - b.n).map((p) => '- ' + p.texto).join('\n') }));
+}
+
+if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };
