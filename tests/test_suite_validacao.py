@@ -483,6 +483,13 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         get = lambda c: {"horarios": ["17:20"]} if c.startswith("/agenda/horarios-livres?idServico=s1&idProfissional=p1&") else resp2[c]
         self.assertRegex(sv.referencia_graces(get), r'Horarios livres em \d{4}-\d{2}-\d{2} para corte adulto \(so este dia[^)]*\): \{"Kiel": \["17:20"\]\}')
 
+    def test_inicios_livres_usam_a_regra_do_agente_com_o_13_10_do_pedro(self):
+        # 10/12: atendimento real 12:40-13:10 e proximo as 14:00; grade 10:00, 13:20, 16:00, 18:40; o agente oferece o 13:10
+        grade = {"horarios": ["10:00", "13:20", "16:00", "18:40"], "minutos": 40, "funcionamento": {"horaFim": "20:00"}}
+        ocup = {"horarios": [{"horaInicio": "12:40", "horaFim": "13:10"}, {"horaInicio": "14:00", "horaFim": "15:00"}]}
+        self.assertEqual(sv.inicios_livres(grade, ocup), ["10:00", "13:10", "13:20", "15:00", "16:00", "18:40"])  # 13:10+40 = 13:50 cabe antes das 14:00
+        self.assertEqual(sv.inicios_livres(grade, None), grade["horarios"])  # sem ocupacoes: so a grade
+
     # barbeiro de costume: espelho de bvgVisitas/bvgHabituais (workflows/shared/graces.js)
     @staticmethod
     def _h(dia, prof, serv="s1", comanda=None):
