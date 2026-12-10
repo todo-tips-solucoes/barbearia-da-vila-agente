@@ -1486,7 +1486,10 @@ console.log('graces.test.js motivos de transferencia ok');
     'quero remarcar os 3 agendamentos', 'pode cancelar os 3', 'nos 3 próximos sábados', 'quais os 3 primeiros dígitos?', 'os 3 serviços', 'pode ser às 3',
     'Queria marcar pro meu filho de 10 anos', 'Eu queria marcar pro meu filho', 'queria marcar pra mim um horário pro meu filho', 'meu filho e eu levo ele',
     'pro meu filho às duas', 'quero cabelo pra mim e barba', 'pro meu filho, sou a mãe dele', 'Fui indicado pelo Marcos, pedi pra ele marcar pra mim', 'o marido da minha amiga me indicou'];
-  for (const fala of nao) assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
+  // lacunas conhecidas (M11, 10/12), fixadas como estao: sem a pessoa de quem escreve e a outra juntas no vocabulario, a prova nao dispara;
+  // quem decide e o modelo e a barreira so orienta. Se a prova passar a cobrir, mover estas duas falas para `devem`
+  const lacunas = ['nós dois, amanhã à tarde', 'meu filho e o amigo dele, sábado'];
+  for (const fala of [...nao, ...lacunas]) assert.equal(entrada({ operacao: 'transferir_atendimento', texto_cliente: fala }).cita_duas_pessoas, undefined, fala);
   assert.equal(entrada({ operacao: 'horarios_livres', data: '2026-12-08', qualquer: true, texto_cliente: fPai }).cita_duas_pessoas, undefined); // so a transferencia le a prova
   assert.equal(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', motivo: 'duas_pessoas', cita_duas_pessoas: true }, cfg).resultado.code, 'campo_desconhecido'); // derivado, nao entra de fora
   // sem a prova e sem sinal, o motivo sozinho tambem nao transfere; com sinal (pediu a equipe, laco, oferta aceita), transfere como os outros motivos
@@ -4176,7 +4179,14 @@ console.log('graces.test.js segunda analise ok');
   for (const outro of [{ idProfissional: 'pedro' }, { idServico: 'sv-barba' }, { horaInicio: `${D}T15:00:00` }]) assert.equal(passo(reval, [ok({ horarios: ['15:20'] }), ok([{ ...meu, ...outro }]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
   // so no caminho direto: na fase 2 de sempre (sim ao resumo) o horario tomado segue reofertando
   const f2n = g.bvGPlano(ent({ toque: undefined, id_opcao_horario: undefined, proposta_id: '33333333-3333-4333-8333-333333333333', texto_cliente: 'sim' }), { pedido: ped(), proposta: { id: '33333333-3333-4333-8333-333333333333', acao: 'agendar', dados: reval.st.meta.proposta.dados } }, c);
-  assert.equal(passo(f2n, [ok({ horarios: ['15:20'] }), ok([meu]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
+  // (M02) fora do toque o agendamento do proprio cliente nesse inicio, barbeiro e servico e "ja marcado", sem POST; o dos outros segue reofertando
+  const jm = passo(f2n, [ok({ horarios: ['15:20'] }), ok([meu]), ok({ horarios: [] })]).final;
+  assert.deepEqual([jm.resultado.code, jm.resultado.ok, jm.resultado.opcoes], ['ja_marcado', false, undefined]);
+  // o 174868: o horario esta ocupado por agendamento dele de OUTRO servico (a Graces ja o tem como tomado): tambem e "ja marcado", com servico e barbeiro da agenda
+  const jo = passo(f2n, [ok({ horarios: [] }), ok([{ ...meu, idServico: 'sv-barba', descricaoServico: 'barba' }]), ok({ horarios: [] })]).final;
+  assert.deepEqual([jo.resultado.code, jo.resultado.opcoes], ['ja_marcado', undefined]);
+  assert.match(jo.resultado.orientacao, /barba/);
+  for (const outro of [{ idProfissional: 'pedro' }, { horaInicio: `${D}T15:00:00` }]) assert.equal(passo(f2n, [ok({ horarios: ['15:20'] }), ok([{ ...meu, ...outro }]), ok({ horarios: [] })]).final.resultado.code, 'horario_indisponivel');
 
   // 5b) rede contra o duplicado com a agenda relida NA HORA de gravar (os futuros do pedido podem estar vazios por falha de leitura na
   // identificacao, ou velhos): outro agendamento futuro do cliente, ou agenda nao lida -> nenhum POST; os futuros sao atualizados e a
@@ -4215,8 +4225,18 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual([seqN.reqs.length, passo(seqN, SEQ_LIVRE).reqs[0].m], [4, 'POST']);
 
   // 6) a prova e do codigo: id diferente do tocado, oferta diferente (em), oferta de outro tipo ou sem carimbo -> resumo
-  assert.deepEqual(resumo(plano({ toque: `2@${EM}` })), HOJE);
-  assert.deepEqual(resumo(plano({ id_opcao_horario: '2' })), HOJE);
+  // (M02) toque da oferta atual em OUTRO horario que o id pedido: recusa com orientacao, sem resumo, sem proposta e sem escrita
+  const rec = plano({ toque: `2@${EM}` });
+  assert.equal(rec.reqs, undefined);
+  assert.deepEqual([rec.final.resultado.code, rec.final.resultado.aguardando_confirmacao, !!(rec.final.efeitos || {}).proposta_nova], ['toque_outro_horario', undefined, false]);
+  assert.match(rec.final.resultado.orientacao, /id 2\)/);
+  assert.equal(rec.final.efeitos.falha.motivo, 'graces|toque_outro_horario'); // fica registro da barreira (como mesmo_servico)
+  // a oferta de sequencia tem a mesma barreira (antes da proposta agendar_conjunto)
+  const sqo = { tipo: 'sequencia', em: EM, itens: ['1', '2'].map((id) => ({ id, rotulo: `1${id}:00`, valor: { data: D, itens: [{ idServico: 'sv-corte', servico: 'corte adulto', idProfissional: 'kiel', apelido: 'Kiel', hora: `1${id}:00`, minutos: 40, valor: 90 }] } })) };
+  const rs = plano({ id_opcao_horario: '2', toque: `1@${EM}` }, { opcoes: sqo });
+  assert.deepEqual([rs.reqs, rs.final.resultado.code], [undefined, 'toque_outro_horario']);
+  assert.equal(plano({ id_opcao_horario: '2' }).final.resultado.code, 'toque_outro_horario'); // o modelo trocou o id: nunca resume outro horario
+  assert.deepEqual(resumo(plano({ id_opcao_horario: '2', toque: undefined })), HOJE); // sem toque o id do modelo segue pelo resumo
   assert.deepEqual(resumo(plano({ toque: '1@2026-12-04T14:00:00.000Z' })), HOJE);
   assert.deepEqual(resumo(plano({ toque: '1@undefined' }, { opcoes: { ...of, em: undefined } })), HOJE);
   // meus_agendamentos no meio trocou a oferta: o horario ainda resolve pelo pedido (horarios_oferta), mas a oferta atual nao e a tocada
@@ -4452,4 +4472,24 @@ console.log('graces.test.js segunda analise ok');
   f = g.bvGPlano(entrada({ operacao: 'cadastrar_cliente', nome: 'Ana Souza' }), { pedido: { cliente_sem_cadastro: true }, opcoes: {} }, { ...cfg, cadastroLiberado: true, clienteTesteId: 'ct-1' }).final;
   assert.deepEqual([f.efeitos.pedido.idCliente, f.efeitos.contato_nome, f.efeitos.pedido.contato_nome], ['ct-1', undefined, undefined]);
   console.log('graces.test.js homonimos e nome do contato ok');
+}
+
+// M05: data que contradiz o dia da semana dito na rajada nao busca; devolve a data certa (hoje 10/12/2026, quinta)
+{
+  const agoraMs = Date.parse('2026-12-10T15:00:00Z');
+  const f = (texto_cliente, data) => g.bvGPlano(entrada({ operacao: 'horarios_livres', data, texto_cliente }), ctxOp({}, {}, { agora_ms: agoraMs }), cfg).final;
+  const r = f('quero na terça às 10', '2026-12-16'); // quarta
+  assert.equal(r.resultado.code, 'dia_nao_bate');
+  assert.match(r.resultado.orientacao, /2026-12-15/);
+  assert.notEqual((f('quero na terça', '2026-12-15') || {}).resultado && f('quero na terça', '2026-12-15').resultado.code, 'dia_nao_bate');
+  assert.notEqual((f('terça não dá', '2026-12-16') || {}).resultado && f('terça não dá', '2026-12-16').resultado.code, 'dia_nao_bate');
+  const cod = (t, d, ctx) => (g.bvGPlano(entrada({ operacao: 'horarios_livres', data: d, texto_cliente: t, ...(ctx.i || {}) }), ctx.c, cfg).final || {}).resultado;
+  const cd = (t, d) => (cod(t, d, { c: ctxOp({}, {}, { agora_ms: agoraMs }) }) || {}).code;
+  for (const [t, d] of [['quero remarcar o corte de sexta pra dia 15', '2026-12-15'], ['tem horário depois de terça?', '2026-12-16'], ['é a segunda vez que peço, tem horário dia 15?', '2026-12-15']]) assert.notEqual(cd(t, d), 'dia_nao_bate', t);
+  assert.notEqual(((cod('quero na terça', '2026-12-16', { c: ctxOp({}, {}, { agora_ms: agoraMs }), i: { id_opcao_agendamento: 'x' } }) || {}).code), 'dia_nao_bate'); // remarcacao: o dia dito e o de origem
+  // dia ja buscado neste turno: orientacao terminal, nao manda buscar de novo
+  const rb = cod('quero na terça', '2026-12-16', { c: ctxOp({}, { busca: { turno: T1, n: 0, chave: 'k' } }, { agora_ms: agoraMs }), i: { turno_id: T1 } });
+  assert.equal(rb.code, 'dia_nao_bate');
+  assert.doesNotMatch(rb.orientacao, /Chame horarios_livres/);
+  console.log('graces.test.js dia da semana x data ok');
 }

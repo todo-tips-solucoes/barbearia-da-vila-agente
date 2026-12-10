@@ -105,4 +105,21 @@ assert.equal(bvAlertaFiltrar(fora, { ultimo: { whatsapp: t0 } }, t0 + 2 * 360000
 }
 // os outros tipos seguem de hora em hora
 assert.equal(bvAlertaFiltrar(bvAlertaDecidir(null, cfg), est, t0 + 20 * 3600000, cfg, null).length, 1);
+// reenvio vencido (P10): a resposta nao foi entregue nem reenviada; alerta ja com o limiar, so quando avaliado (null = nao avaliado)
+{
+  const c2 = { ...cfg, reenvio_limiar: 1 };
+  assert.deepEqual(bvAlertaDecidir(0, c2, 'CONNECTED', 0, null, null, 0), []);
+  assert.deepEqual(bvAlertaDecidir(0, c2, 'CONNECTED', 0, null, null, null), []);
+  const a = bvAlertaDecidir(0, c2, 'CONNECTED', 0, null, null, 2);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].tipo, 'reenvio');
+  assert.match(a[0].texto, /PROD.*2 resposta\(s\).*não foram entregues nem reenviadas/);
+  assert.ok(!/cliente|telefone|\d{8}/i.test(a[0].texto.replace(/2|60/g, ''))); // so numeros: nenhum texto de conversa
+  assert.deepEqual(bvAlertaDecidir(0, c2, 'DISCONNECTED', 0, null, null, 2).map((x) => x.tipo), ['whatsapp']); // conexao fora: um alerta so
+  // repete so depois de repetir_min (menos 1 min de folga, como o envio)
+  const e3 = {};
+  assert.equal(bvAlertaFiltrar(a, e3, t0, c2, 'CONNECTED').length, 1);
+  assert.equal(bvAlertaFiltrar(a, e3, t0 + 30 * 60000, c2, 'CONNECTED').length, 0);
+  assert.equal(bvAlertaFiltrar(a, e3, t0 + 59 * 60000 + 1000, c2, 'CONNECTED').length, 1);
+}
 console.log('alerta.test.js ok');

@@ -42,7 +42,8 @@ class Api:
 def renderizar(texto, cfg, raiz):
     """Troca {{BV:a.b}} pelo valor do config, {{BV:INCLUDE:shared/x.js}} pelo arquivo (com os {{BV:a.b}} de dentro dele trocados
     tambem, um nivel so: config que varios nos usam fica num arquivo) e {{BV:TOKEN_SHA256}} por
-    BV_WEBHOOK_TOKEN_SHA256 (PROD: BV_WEBHOOK_TOKEN_SHA256_PRODUCAO), de .env.n8n, nunca versionado. Valores entram escapados como conteudo de string JSON.
+    BV_WEBHOOK_TOKEN_SHA256 (PROD: BV_WEBHOOK_TOKEN_SHA256_PRODUCAO), de .env.n8n, nunca versionado.
+    A linha `// BV:REQUIRE shared/x.js` (agente.js, mensagens.js) vira o conteudo do arquivo (shared/texto.js); no Node e um require. Valores entram escapados como conteudo de string JSON.
     "{{BV:NUM:a.b}}" (com aspas) vira o numero cru, para campos que o n8n exige numericos (ex.: executionTimeout)."""
     def num(m):
         v = cfg
@@ -76,6 +77,11 @@ def renderizar(texto, cfg, raiz):
             with open(os.path.join(raiz, "workflows", k[8:]), encoding="utf-8") as f:
                 # o INCLUDE citado em comentario do proprio arquivo fica como esta (um nivel so)
                 v = re.sub(r"\{\{BV:([^}]+)\}\}", lambda i: i.group(0) if i.group(1).startswith("INCLUDE:") else do_config(i.group(1)), f.read())
+            # "// BV:REQUIRE shared/x.js" no fim de uma linha: a linha vira o arquivo (so declaracoes repetiveis; ver shared/texto.js)
+            def requer(i):
+                with open(os.path.join(raiz, "workflows", i.group(1)), encoding="utf-8") as g:
+                    return g.read().rstrip("\n")
+            v = re.sub(r"^.*// BV:REQUIRE (\S+)[ \t]*$", requer, v, flags=re.M)
         else:
             v = do_config(k)
         return json.dumps(str(v), ensure_ascii=False)[1:-1]
@@ -130,7 +136,18 @@ def criar(api, cfg, arq_cfg, nome, wf):
     return wid
 
 
-def main(argv=None, raiz=RAIZ, api=None):
+def migracoes_pendentes(ambiente):
+    """Migracoes de db/migrations ainda nao aplicadas (ou editadas depois de aplicadas) no banco do ambiente."""
+    import _vps
+    import migrar
+    try:
+        novas, div = migrar.planejar(migrar.BANCO["teste" if ambiente == "integracao" else "producao"], _vps.psql)
+    except (RuntimeError, _vps.Recusado) as e:
+        raise Falha(f"nao consegui conferir as migracoes do banco: {e}") from e
+    return [n for _, n, _, _ in novas] + div
+
+
+def main(argv=None, raiz=RAIZ, api=None, pendentes=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("ambiente", choices=list(ARQ))
     ap.add_argument("--confirmar-id")
@@ -171,6 +188,12 @@ def main(argv=None, raiz=RAIZ, api=None):
             if "bv-recepcao" in nomes and not (cfg.get("webhook", {}).get("path") and cfg.get("chatmaster", {}).get("whatsapp_id")):
                 print("producao recusada: webhook.path e chatmaster.whatsapp_id devem estar preenchidos.", file=sys.stderr)
                 return 2
+        # migracao antes do deploy (P10, 10/12): sem a tabela nova, o SQL do Falha envio N falha inteiro e a barreira do P3 cai
+        falta = [] if a.criar else (pendentes or migracoes_pendentes)(a.ambiente)
+        if falta:
+            print(f"{a.ambiente} recusada: migracao pendente no banco ({', '.join(falta)}); aplique antes com scripts/migrar.py"
+                  f" --alvo {'teste' if a.ambiente == 'integracao' else 'producao'}.", file=sys.stderr)
+            return 2
         for nome in nomes:
             arq = os.path.join(raiz, "workflows", ("sub/" + nome.replace("_", "-") if nome in subs else nome) + ".json")
             with open(arq, encoding="utf-8") as f:

@@ -383,6 +383,19 @@ class EntregarRajadaAgente(unittest.TestCase):
     def _destinos(self, nome):
         return {i: [d["node"] for d in s] for i, s in enumerate(self.wf["connections"].get(nome, {}).get("main", []))}
 
+    def test_preparar_conta_a_loja_falando_primeiro(self):  # M04: sem a ligacao, voltar a `hist.length === 0` passaria na suite
+        js = self.nos["Preparar"]["parameters"]["jsCode"]
+        self.assertIn("primeira_da_sessao: hist.length === 0 && !bvLojaFalouPrimeiro(ctx, convite, bvMRecusa(", js)
+        if shutil.which("node"):  # agente.js + mensagens.js no mesmo no, com texto.js expandido duas vezes, compila
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("deploy_n8n_prep", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
+            dep = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(dep)
+            cfg = json.loads(ler("config/ambientes/integracao.json"))
+            rend = json.loads(dep.renderizar(json.dumps({"js": js}), cfg, RAIZ))["js"]
+            r = subprocess.run(["node", "-e", "new Function(require('fs').readFileSync(0, 'utf8'))"], input=rend, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr[:500])
+
     def test_horarios_livres_termina_em_data(self):
         """10/12: com `periodo`/`hora` por ultimo o modelo degenerava (chave inventada, recusa da OpenAI) na manha sem hora.
         A ordem dos $fromAI e a ordem em que ele escreve os argumentos: o objeto termina em `data`, sempre preenchida."""
@@ -800,7 +813,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         alerta = json.loads(ler("workflows/bv-alerta.json"))
         qa = next(n for n in alerta["nodes"] if n["name"] == "Checar banco")["parameters"]["query"]
         self.assertTrue(qa.endswith("FROM falhas_agente WHERE motivo = 'agente_falhou' AND criado_em > now() - make_interval(mins => $1::int)"))
-        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 3)  # leituras da tabela no alerta: agente_falhou e, em subconsultas, envio_falhou (P3) e agente|modelo_reserva (10/12)
+        self.assertEqual(json.dumps(alerta).count("FROM falhas_agente"), 4)  # leituras da tabela no alerta: agente_falhou e, em subconsultas, envio_falhou (P3), agente|modelo_reserva (10/12) e reenvio_vencido (P10)
         self.assertIn("motivo = 'agente|modelo_reserva' AND criado_em > now() - make_interval(mins => $2::int)) AS reservas", qa)
         self.assertIn("{{BV:alerta.modelo_reserva_limiar}}", json.dumps(alerta))
         self.assertIn("motivo = 'envio_falhou'", qa)
@@ -837,6 +850,12 @@ class EntregarRajadaAgente(unittest.TestCase):
             self.assertIn("DELETE FROM mensagens WHERE $5::text <> '' AND contato_id = $1::bigint AND mensagem_id_canal = 'out-' || $2::text || '-' || $3::text", q)
             self.assertIn("estado IN ('executada', 'parcial', 'incerta') AND atualizada_em >= (SELECT iniciado_em FROM turnos WHERE turno_id = $2::uuid)", q)
             self.assertIn("'|com_escrita'", q)
+            # P10 (D14): com reenvio.ativo a saida que falhou e as seguintes (nem tentadas) vao para saidas_pendentes, na ordem (posicao = ordinal);
+            # desligado, o INSERT nao roda e vale so a regra do P3. A regra de quando a saida e apagada do historico nao muda
+            self.assertIn("INSERT INTO saidas_pendentes (contato_id, turno_id, posicao, tipo, texto, lista, envio, desde, validade_em)", q)
+            self.assertIn("WITH ORDINALITY AS t(x, ord) WHERE $6::boolean AND t.ord >= $3::int ON CONFLICT (turno_id, posicao) DO NOTHING", q)
+            self.assertIn("now() + make_interval(mins => $8::int)", q)
+            self.assertEqual(sorted({int(x) for x in re.findall(r"\$(\d+)", q)}), list(range(1, 9)))
             rep = self.nos[f"Falha envio {n}"]["parameters"]["options"]["queryReplacement"]
             self.assertIn(f"$('Gatilho').first().json.turno_id, '{n}', ", rep)
             self.assertIn(f"$('Enviar {n}')", rep)
@@ -853,6 +872,9 @@ class EntregarRajadaAgente(unittest.TestCase):
             # contato simulado nunca chega ao HTTP: so a saida "real" (0) de Simulado vai ao digitando
             self.assertNotIn(f"Enviar {n}", self._destinos(f"Simulado {n}?")[1])
         self.assertEqual(len(set(exprs)), 1, exprs)
+        self.assertIn("'{{BV:reenvio.ativo}}' === 'True'", exprs[0])
+        self.assertIn("{{BV:reenvio.validade_min}}", exprs[0])
+        self.assertIn("lista: r.lista ? JSON.parse(r.lista) : null, envio: r.envio", exprs[0])  # o envio (path e corpo) sai pronto do no Saidas
         corte = ".replace(/[^\\w.-]/g, '').slice(0, 60)"
         self.assertIn(corte, exprs[0])
         self.assertIn(corte.replace("'", "'"), ler("workflows/shared/graces.js").split("function bvGErro")[1].split("\n}\n")[0])  # corpo do bvGErro, nao uma linha fixa
@@ -1175,7 +1197,7 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
         p = self.nos["Preparar"]["parameters"]["jsCode"]
         # em corrida, com toque na lista ou no turno de retorno a linha do laco nao sai (laco_ativo, bvSinaisTurno; agente.test.js)
         self.assertIn("+ (sinais.corrida ? '' : (sinais.laco_ativo ? bvLaco(hist, rec.opcoes) : bvPerguntaAberta(hist, fala, Date.now())))", p)
-        self.assertIn("const toque = bvEscolhaNaLista(itens, rec.opcoes, direto);", p)  # 04/12: com a prova do toque, a linha do toque unico
+        self.assertIn("const toque = bvEscolhaNaLista(itens, rec.opcoes, direto, hist);", p)  # 04/12: com a prova do toque, a linha do toque unico
         # o toque com id poupa so a terceira vez; na quarta transfere (07/12: o toque num titulo repetido nao poupa)
         self.assertIn("const sinais = bvSinaisTurno({ itens, hist, opcoes: rec.opcoes, fala: falaBarreira, retorno });\nconst poupa = sinais.poupa;", p)
         self.assertIn("+ bvContextoOferta(rec.opcoes) + (toque ? toque.linha : '');", p)
@@ -1242,6 +1264,7 @@ class RevisaoEtapa3(unittest.TestCase):  # revisao de 17/11/2026: duplicacao, ba
         env = self.graces["Enviar aviso equipe"]
         self.assertEqual([env.get("onError"), env.get("retryOnFail"), env["parameters"]["url"]], ["continueRegularOutput", None, "=https://api.chatmasterveloz.com{{ $json.req.path }}"])  # envio nunca e repetido sozinho
         self.assertEqual(self.graces["Saida"]["parameters"].get("mode", "runOnceForAllItems"), "runOnceForAllItems")  # dois avisos, uma saida so
+        self.assertEqual(env["parameters"]["options"]["timeout"], "{{BV:NUM:chatmaster.timeout_ms}}")  # o limite do aviso e o do Chat Master, nao o da Graces
         js = self.graces["Aviso equipe"]["parameters"]["jsCode"]
         self.assertNotIn("$fromAI", js)
         self.assertIn("{{BV:handoff.avisar_numeros}}", js)

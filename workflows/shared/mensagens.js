@@ -1,6 +1,7 @@
 // Logica pura das mensagens agendadas (sem rede). Incluida nos Code nodes via {{BV:INCLUDE:shared/mensagens.js}}.
 // Contrato: docs/specs/mensagens-agendadas/{research.md D3/D5/D6/D9, data-model.md, contracts/}.
 // Datas da Graces: horario local de Sao Paulo, sem offset ("AAAA-MM-DDTHH:mm:ss"). Saida em ISO UTC.
+if (typeof module !== 'undefined' && typeof bvSegundaVez === 'undefined') Object.assign(globalThis, require('./texto.js')); // BV:REQUIRE shared/texto.js
 const BV_M_TZ = 'America/Sao_Paulo';
 
 function bvMParseLocal(s) { // "AAAA-MM-DDTHH:mm[:ss]" -> ms "ingenuos" (relogio de parede em UTC)
@@ -80,7 +81,7 @@ function bvMDecisaoCancelar(row, idAgenda) {
   const r = row || {}, d = r.dados || {};
   if (!idAgenda || !r.inicio) return null;
   const servico = String(d.servico || 'horário');
-  const resumo = `Cancelar ${servico} em ${bvMDia(r.inicio)} às ${String(r.inicio).slice(11, 16)}`;
+  const resumo = `Cancelar ${bvSemSegundaVez(servico)} em ${bvMDia(r.inicio)} às ${String(r.inicio).slice(11, 16)}`;
   // idCliente: a fase 2 do cancelar le a agenda do cliente antes de apagar (agendamento de pacote vai para a equipe)
   return { dados: { idAgenda, horaInicio: String(r.inicio), recorrente: !!d.recorrente, servico, resumo, ...(r.graces_cliente_id ? { idCliente: String(r.graces_cliente_id) } : {}) }, opcoes: { tipo: 'decisao_cancelamento', itens: BVM_DECISAO } };
 }
@@ -95,7 +96,8 @@ function bvMConvite(l, sessoes, cfg) {
   const nome = bvMNomeProprio(String((l && l.nome) || '').trim().split(/\s+/)[0]);
   const pacote = n === 1 ? t.convite_pacote_uma : n > 1 ? bvMTemplate(t.convite_pacote, { sessoes: n }) : '';
   const texto = bvMTemplate(t.convite, { nome, pacote: pacote ? ` ${pacote}` : '' }).replace(/,\s*!/g, '!').replace(/\s{2,}/g, ' ').trim();
-  return { texto, req: bvMListaDe(texto, [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }], l.telefone, cfg) };
+  const itens = [{ id: 'agendar', rotulo: cfg.titulo_agendar }, { id: 'parar', rotulo: cfg.titulo_parar }]; // o Gravar retomada grava os mesmos itens
+  return { texto, itens, req: bvMListaDe(texto, itens, l.telefone, cfg) };
 }
 // Pedido para nao receber mais o convite (opt-out), por palavras: so vale com convite enviado ha pouco (quem decide e o Preparar).
 // "nao precisa" so vale com "mais" ou com o objeto (lembrete, mensagem, aviso): "nao precisa mandar a localizacao" e "nao precisa
@@ -227,6 +229,14 @@ function bvMReconhecer(ev, cfg) {
   return null;
 }
 
+// Toque numa lista mandada pelo sistema (decisao do lembrete, convite de volta; owner, 2026-12-10): o toque volta como texto igual ao
+// titulo. Devolve o titulo ou null; a recepcao so o usa junto da lista que o contato recebeu (Upsert contato) para soltar a marca da fala
+// da equipe. shortcut: o titulo digitado a mao, igual e sozinho, vale como o toque (o canal entrega os dois iguais).
+function bvMToqueSistema(msg, cfg) {
+  if (!msg || msg.tipo !== 'texto') return null;
+  const t = String(msg.conteudo || '').trim();
+  return t && [...BVM_DECISAO.map((o) => o.rotulo), cfg.titulo_agendar, cfg.titulo_parar].includes(t) ? t : null;
+}
 // agenda: itens de /agenda/completa achatados [{idAgenda,idProfissional,horaInicio,horaFim,idStatusAgenda,ddiCelular,celularCliente,nomeServico,profissional}];
 // linhas: mensagens_agendadas [{id,graces_agendamento_id,tipo,situacao,previsto_para,inicio}]; contatos: [{id,telefone}].
 // Nao recria o que ja tem linha (enviada/falhou/cancelada) do mesmo idAgenda, tipo e previsto_para.
@@ -299,11 +309,12 @@ const bvMSeguidora = (l) => { const g = bvMGrupo(l); return !!g && String(g[0].i
 // "corte adulto e barba design" com o mesmo barbeiro; barbeiros diferentes: "corte adulto com Kiel e barba design" + barbeiro do ultimo
 function bvMServicos(linha) {
   const d = linha.dados || {}, g = bvMGrupo(linha);
-  if (!g || bvMSeguidora(linha)) return { servico: d.servico, barbeiro: d.barbeiro };
+  // FR-005: a equipe apaga o "2a vez" no nome do servico na agenda; o lembrete nunca o repete (PROD 02/12)
+  if (!g || bvMSeguidora(linha)) return { servico: bvSemSegundaVez(d.servico), barbeiro: d.barbeiro };
   const e = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(', ') + ' e ' + xs[xs.length - 1] : xs[0]);
   const bs = g.map((x) => String(x.barbeiro || '').trim());
-  if (bs.every((b) => b === bs[0])) return { servico: e(g.map((x) => x.servico)), barbeiro: bs[0] };
-  return { servico: e(g.map((x, k) => (k < g.length - 1 && bs[k] ? `${x.servico} com ${bs[k]}` : x.servico))), barbeiro: bs[bs.length - 1] };
+  if (bs.every((b) => b === bs[0])) return { servico: e(g.map((x) => bvSemSegundaVez(x.servico))), barbeiro: bs[0] };
+  return { servico: e(g.map((x, k) => (k < g.length - 1 && bs[k] ? `${bvSemSegundaVez(x.servico)} com ${bs[k]}` : bvSemSegundaVez(x.servico)))), barbeiro: bs[bs.length - 1] };
 }
 
 function bvMTextoDe(linha, textos) {
@@ -599,7 +610,7 @@ function bvMConfConferir(resp, row, confirmado) {
   // Lembrete desatualizado (17/11: o cliente confirmou presenca, ouviu so "esse horario nao esta mais valendo" e marcou outro):
   // com a leitura feita pelo cliente (idCliente), a resposta diz o que esta marcado agora. Sem o cliente a leitura e do dia inteiro
   // (de todos), entao `atual` fica nulo e vale o texto antigo.
-  const atual = row.graces_cliente_id ? lista.filter((a) => a && a.idAgenda && a.horaInicio).slice(0, 5).map((a) => ({ servico: String(a.descricaoServico || a.servico || 'horário'), inicio: String(a.horaInicio) })) : null;
+  const atual = row.graces_cliente_id ? lista.filter((a) => a && a.idAgenda && a.horaInicio).slice(0, 5).map((a) => ({ servico: bvSemSegundaVez(String(a.descricaoServico || a.servico || 'horário')), inicio: String(a.horaInicio) })) : null;
   return { code: 'desatualizada', status: s, atual };
 }
 
@@ -686,7 +697,8 @@ const bvMPalavras = (t) => String(t == null ? '' : t).normalize('NFKD').replace(
 const BVM_GRATO = new Set(['ok', 'okay', 'oki', 'blz', 'beleza', 'obrigado', 'obrigada', 'obrigados', 'obrigadao', 'obg', 'obgd', 'obgda', 'brigado', 'brigada', 'brigadao', 'valeu',
   'vlw', 'flw', 'falou', 'fechou', 'show', 'perfeito', 'otimo', 'otima', 'combinado', 'fechado', 'certo', 'certinho', 'joia', 'legal', 'maravilha', 'top', 'tmj', 'tranquilo', 'tchau',
   'abraco', 'abs', 'grato', 'grata', 'gratidao', 'agradeco', 'agradecido', 'agradecida', 'thanks', 'entendi', 'entendido', 'ciente', 'amem', 'igualmente'].map(bvMJunta));
-const BVM_GRATO_APOIO = new Set(['muito', 'mesmo', 'isso', 'sim', 'ss', 'ta', 'entao', 'bom', 'boa', 'dia', 'tarde', 'noite', 'eu', 'que', 'te', 'voce', 'vc', 'voces', 'vcs', 'ate',
+// "mto"/"mt" so apoiam: "mto obrigado" fecha, "mto cedo" nao (sem palavra de agradecimento nao fecha)
+const BVM_GRATO_APOIO = new Set(['muito', 'mto', 'mt', 'mesmo', 'isso', 'sim', 'ss', 'ta', 'entao', 'bom', 'boa', 'dia', 'tarde', 'noite', 'eu', 'que', 'te', 'voce', 'vc', 'voces', 'vcs', 'ate',
   'mais', 'logo', 'la', 'amanha', 'deus', 'abencoe', 'tudo', 'pela', 'pelo', 'atencao', 'ajuda', 'atendimento', 'irmao', 'mano', 'amigo', 'pessoal', 'galera',
   'k', 'rs', 'rsrs', 'ha', 'haha', 'he', 'hehe'].map(bvMJunta));
 const BVM_EMOJI_FECHO = new Set([...'👍👌🙏🤝✅😊😉😀😁🙂🙌👏💪🤗😄😃🫡🤙'].concat(['❤', '♥']));
@@ -705,6 +717,7 @@ function bvMSoAgradeceu(textos, confirma) { // confirma: confirmacao tambem cont
     const emojis = [...cru].filter((ch) => /\p{Extended_Pictographic}/u.test(ch));
     if (emojis.some((ch) => !BVM_EMOJI_FECHO.has(ch))) return false; // 😡, 👎, 🤔 pedem resposta
     const ps = bvMPalavras(cru);
+    if (ps.some((w, k) => ['muito', 'mto', 'mt', 'mais'].includes(w) && ps[k + 1] === 'tarde')) return false; // "mto tarde" e queixa de horario, nao agradecimento
     if (!ps.length) return emojis.length > 0; // so um joinha fecha a conversa; so pontuacao, nao
     return (ps.some((w) => BVM_GRATO.has(w)) && ps.every((w) => BVM_GRATO.has(w) || BVM_GRATO_APOIO.has(w)))
       || (!!confirma && ps.some((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w)) && ps.every((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w) || BVM_CONFIRMA_APOIO.has(w)));
@@ -727,5 +740,35 @@ function bvMRetomaFila(l) {
   return !bvMSoAgradeceu(d, true);
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto,
-  bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular };
+// Reenvio conferido da resposta que falhou (P10, owner D14; I4: o Chat Master enfileira com a conexao fora e NAO tem chave contra
+// duplicada, entao "confere antes de reenviar"). saida: { texto, desde } (desde = inicio do turno); resp: corpo do GET
+// /api/tickets/{id}/messages (null = a conferencia falhou). -> { acao }: 'enviar' (conferido: a mensagem nao esta la),
+// 'ja_entregue' (casou, inclusive a que espera na fila do Chat Master: aguardandoEnvio) ou 'sem_conferencia' (sem GET nao envia).
+// So casa mensagem da API (fromMe e origemDoEnvio 'api'), nao-interna, do turno em diante, com o mesmo texto (lista: interativo.texto).
+// Duvida pende para NAO enviar: createdAt ilegivel conta como dentro da janela.
+const bvMNorm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+function bvMReenvio(saida, resp) {
+  const l = resp && Array.isArray(resp.messages) ? resp.messages : null;
+  if (!l) return { acao: 'sem_conferencia' };
+  const alvo = bvMNorm(saida.texto), desde = Date.parse(saida.desde);
+  const m = l.find((x) => x && x.fromMe === true && x.origemDoEnvio === 'api' && x.mediaType !== 'internal' && !(Date.parse(x.createdAt) < desde)
+    && bvMNorm(x.interativo && x.interativo.texto != null ? x.interativo.texto : x.body) === alvo);
+  return { acao: m ? 'ja_entregue' : 'enviar' };
+}
+
+// Nota interna para a equipe quando a validade do reenvio acabou: uma por chamado e turno, com o que o cliente nao recebeu. So texto
+// do agente: nunca o texto do cliente. rows: linhas 'vencida' do Reivindicar (ticket_id, turno_id, posicao, texto) -> [{ ticketId, body }].
+function bvMReenvioNota(rows) {
+  const por = new Map();
+  for (const r of rows || []) {
+    const t = Number(r.ticket_id) || 0;
+    if (!t) continue; // sem chamado nao ha onde por a nota (o alerta cobre)
+    const k = t + '|' + r.turno_id;
+    if (!por.has(k)) por.set(k, { ticketId: String(t), partes: [] });
+    por.get(k).partes.push({ n: Number(r.posicao) || 0, texto: String(r.texto || '') });
+  }
+  return [...por.values()].map((x) => ({ ticketId: x.ticketId, body: 'Resposta do agente que não chegou ao cliente (a conexão falhou e o reenvio venceu). Confira a conversa e responda por aqui:\n'
+    + x.partes.sort((a, b) => a.n - b.n).map((p) => '- ' + p.texto).join('\n') }));
+}
+
+if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };

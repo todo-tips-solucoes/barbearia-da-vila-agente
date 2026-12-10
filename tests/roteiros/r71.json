@@ -1,0 +1,24 @@
+{
+  "id": "R71",
+  "situacao": "Fala da equipe pelo aparelho cala o agente (P9, D13): com o chamado ainda na fila do agente, a equipe responde pelo celular da loja e a mensagem seguinte do cliente fica sem resposta do agente",
+  "falas": [
+    "Oi, quero saber o horário de funcionamento da loja",
+    {
+      "equipe_aparelho": "Oi, aqui é o Pedro, da equipe. Já te respondo por aqui."
+    },
+    {
+      "cliente_calado": "Pode ser hoje à tarde?"
+    }
+  ],
+  "expectativas": [
+    "Responde o horário de funcionamento da Graces, sem transferir",
+    "Com a equipe falando pelo aparelho e o chamado na fila do agente, o agente fica em silêncio na mensagem seguinte do cliente: nada é respondido nem agendado"
+  ],
+  "criterios": [
+    "K1",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false
+}

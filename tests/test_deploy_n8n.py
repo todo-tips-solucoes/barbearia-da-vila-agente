@@ -50,11 +50,35 @@ class T(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d)
 
-    def run_main(self, argv, api):
+    def run_main(self, argv, api, pendentes=lambda amb: []):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            rc = dep.main(argv, self.d, api)
+            rc = dep.main(argv, self.d, api, pendentes)
         return rc, out.getvalue(), err.getvalue()
+
+    def test_migracao_pendente_recusa_sem_tocar_no_n8n(self):  # P10, 10/12: a 0021 antes do entregar-rajada
+        api, vistos = FakeApi(), []
+        rc, _, err = self.run_main(["integracao"], api, lambda amb: vistos.append(amb) or ["0021_saidas_pendentes.sql"])
+        self.assertEqual((rc, api.chamadas, vistos), (2, [], ["integracao"]))
+        self.assertIn("0021_saidas_pendentes.sql", err)
+        self.assertIn("--alvo teste", err)
+        os.environ["BV_DEPLOY_PRODUCAO_AUTORIZADO"] = "sim"
+        api = FakeApi()
+        rc, _, err = self.run_main(["producao", "--confirmar-id", "wfP"], api, lambda amb: ["0021_x.sql"])
+        self.assertEqual((rc, api.chamadas), (2, []))
+        self.assertIn("--alvo producao", err)
+
+    def test_migracoes_pendentes_le_o_banco_do_ambiente(self):
+        import migrar
+        vistos = []
+        orig = migrar.planejar
+        migrar.planejar = lambda banco, psql: vistos.append(banco) or ([("0021", "0021_x.sql", "h", "")], ["0003_y.sql"])
+        try:
+            self.assertEqual(dep.migracoes_pendentes("integracao"), ["0021_x.sql", "0003_y.sql"])
+            self.assertEqual(dep.migracoes_pendentes("producao"), ["0021_x.sql", "0003_y.sql"])
+        finally:
+            migrar.planejar = orig
+        self.assertEqual(vistos, ["barbearia_vila_teste", "barbearia_vila"])
 
     def test_tres_deploys_um_workflow_sem_post(self):
         api = FakeApi()
@@ -212,6 +236,13 @@ class T(unittest.TestCase):
         open(f"{self.d}/workflows/shared/c.js", "w").write("{{BV:nao.existe}}")
         with self.assertRaises(dep.Falha):
             dep.renderizar("{{BV:INCLUDE:shared/c.js}}", {}, self.d)
+
+    def test_require_troca_a_linha_pelo_arquivo(self):  # shared/texto.js: dependencia de agente.js e mensagens.js sem duplicar o codigo
+        os.makedirs(f"{self.d}/workflows/shared", exist_ok=True)
+        open(f"{self.d}/workflows/shared/t.js", "w").write("function f() { return 1; }\n")
+        open(f"{self.d}/workflows/shared/a.js", "w").write("if (typeof f === 'undefined') require('./t.js'); // BV:REQUIRE shared/t.js\nconst a = 2;\n")
+        out = dep.renderizar('{"js": "{{BV:INCLUDE:shared/a.js}}"}', {}, self.d)
+        self.assertEqual(json.loads(out)["js"], "function f() { return 1; }\nconst a = 2;\n")
 
     def test_placeholder_sem_valor_falha(self):
         with self.assertRaises(dep.Falha):
