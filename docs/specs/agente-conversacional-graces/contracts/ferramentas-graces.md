@@ -21,7 +21,7 @@ cadastro de quem escreve) segue a mesma regra: sem sinal devolve `marque_por_est
 com sinal, transfere com a frase de abertura fixa e a orientação de resumir o pedido antes do texto. A prova da fala
 (`cita_duas_pessoas`, derivado de `texto_cliente` no `bvGNormalizar`, fora de `BVG_CAMPOS`, em duas camadas de parentes: a base de
 `BVG_OUTRA_PESSOA` mais quem escreve e a estendida, com marido, esposa, enteado, plurais, "N cadeiras", "N pessoas" e "para os N")
-não transfere: só liga a barreira em que `outra_pessoa` com a prova vira `duas_pessoas`, sem pedir o número do cadastro; `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
+não transfere: só liga a barreira em que `outra_pessoa` com a prova vira `duas_pessoas`, sem pedir o número do cadastro; `ja_cliente` com a prova `numero_antigo` (derivada de `texto_cliente` no `bvGNormalizar`, fora de `BVG_CAMPOS`: telefone com DDD diferente do deste WhatsApp, ou "não uso mais o número do cadastro" / "só uso este") transfere já na primeira chamada, com o registro `encaminhar_equipe|ja_cliente|numero_antigo`; sem a prova, `ja_cliente` e `outra_pessoa` gravam `pedido.pediu_numero = { turno, motivo, em }`, e a segunda
 chamada só transfere com o mesmo motivo, `recebida_min` depois de `em` e sem `corrida` (a escrita feita, a transferência e o
 turno de retorno apagam a marca); com proposta pendente de turno anterior e fala que passa no sim da fase 2 (`bvgConfirmou`,
 condição necessária, não suficiente), a primeira chamada do turno devolve `confira_a_proposta` (fora da `origem: "fluxo"`,

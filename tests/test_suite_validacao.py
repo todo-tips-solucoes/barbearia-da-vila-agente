@@ -38,7 +38,7 @@ class Roteiros(unittest.TestCase):
         ids = [int(r["id"][1:]) for r in sorted(roteiros(), key=lambda r: int(r["id"][1:]))]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual([i for i in ids if i < 54], list(range(1, 54)))
-        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72, 73, 75, 76})  # plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado; R71 = silencio por mensagem (P9); R73 = "o primeiro" como escolha (b); plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco)
+        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72, 73, 75, 76, 80})  # R80 = ja_cliente com numero antigo transfere direto (M28)  # plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado; R71 = silencio por mensagem (P9); R73 = "o primeiro" como escolha (b); plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco)
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -57,7 +57,7 @@ class Roteiros(unittest.TestCase):
         m = {r["id"]: r for r in roteiros()}
         self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60"})  # transferencia conferida no estado
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60", "R80"})  # transferencia conferida no estado
         self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R61", "R62", "R63", "R64", "R65", "R66", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R75", "R76"})
         self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista_de_um")}, {"R59"})  # 07/12: busca de um servico so nao vira lista
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
