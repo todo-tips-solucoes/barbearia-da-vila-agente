@@ -845,7 +845,7 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
 { // M04: "mto"/"mt" so fecham junto de agradecimento; "mto cedo" e pedido com assunto pedem resposta
   const { bvMSoAgradeceu: G, bvMServicos: S } = require('../workflows/shared/mensagens.js');
   for (const t of ['ok mto obrigado', 'Mto obrigada', 'mt obrigado', 'obg mto']) assert.equal(G([t]), true, t);
-  for (const t of ['mto cedo', 'mto', 'mt bom', 'mto obrigado, e amanhã?', 'mto obrigado e amanhã 10h', 'mto obrigado, tem horário']) assert.equal(G([t]), false, t);
+  for (const t of ['mto cedo', 'mto', 'mt bom', 'mto obrigado, e amanhã?', 'mto obrigado e amanhã 10h', 'mto obrigado, tem horário', 'ok mto tarde', 'ok mto mais tarde', 'muito tarde ok']) assert.equal(G([t]), false, t);
   // lembrete sem o "2a vez" apagado pela equipe (FR-005), em servico unico, em grupo e na seguidora
   const l = { id: 1, dados: { servico: 'corte adulto 2º vez', barbeiro: 'Kiel' } };
   assert.deepEqual(S(l), { servico: 'corte adulto', barbeiro: 'Kiel' });

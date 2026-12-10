@@ -42,7 +42,8 @@ class Api:
 def renderizar(texto, cfg, raiz):
     """Troca {{BV:a.b}} pelo valor do config, {{BV:INCLUDE:shared/x.js}} pelo arquivo (com os {{BV:a.b}} de dentro dele trocados
     tambem, um nivel so: config que varios nos usam fica num arquivo) e {{BV:TOKEN_SHA256}} por
-    BV_WEBHOOK_TOKEN_SHA256 (PROD: BV_WEBHOOK_TOKEN_SHA256_PRODUCAO), de .env.n8n, nunca versionado. Valores entram escapados como conteudo de string JSON.
+    BV_WEBHOOK_TOKEN_SHA256 (PROD: BV_WEBHOOK_TOKEN_SHA256_PRODUCAO), de .env.n8n, nunca versionado.
+    A linha `// BV:REQUIRE shared/x.js` (agente.js, mensagens.js) vira o conteudo do arquivo (shared/texto.js); no Node e um require. Valores entram escapados como conteudo de string JSON.
     "{{BV:NUM:a.b}}" (com aspas) vira o numero cru, para campos que o n8n exige numericos (ex.: executionTimeout)."""
     def num(m):
         v = cfg

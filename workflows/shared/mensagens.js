@@ -81,7 +81,7 @@ function bvMDecisaoCancelar(row, idAgenda) {
   const r = row || {}, d = r.dados || {};
   if (!idAgenda || !r.inicio) return null;
   const servico = String(d.servico || 'horário');
-  const resumo = `Cancelar ${servico} em ${bvMDia(r.inicio)} às ${String(r.inicio).slice(11, 16)}`;
+  const resumo = `Cancelar ${bvSemSegundaVez(servico)} em ${bvMDia(r.inicio)} às ${String(r.inicio).slice(11, 16)}`;
   // idCliente: a fase 2 do cancelar le a agenda do cliente antes de apagar (agendamento de pacote vai para a equipe)
   return { dados: { idAgenda, horaInicio: String(r.inicio), recorrente: !!d.recorrente, servico, resumo, ...(r.graces_cliente_id ? { idCliente: String(r.graces_cliente_id) } : {}) }, opcoes: { tipo: 'decisao_cancelamento', itens: BVM_DECISAO } };
 }
@@ -601,7 +601,7 @@ function bvMConfConferir(resp, row, confirmado) {
   // Lembrete desatualizado (17/11: o cliente confirmou presenca, ouviu so "esse horario nao esta mais valendo" e marcou outro):
   // com a leitura feita pelo cliente (idCliente), a resposta diz o que esta marcado agora. Sem o cliente a leitura e do dia inteiro
   // (de todos), entao `atual` fica nulo e vale o texto antigo.
-  const atual = row.graces_cliente_id ? lista.filter((a) => a && a.idAgenda && a.horaInicio).slice(0, 5).map((a) => ({ servico: String(a.descricaoServico || a.servico || 'horário'), inicio: String(a.horaInicio) })) : null;
+  const atual = row.graces_cliente_id ? lista.filter((a) => a && a.idAgenda && a.horaInicio).slice(0, 5).map((a) => ({ servico: bvSemSegundaVez(String(a.descricaoServico || a.servico || 'horário')), inicio: String(a.horaInicio) })) : null;
   return { code: 'desatualizada', status: s, atual };
 }
 
@@ -708,6 +708,7 @@ function bvMSoAgradeceu(textos, confirma) { // confirma: confirmacao tambem cont
     const emojis = [...cru].filter((ch) => /\p{Extended_Pictographic}/u.test(ch));
     if (emojis.some((ch) => !BVM_EMOJI_FECHO.has(ch))) return false; // 😡, 👎, 🤔 pedem resposta
     const ps = bvMPalavras(cru);
+    if (ps.some((w, k) => ['muito', 'mto', 'mt', 'mais'].includes(w) && ps[k + 1] === 'tarde')) return false; // "mto tarde" e queixa de horario, nao agradecimento
     if (!ps.length) return emojis.length > 0; // so um joinha fecha a conversa; so pontuacao, nao
     return (ps.some((w) => BVM_GRATO.has(w)) && ps.every((w) => BVM_GRATO.has(w) || BVM_GRATO_APOIO.has(w)))
       || (!!confirma && ps.some((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w)) && ps.every((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w) || BVM_CONFIRMA_APOIO.has(w)));

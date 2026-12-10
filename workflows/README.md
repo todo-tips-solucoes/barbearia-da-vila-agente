@@ -1,6 +1,6 @@
 # Workflows n8n
 
-Fonte versionada dos workflows. Os JSON usam placeholders `{{BV:...}}` (config do ambiente, `{{BV:INCLUDE:shared/rajada.js}}`, `{{BV:TOKEN_SHA256}}`); `scripts/deploy-n8n.sh <integracao|producao>` renderiza e publica. Ids em `config/ambientes/*.json` e `docs/infra.md`.
+Fonte versionada dos workflows. Os JSON usam placeholders `{{BV:...}}` (config do ambiente, `{{BV:INCLUDE:shared/rajada.js}}`, a linha `// BV:REQUIRE shared/texto.js` (troca por `shared/texto.js` no deploy; `require` nos testes), `{{BV:TOKEN_SHA256}}`); `scripts/deploy-n8n.sh <integracao|producao>` renderiza e publica. Ids em `config/ambientes/*.json` e `docs/infra.md`.
 
 | Workflow | Arquivo | TESTE (id) | PROD |
 |----------|---------|------------|------|

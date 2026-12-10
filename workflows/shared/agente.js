@@ -295,7 +295,7 @@ function bvContextoCliente(c, neutralizar, agora) {
 
 // Resposta que fecha uma escrita (agendou, remarcou, cancelou): nao leva convite para agendar.
 // "seu agendamento esta feito" tambem fecha a escrita para o convite do K5; fora de BV_ESCRITA_FEITA de proposito (ela vale para outras barreiras)
-const BV_ESTA_FEITO = /\b(?:esta|ficou) feito\b/i;
+const BV_ESTA_FEITO = /\b(?:esta|ta|ficou|foi|tudo|agendamento|remarcacao|cancelamento|reserva) feit[oa]\b|^feit[oa]\b/i;
 const BV_ESCRITA_FEITA = /\b(confirmad[oa]s?|agendad[oa]s?|marcad[oa]s?|remarcad[oa]s?|cancelad[oa]s?|reservad[oa]s?|te esperamos)\b/i;
 
 // Datas por extenso no contexto (suite R11, 2026-11-16): logo depois da meia-noite o modelo tratava "amanha" como o proprio dia.
@@ -470,7 +470,9 @@ function bvPerguntaAberta(historico, textoCliente, agoraMs, maxMin = 30) {
   return `\nPergunta em aberto (dado): há ${min} min você perguntou "${bvNeutralizar(q)}" e o cliente ainda não respondeu. A mensagem nova é só um cumprimento: responda a ele em poucas palavras e faça essa mesma pergunta de novo; não recomece o atendimento.`;
 }
 // A barbearia falou primeiro (lembrete de 24 h ou de 1 hora, convite de volta): a resposta a ele nao abre com "Oi!" (PROD 02/12, 22+18 vezes)
-const bvLojaFalouPrimeiro = (ctx, convite) => !!(convite || (ctx && (ctx.lembrete_hora || (Array.isArray(ctx.confirmacoes) && ctx.confirmacoes.length))));
+// recusa: a recusa do lembrete ainda valida (bvMRecusa); a retomada mais nova que a ultima fala do cliente tambem e a loja falando primeiro
+const bvLojaFalouPrimeiro = (ctx, convite, recusa) => !!(convite || recusa || (ctx && (ctx.lembrete_hora || (Array.isArray(ctx.confirmacoes) && ctx.confirmacoes.length)
+  || (ctx.retomada_ms != null && (ctx.ultima_ms == null || Number(ctx.retomada_ms) >= Number(ctx.ultima_ms))))));
 function bvSaudar(saida, sessaoNova) {
   if (!saida.length) return saida;
   if (!sessaoNova) { // no meio da conversa, o "Oi, Paulo!" do modelo sai

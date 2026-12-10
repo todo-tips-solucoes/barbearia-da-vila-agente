@@ -1386,6 +1386,12 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(L({ confirmacoes: [{ id: 1 }] }, null), true);
   assert.equal(L({ lembrete_hora: { inicio: '2026-12-10T10:00:00' } }, null), true);
   assert.equal(L({}, { recente: true }), true);
+  assert.equal(L({ confirmacoes: [] }, null, { em: 'x' }), true); // recusa valida do lembrete
+  assert.equal(L({ retomada_ms: 2000, ultima_ms: 1000 }, null), true);
+  assert.equal(L({ retomada_ms: 1000, ultima_ms: 2000 }, null), false);
+  for (const f of ['Sua remarcação está feita: corte adulto, R$ 85.', 'Sua reserva ficou feita, R$ 85.', 'Agendamento feito: corte adulto, R$ 85.', 'Seu agendamento foi feito, R$ 85.', 'Tá feito: corte adulto.', 'Feito! Corte adulto amanhã às 10h, R$ 85.']) {
+    const r = bvCompor(f, null, cfg); assert.equal(r[r.length - 1].texto, f, f);
+  }
   const feito = bvCompor('Seu agendamento está feito: corte adulto, R$ 85.', null, cfg);
   assert.equal(feito[feito.length - 1].texto, 'Seu agendamento está feito: corte adulto, R$ 85.'); // sem convite depois
   const sem = bvCompor('O corte adulto custa R$ 85.', null, cfg);
@@ -1394,5 +1400,6 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(t.bvSemSegundaVez('corte adulto 2º vez'), 'corte adulto');
   assert.equal(t.bvSemSegundaVez('Barba 2ª vez e algo'), 'Barba e algo');
   assert.equal(t.bvSemSegundaVez('Corte 20 vezes'), 'Corte 20 vezes');
+  assert.equal(t.bvSemSegundaVez('corte adulto 2° vez'), 'corte adulto');
   console.log('agente.test.js textos em codigo ok');
 }
