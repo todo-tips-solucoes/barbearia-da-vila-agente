@@ -2,7 +2,9 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import unittest
 import unittest.mock
 
@@ -124,6 +126,8 @@ class Alerta(unittest.TestCase):  # 3.6
         # os tipos que ja existiam: falhas do agente, Postgres com erro (sem contagem de lembretes) e conexao fora (um por queda, pela reserva)
         self.assertEqual(self.decidir({"falhas": 3, "lembretes": 0}, {})[0], [("agente", False)])
         self.assertEqual(self.decidir({"falhas": 2, "lembretes": 1}, {})[0], [("lembrete", False)])
+        self.assertEqual(self.decidir({"falhas": 0, "lembretes": 0, "lembretes_hora": 2}, {})[0], [("lembrete_hora", False)])  # lembrete de 1 h (10/12)
+        self.assertEqual(self.decidir({"falhas": 0, "lembretes": 0, "lembretes_hora": 2}, {}, "DISCONNECTED")[0], [("whatsapp", True)])
         self.assertEqual(self.decidir({"falhas": 0, "lembretes": 0, "reservas": 5}, {})[0], [("modelo_reserva", False)])  # modelo de reserva em uso sustentado (10/12)
         self.assertEqual(self.decidir({"falhas": 0, "lembretes": 0, "reservas": 4}, {})[0], [])
         self.assertEqual(self.decidir({"error": "connection refused"}, {})[0], [("postgres", False)])
@@ -142,9 +146,10 @@ class Alerta(unittest.TestCase):  # 3.6
         self.assertIn("function bvAlertaDecidir", nos["Decidir"]["parameters"]["jsCode"])
         # listas do lembrete de 24 h que nao sairam (27/11): contadas na mesma consulta, pelo indice (situacao, previsto_para)
         q = nos["Checar banco"]["parameters"]["query"]
-        self.assertIn("tipo = 'lembrete_dia' AND agendamento_canal_id IS NULL AND situacao IN ('pendente', 'falhou', 'cancelada') AND previsto_para > now() - make_interval(mins => $2::int) AND previsto_para <= now() - interval '5 minutes'", q)
-        # a pendente que espera a proxima retentativa ainda vai sair; a linha que nasce ja_passou nunca foi devida
-        self.assertIn("(situacao = 'falhou' OR (situacao = 'pendente' AND COALESCE(proxima_tentativa_em, previsto_para) <= now() - interval '5 minutes') OR (situacao = 'cancelada' AND motivo = 'ja_passou' AND criado_em <= previsto_para))) AS lembretes", q)
+        self.assertIn("WITH l AS (SELECT tipo FROM mensagens_agendadas WHERE tipo IN ('lembrete_dia', 'lembrete_hora') AND agendamento_canal_id IS NULL AND situacao IN ('pendente', 'falhou', 'cancelada') AND previsto_para > now() - make_interval(mins => $2::int) AND previsto_para <= now() - interval '5 minutes'", q)
+        # a pendente que espera a proxima retentativa ainda vai sair; a linha que nasce ja_passou nunca foi devida (no de 1 h, so com chamada recusada)
+        self.assertIn("(situacao = 'falhou' OR (situacao = 'pendente' AND COALESCE(proxima_tentativa_em, previsto_para) <= now() - interval '5 minutes') OR (situacao = 'cancelada' AND motivo = 'ja_passou' AND CASE tipo WHEN 'lembrete_dia' THEN criado_em <= previsto_para ELSE tentativas > 0 END))) ", q)
+        self.assertIn("AS lembretes, (SELECT count(*)::int FROM l WHERE tipo = 'lembrete_hora') AS lembretes_hora", q)
         self.assertEqual(nos["Checar banco"]["parameters"]["options"]["queryReplacement"], "={{ [10, 60] }}")
         with open(os.path.join(RAIZ, "workflows", "bv-alerta.json"), encoding="utf-8") as f:  # a janela da contagem e a da repeticao: a mesma configuracao
             self.assertIn("{{BV:alerta.janela_min}}, {{BV:alerta.repetir_min}}] }}", f.read())
@@ -166,6 +171,89 @@ class Alerta(unittest.TestCase):  # 3.6
         self.assertEqual(w["settings"]["saveDataSuccessExecution"], "none")
         self.assertIn("bv-alerta", cfg("producao")["workflows"])
         self.assertNotIn("bv-alerta", cfg("integracao")["workflows"])  # TESTE dispara falhas de proposito (smokes)
+
+
+class VigiaN8n(unittest.TestCase):  # observabilidade-1012: vigia fora do n8n, com um curl falso no PATH
+    SH = os.path.join(RAIZ, "config", "vps", "barbearia-vigia-n8n.sh")
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d)
+        curl = os.path.join(self.d, "curl")
+        # health.rc: saida do curl do healthz; envio.rc / envio.out: saida do POST (quando o stdin traz o token)
+        with open(curl, "w") as f:
+            f.write('''#!/bin/sh
+d=$(dirname "$0")
+case "$*" in
+  *n8nv*/healthz) echo "health" >> "$d/chamadas"; exit "$(cat "$d/health.rc")" ;;
+esac
+cfg=$(cat); echo "argv: $*" >> "$d/chamadas"; echo "stdin: $cfg" >> "$d/chamadas"
+case "$*" in *'"whatsappId":"145"'*) k=reserva ;; *) k=loja ;; esac
+echo "$k" >> "$d/chamadas"
+cat "$d/envio-$k.out" 2>/dev/null; exit "$(cat "$d/envio-$k.rc" 2>/dev/null || echo 0)"
+''')
+        os.chmod(curl, 0o755)
+        self.p = lambda n, v: open(os.path.join(self.d, n), "w").write(v)
+        self.p("health.rc", "0")
+        self.p("infra.env", "CHATMASTER_TOKEN_PRODUCAO=tokloja\nCHATMASTER_TOKEN_TESTE=tokreserva\n")
+
+    def roda(self):
+        r = subprocess.run(["sh", self.SH], capture_output=True, text=True, env={"PATH": self.d + ":" + os.environ["PATH"], "BV_VIGIA_DIR": self.d})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("tok", r.stderr + r.stdout)
+        try:
+            return open(os.path.join(self.d, "chamadas")).read()
+        except OSError:
+            return ""
+
+    def estado(self):
+        return os.path.exists(os.path.join(self.d, "vigia-n8n.estado"))
+
+    def test_no_ar_fica_calado(self):
+        self.assertEqual(self.roda().strip(), "health")
+        self.assertFalse(self.estado())
+
+    def test_fora_avisa_uma_vez_por_hora_sem_token_no_argv(self):
+        self.p("health.rc", "7")
+        c = self.roda()
+        self.assertEqual(c.count("loja\n"), 1)
+        self.assertIn("stdin: header = \"Authorization: Bearer tokloja\"", c)
+        self.assertNotIn("argv: " + "tokloja", c)
+        self.assertEqual([l for l in c.splitlines() if l.startswith("argv:") and "tokloja" in l], [])
+        a = cfg("producao")["alerta"]
+        self.assertIn('"number":"%s"' % a["contato"], c)
+        self.assertIn('"whatsappId":"%s"' % cfg("producao")["chatmaster"]["whatsapp_id"], c)
+        self.assertIn('"queueId":"%s"' % cfg("producao")["chatmaster"]["queue_id"], c)
+        self.assertTrue(self.estado())
+        self.assertEqual(self.roda().count("loja\n"), 1)  # segunda rodada, menos de 60 min: calado
+        self.p("vigia-n8n.estado", "1")  # estado antigo: avisa de novo
+        self.assertEqual(self.roda().count("loja\n"), 2)
+
+    def test_envio_recusado_tenta_a_reserva_e_nao_grava_se_tudo_falha(self):
+        self.p("health.rc", "7")
+        self.p("envio-loja.rc", "22")
+        c = self.roda()
+        self.assertIn("reserva\n", c)
+        self.assertIn('"queueId":"%s"' % cfg("producao")["alerta"]["reserva"]["queue_id"], c)
+        self.assertTrue(self.estado())  # a reserva entregou
+        os.remove(os.path.join(self.d, "vigia-n8n.estado"))
+        self.p("envio-reserva.rc", "22")  # as duas recusam: nao grava, tenta de novo na rodada seguinte
+        self.roda()
+        self.assertFalse(self.estado())
+
+    def test_estado_corrompido_nao_derruba_o_aviso(self):
+        self.p("health.rc", "7")
+        self.p("vigia-n8n.estado", "abc")
+        self.assertEqual(self.roda().count("loja\n"), 1)
+
+    def test_literais_batem_com_producao(self):
+        sh = open(self.SH, encoding="utf-8").read()
+        self.assertIn("URL=" + cfg("producao")["n8n_url"] + "/healthz\n", sh)
+        self.assertIn("REPETIR_MIN=%d\n" % cfg("producao")["alerta"]["repetir_min"], sh)
+        self.assertIn("159 107 ||", sh)
+        self.assertIn("145 0;", sh)
+        cron = [l for l in open(self.SH.replace(".sh", ".cron"), encoding="utf-8").read().splitlines() if l and not l.startswith("#")]
+        self.assertEqual(cron, ["*/2 * * * * root sh /root/barbearia_vila/barbearia-vigia-n8n.sh >> /root/barbearia_vila/vigia-n8n.log 2>&1"])
 
 
 class MensagensAtivo(unittest.TestCase):  # 2.7
