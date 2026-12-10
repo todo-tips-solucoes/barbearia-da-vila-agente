@@ -153,7 +153,7 @@ class Alerta(unittest.TestCase):  # 3.6
         self.assertEqual((chk["parameters"]["url"], chk["onError"], chk["credentials"]["httpHeaderAuth"]["id"]), ("https://api.chatmasterveloz.com/api/whatsapp-status", "continueRegularOutput", cfg("producao")["credenciais"]["chatmaster"]))
         self.assertIn("bvAlertaConexao($input.first().json, '159')", nos["Decidir"]["parameters"]["jsCode"])
         res = nos["Enviar pela reserva"]
-        self.assertIn("number: '5511967296849', openTicket: '0', queueId: '0', whatsappId: '145'", res["parameters"]["jsonBody"])
+        self.assertIn("number: '5511967296849', openTicket: '0', queueId: '0', whatsappId: '160'", res["parameters"]["jsonBody"])
         self.assertEqual(res["credentials"]["httpHeaderAuth"]["id"], cfg("producao")["credenciais"]["chatmaster_reserva"])
         self.assertNotEqual(cfg("producao")["credenciais"]["chatmaster_reserva"], cfg("producao")["credenciais"]["chatmaster"])  # outra empresa: nao cai junto
         self.assertIn("whatsappId: '159'", nos["Enviar alerta"]["parameters"]["jsonBody"])

@@ -38,7 +38,7 @@
     "webhook_id": "40d24084-b482-4282-82a7-637db68acac0"
   },
   "chatmaster": {
-    "whatsapp_id": "145",
+    "whatsapp_id": "160",
     "timeout_ms": 20000,
     "digitando_timeout_ms": 10000,
     "queue_id": "0",
@@ -243,7 +243,7 @@
   },
   "handoff": {
     "setor_id": 78,
-    "whatsapp_id": "145",
+    "whatsapp_id": "160",
     "encerrar_ativo": false,
     "encerrar_apos_min": 60,
     "encerrar_so_respondido": false,
@@ -303,7 +303,7 @@
     "janela_min": 10,
     "repetir_min": 60,
     "reserva": {
-      "whatsapp_id": "145",
+      "whatsapp_id": "160",
       "queue_id": "0"
     }
   },
