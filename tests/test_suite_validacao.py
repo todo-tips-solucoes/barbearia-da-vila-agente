@@ -56,7 +56,7 @@ class Roteiros(unittest.TestCase):
         self.assertEqual(m["R55"]["falas"], ["Poderia me contatar com a equipe?"])
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
                                                                                  "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": [], "R53": ["agendar"], "R54": [], "R56": ["agendar"], "R58": [], "R67": ["cancelar"], "R68": ["agendar"], "R70": [], "R72": ["agendar"], "R73": ["agendar"]})
-        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0, "R61": 0, "R63": 0, "R64": 0, "R65": 0, "R66": 0})
+        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0, "R61": 0, "R63": 0, "R64": 0, "R65": 0, "R66": 0, "R73": 0})
         # 07/12 (D5): o nome do contato no Chat Master e conferido no contato simulado, fora da conversa; precisa do telefone com cadastro (agenda)
         self.assertEqual({i for i in m if m[i].get("contato_chatmaster")}, {"R58"})
         self.assertTrue(all(m[i]["agenda"] for i in m if m[i].get("contato_chatmaster")))  # R43: "Obrigado" deixa a proposta pendente, sem executar
