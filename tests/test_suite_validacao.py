@@ -485,10 +485,6 @@ class ClienteEquipe(unittest.TestCase):  # owner, 03/12: cliente do barbeiro que
 
 
 class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (research.md, converge)
-    def test_lista_velha_nao_parece_reenviada(self):
-        self.assertEqual(sv.nova_oferta(["08:00"], ["08:00"]), [])
-        self.assertEqual(sv.nova_oferta([], ["Kiel"]), ["Kiel"])
-
     def test_semente_cai_no_dia_da_fala(self):
         import datetime as dt
         quarta = dt.date(2026, 10, 21)

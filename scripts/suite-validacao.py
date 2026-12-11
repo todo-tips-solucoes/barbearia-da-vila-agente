@@ -309,7 +309,6 @@ def rotulos_oferta(n):
 def dizer(ex, n, corpo, rotulo, parar, folga=0):
     if parar.is_set():
         raise Interrompido()
-    antes = rotulos_oferta(n)
     t = sa.turno(n, corpo, limite=SEM_SAIDA_S + folga)
     if t is None:
         raise InfraTurno(f"turno sem fim em {SEM_SAIDA_S + folga} s")
@@ -317,12 +316,12 @@ def dizer(ex, n, corpo, rotulo, parar, folga=0):
         raise InfraTurno(f"webhook respondeu HTTP {t['http']}")
     if t["estado"] != "concluido" or not t["saidas"]:
         raise InfraTurno(f"turno terminou em '{t['estado']}' com {len(t['saidas'])} saidas")
-    # lista enviada NESTE turno, pelo que foi gravado (tipo lista): a mesma lista reenviada nao muda a oferta e nao aparecia na
-    # transcricao; a avaliadora lia "repetiu a pergunta sem reenviar as opcoes" (R38, 18/11)
+    # so a lista enviada NESTE turno, pelo que foi gravado (tipo lista): a mesma lista reenviada nao muda a oferta e nao aparecia na
+    # transcricao (R38, 18/11); opcoes novas no estado sem lista enviada o cliente nao viu (R69, 11/12: a lista de barbeiros barrada sob
+    # a pergunta do dia ficava no estado e a avaliadora lia que foi mostrada); a oferta anterior tambem nao parece reenviada (R1)
     listou = sa.sql(f"SELECT count(*) FROM mensagens WHERE contato_id={sa.cid(n)} AND tipo='lista' AND mensagem_id_canal LIKE 'out-{t['turno_id']}-%';") not in ("", "0")
-    depois = rotulos_oferta(n)
     ex["turnos"].append(dict(fala=rotulo, saidas=t["saidas"], latencia_s=latencia_s(n, t["turno_id"]), folga_s=folga, turno_id=t["turno_id"],
-                             estado=t["estado"], oferta=depois if listou else nova_oferta(antes, depois)))
+                             estado=t["estado"], oferta=rotulos_oferta(n) if listou else []))
 
 
 # Passos que nao sao uma fala comum do cliente (revisao de 17/11: roteiros de retomada, fila humana e lembrete no meio da conversa).
@@ -506,11 +505,6 @@ def tocar_texto(ex, n, trecho, parar):
     if not alvo:
         ex.setdefault("det_passos", []).append(f"K3: a lista com a opcao '{trecho}' nao foi oferecida")
     dizer(ex, n, sa.evento(n, alvo or trecho), alvo or trecho, parar)
-
-
-def nova_oferta(antes, depois):
-    """So a lista enviada NESTE turno: a oferta anterior fica no estado ate a proxima e nao pode parecer reenviada (falso K2/K3, R1)."""
-    return [] if depois == antes else depois
 
 
 def tocar(ex, n, item, parar, maximo=6):
