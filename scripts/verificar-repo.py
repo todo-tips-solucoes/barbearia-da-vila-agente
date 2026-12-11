@@ -132,11 +132,39 @@ def regras_rodizio(amb, c):
     return erros
 
 
+def regras_encaminhar(amb, c):
+    """Transferencia com a loja fechada (10/12/2026): handoff.funcionamento {"1".."7": [abre, fecha]} em HH:MM e os tres textos.
+    Valor malformado renderiza JS invalido em todo no do bv-graces (config.js poe os textos entre aspas simples)."""
+    erros = []
+    f = c.get("handoff", {}).get("funcionamento")
+    if not isinstance(f, dict) or not f:
+        erros.append(f"{amb}: handoff.funcionamento deve ser objeto nao vazio")
+    else:
+        for d, v in f.items():
+            ok = d in "1234567" and len(d) == 1 and isinstance(v, list) and len(v) == 2 and all(isinstance(h, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", h) for h in v) and v[0] < v[1]
+            if not ok:
+                erros.append(f"{amb}: handoff.funcionamento[{d!r}] deve ser [abre, fecha] em HH:MM, com abre < fecha, e o dia de 1 a 7")
+    for k in ("encaminhar_equipe", "encaminhar_aberta", "encaminhar_fechada"):
+        v = c.get("textos", {}).get(k)
+        if not isinstance(v, str) or not v.strip() or re.search(r"['\"\\\n\r]", v):
+            erros.append(f"{amb}: textos.{k} deve ser texto nao vazio, sem apostrofo, aspas, barra invertida nem quebra de linha")
+    return erros
+
+
 def regras_habitual(amb, c):
     """Barbeiro habitual (26/11/2026): graces.habitual.visitas, inteiro entre 1 e 20 (1 = so a ultima visita)."""
     v = c.get("graces", {}).get("habitual", {}).get("visitas")
     if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 20:
         return [f"{amb}: graces.habitual.visitas deve ser inteiro entre 1 e 20"]
+    return []
+
+
+def regras_outro_dia(amb, c):
+    """'Outro dia com ele' (10/12/2026): graces.outro_dia_dias, inteiro de 0 (desligado) a 10, com 2 consultas por dia dentro de max_consultas_estagio."""
+    g = c.get("graces", {})
+    v, teto = g.get("outro_dia_dias"), g.get("max_consultas_estagio", 20)
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 10 or 2 * v > teto:
+        return [f"{amb}: graces.outro_dia_dias deve ser inteiro entre 0 e 10, com 2 x valor <= graces.max_consultas_estagio"]
     return []
 
 
@@ -234,6 +262,8 @@ def verificar(cfgs, infra):
         erros += regras_reenvio(amb, c)
         erros += regras_rodizio(amb, c)
         erros += regras_habitual(amb, c)
+        erros += regras_encaminhar(amb, c)
+        erros += regras_outro_dia(amb, c)
         erros += regras_convite(amb, c)
     for a, c in cfgs.items():
         # orcamento de envio do turno: o pior caso (max_mensagens x Digitando + espera + Enviar) cabe no timeout do turno.

@@ -1,0 +1,3 @@
+# Barbearia da Vila (PROD): vigia fora do n8n (frente observabilidade-1012). A cada 2 min bate no /healthz do n8n e, se ele nao
+# responder, avisa o owner pelo Chat Master (no maximo 1 aviso por hora). Pior caso de uma rodada ~94 s: nao sobrepoe. Instalar em /etc/cron.d/.
+*/2 * * * * root sh /root/barbearia_vila/barbearia-vigia-n8n.sh >> /root/barbearia_vila/vigia-n8n.log 2>&1

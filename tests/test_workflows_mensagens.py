@@ -110,7 +110,7 @@ class CodeNodes(unittest.TestCase):
         r = rodar("workflows/bv-mensagens.json", "Decidir", [ag], {"Reservar": [l]}, each=True)
         self.assertEqual((r["acao"], r["tipo_msg"]), ("enviar", "lista"))
         self.assertEqual([x["RowId"] for x in r["req"]["body"]["body"]["List"]], ["bvc:7:s", "bvc:7:n"])
-        self.assertEqual(r["req"]["body"]["whatsappId"], "145")
+        self.assertEqual(r["req"]["body"]["whatsappId"], "160")
         self.assertIn("quinta-feira (22/10)", r["texto"])
 
     def test_decidir_falha_da_graces_adia_e_nao_envia_as_cegas(self):
@@ -148,13 +148,16 @@ class CodeNodes(unittest.TestCase):
         d = rodar(arq, "Desfecho", [{"acao": "fim", "code": "confirmada", "ent": {**ent, "origem": "agente"}, "row": row}])[0]
         self.assertEqual(d["enviar"], False)  # origem=agente: o agente responde sozinho
 
-    def test_reconciliar_cria_e_ignora_reagendada(self):
+    def test_reconciliar_cria_e_repassa_reagendada(self):
         arq = "workflows/bv-mensagens.json"
         ag = {"idAgenda": "A", "horaInicio": "2099-10-22T14:00:00", "horaFim": "2099-10-22T14:45:00", "idStatusAgenda": 2, "ddiCelular": "55", "celularCliente": "(11) 99999-8888",
               "nomeServico": "Corte", "profissional": "Ze", "idProfissional": TESTE}
         r = rodar(arq, "Reconciliar", [{"linhas": [], "contatos": [{"id": 1, "telefone": TEL}]}], {"Achatar": [{"agenda": [ag]}]})[0]
         self.assertEqual(sorted(x["tipo"] for x in r["criar"]), ["lembrete_dia", "lembrete_hora"])  # owner, 2026-11-15: lembretes no Chat Master
         self.assertEqual(r["criar"][0]["dados"], {"servico": "Corte", "barbeiro": "Ze", "fim": "2099-10-22T14:45:00"})
+        # M17: a antiga (outro inicio, outra chave) e cancelada aqui; a nova nasce no Aplicar
+        r = rodar(arq, "Reconciliar", [{"linhas": [{"id": 5, "graces_agendamento_id": "A", "tipo": "lembrete_dia", "situacao": "pendente", "previsto_para": "2099-10-21T14:00:00Z", "inicio": "2026-01-01T10:00:00"}], "contatos": [{"id": 1, "telefone": TEL}]}], {"Achatar": [{"agenda": [ag]}]})[0]
+        self.assertEqual(r["cancelar"], [{"id": 5, "motivo": "reagendada"}])
 
     def test_reconciliar_sem_contato_so_para_quem_nao_vira_contato(self):  # 27/11: o no renderizado de PROD e de TESTE; a regra e do bvMReconciliar
         ag = lambda i, ddi, cel: {"idAgenda": i, "horaInicio": "2099-10-22T14:00:00", "horaFim": "2099-10-22T14:45:00", "idStatusAgenda": 2, "ddiCelular": ddi, "celularCliente": cel,
@@ -189,6 +192,15 @@ class Recepcao(unittest.TestCase):
         self.assertEqual(r["resultado"], "descartada")
         dj = json.dumps({"rawData": {"event": {"Message": {"listResponseMessage": {"singleSelectReply": {"selectedRowID": "bv_conf_teste_sim"}}}}}})
         self.assertEqual(self.norm({"acao": "from_internal", "sender": TEL, "mensagem": {"dataJson": dj}})["resultado"], "descartada")  # id fora do formato bvc:
+
+    def test_so_saudacao_marca_a_mensagem_pela_regra_do_agente(self):  # janela maior so no cumprimento sozinho
+        ev = lambda t: {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "text", "text": t}]}
+        for t in ("Oi", "Oi, boa tarde!", "Bom dia tudo bem", "."):
+            self.assertIs(self.norm(ev(t))["msg"]["soSaudacao"], True, t)
+        for t in ("Oi, quero marcar", "Boa tarde, tem horário?", "Sim"):
+            self.assertIs(self.norm(ev(t))["msg"]["soSaudacao"], False, t)
+        img = {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "image", "text": "Oi", "fileUrl": "https://x/a.jpg", "fileMimeType": "image/jpeg"}]}
+        self.assertIsNot(self.norm(img)["msg"].get("soSaudacao"), True)  # legenda de imagem nao e cumprimento
 
     def test_titulo_exato_marca_a_mensagem_e_texto_comum_nao(self):
         ev = lambda t: {"acao": "start", "fromMe": False, "sender": TEL, "chamadoId": 5, "mensagem": [{"type": "text", "text": t}]}
@@ -326,13 +338,24 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertEqual(rodar(self.ARQ, "Pedir cliente", [{"success": True}]), [])
         cand = {"convite_id": "77", "contato_id": "9", "telefone": "+55 (11) 99999-8888", "nome": "DANIEL souza", "visita": "2030-01-01"}
         pc = rodar(self.ARQ, "Pedir cliente", [cand])
-        self.assertEqual(pc[0]["req"], {"m": "GET", "path": "/agenda/clientes", "qs": {"celular": TEL}})
+        self.assertEqual(pc[0]["req"], {"m": "GET", "path": "/agenda/clientes", "qs": {"celular": "11999998888"}})  # M17: bvgReqCelular, 11 digitos sem o DDI
+        self.assertEqual(rodar(self.ARQ, "Pedir cliente", [{**cand, "telefone": "551188887777"}])[0]["req"]["qs"], {"celular": "11988887777"})  # contato sem o nono digito
         U = "11111111-1111-4111-8111-111111111111"
-        reqs = rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}])
+        reqs = rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}], {"Pedir cliente": pc})
         self.assertEqual([r["req"]["path"] for r in reqs], ["/agenda/historico", "/agenda/agendamentos", "/agenda/pacotes"])
-        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": []}]), [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}])
+        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": []}], {"Pedir cliente": pc}), [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}])
+        # gemeo: encerra no Pedir convite, sem as tres leituras da Graces
+        self.assertEqual(rodar(self.ARQ, "Pedir convite", [{"statusCode": 200, "body": [{"idCliente": U}]}], {"Pedir cliente": [{**pc[0], "gemeos": ["551199998888"]}]}), [{"fim": {"enviar": False, "motivo": "gemeo"}}])
         d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": False, "motivo": "sem_cadastro"}}], {"Pedir cliente": pc})
         self.assertEqual(d, [{"contato_id": "9", "origem": "convite", "texto": None, "req": None, "simulado": True, "convite": {"id": "77", "situacao": "cancelada", "motivo": "sem_cadastro"}}])
+        # M17: gemeo (outro contato do mesmo celular, com o 9 ou sem) que pediu para parar ou recebeu o convite: fecha como `gemeo`
+        pg = [{**pc[0], "gemeos": ["551199998888"]}]
+        d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": True, "sessoes": 1}}], {"Pedir cliente": pg})
+        self.assertEqual(d[0]["convite"], {"id": "77", "situacao": "cancelada", "motivo": "gemeo"})
+        pg = [{**pc[0], "gemeos": ["551188887777", "5511977776666"]}]  # outros celulares: nao e gemeo
+        d = rodar(self.ARQ, "Decidir convite", [{"fim": {"enviar": True, "sessoes": 1}}], {"Pedir cliente": pg})
+        self.assertEqual(d[0]["convite"]["situacao"], "enviada")
+        self.assertIn("AS gemeos", self.nos["Reivindicar convite"]["parameters"]["query"])
         import datetime
         ha31 = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) - datetime.timedelta(days=31)).strftime("%Y-%m-%d")  # janela de 30 a 60 dias (owner, 30/11; 60 desde a fila atrasada, 02/12)
         resp = [{"statusCode": 200, "body": [{"dataAbertura": ha31 + "T10:00:00"}]}, {"statusCode": 200, "body": []},
@@ -472,10 +495,14 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertIn("dataInicio: $json.inicio", self.nos["Agenda completa"]["parameters"]["jsonQuery"])  # item 10
         self.assertIn("bvMReconciliar", self.nos["Reconciliar"]["parameters"]["jsCode"])
         a = self.nos["Aplicar"]["parameters"]["query"]
-        self.assertIn("ON CONFLICT (graces_agendamento_id, tipo) WHERE situacao = 'pendente' DO UPDATE", a)
+        self.assertIn("ON CONFLICT (graces_agendamento_id, tipo, inicio) WHERE situacao = 'pendente' DO UPDATE", a)  # M17: chave por ocorrencia (0022)
         self.assertIn("'sem_contato:' || s", a)
         self.assertIn("NOT EXISTS (SELECT 1 FROM falhas_agente", a)  # sem_contato uma vez por idAgenda
-        self.assertIn("'recorrente:' || s", a)  # item 7: recorrente pulado e registrado uma vez
+        self.assertNotIn("'recorrente:'", a)  # M17: a serie nao e mais pulada
+        self.assertEqual(sorted({int(x) for x in re.findall(r"\$(\d+)", a)}), [1, 2, 3, 4])
+        e = self.nos["Ler estado"]["parameters"]["query"]
+        self.assertIn("right(regexp_replace(c.telefone, '[^0-9]', '', 'g'), 8)", e)  # contato sem o nono digito
+        self.assertIn("ORDER BY (SELECT max(e.criado_em) FROM mensagens e", e)  # o que falou por ultimo vem primeiro
 
 
 class BvConfirmacao(Base, unittest.TestCase):
@@ -664,13 +691,14 @@ class RevisaoOnda7(CodeNodes):
         self.assertEqual(rodar(self.MSG, "Decidir", [comp("A")], {"Reservar": [l]}, each=True)["acao"], "enviar")
         self.assertEqual(rodar(self.MSG, "Decidir", [comp("B")], {"Reservar": [l]}, each=True)["motivo"], "orfa")  # antes: enviava sem revalidar
 
-    def test_item7_recorrente_manda_data(self):
+    def test_item7_recorrente_manda_data(self):  # item 7 + M17
         e = {"ent": {"confirmado": False}, "row": self.row(dados={"recorrente": True})}
         r = rodar(self.CONF, "Resolver claim", [{"id": "7", "graces_agendamento_id": "A"}], {"Escolher": [e]})[0]
         self.assertEqual(r["req"], {"idAgenda": "A", "confirmado": False, "data": "2026-10-22"})
         ag = lambda ini: {"idAgenda": "R", "horaInicio": ini, "horaFim": ini, "idStatusAgenda": 2, "ddiCelular": "55", "celularCliente": "(11) 99999-8888", "nomeServico": "C", "profissional": "Z", "idProfissional": TESTE}
         r = rodar(self.MSG, "Reconciliar", [{"linhas": [], "contatos": [{"id": 1, "telefone": TEL}]}], {"Achatar": [{"agenda": [ag("2099-10-21T14:00:00"), ag("2099-10-24T14:00:00")]}]})[0]
-        self.assertEqual((r["criar"], r["recorrente"]), ([], ["R"]))
+        self.assertEqual(sorted({x["inicio"] for x in r["criar"]}), ["2099-10-21T14:00:00", "2099-10-24T14:00:00"])  # M17: a serie cria as duas
+        self.assertTrue(all(x["dados"].get("recorrente") for x in r["criar"]))  # a confirmacao manda `data` na 1a chamada
 
     def test_item8_prod_sem_travas_de_teste(self):
         l = self.linha(id_profissional="real", telefone="5511912345678")
@@ -800,7 +828,8 @@ class FilaHumana(unittest.TestCase):
     def test_vigia_encerra_o_atendimento_parado(self):
         nos, con = self.nos("workflows/bv-vigia.json")
         self.assertIn("Filas paradas", con["A cada 5 minutos"][0])
-        self.assertEqual([con[n] for n in ("Filas paradas", "Encerrar atendimento", "Gravar encerramento")], [[["Encerrar atendimento"]], [["Gravar encerramento"]], [["Decidir retorno"]]])
+        self.assertEqual([con[n] for n in ("Filas paradas", "Reavisa?", "Marcar reaviso", "Encerrar atendimento", "Gravar encerramento")],
+                         [[["Reavisa?"]], [["Marcar reaviso"], ["Encerrar atendimento"]], [["Montar aviso"]], [["Gravar encerramento"]], [["Decidir retorno"]]])
         p = nos["Filas paradas"]["parameters"]
         self.assertIn("(NOT $4::boolean OR c.fila_ultima_de IN ('equipe', 'fala'))", p["query"])  # a chave so_respondido restringe a quem a equipe respondeu
         self.assertIn("coalesce(c.fila_ultima_de, '') AS ultima_de", p["query"])
@@ -821,8 +850,22 @@ class FilaHumana(unittest.TestCase):
         # por rodada: 1 encerramento com o cliente por ultimo (pode virar turno do agente, e a guarda de concorrencia do Montar
         # retorno nao pode envelhecer esperando os turnos dos outros) e ate 5 dos demais, que so encerram
         # P9 (10/12): so conta como "retorno" o cliente por ultimo com transferencia aberta (com a chave desligada, todo cliente por ultimo)
-        self.assertIn("row_number() OVER (PARTITION BY r.retorna ORDER BY c.fila_interacao_em) AS ordem, r.retorna", p["query"])
-        self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR EXISTS (SELECT 1 FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto'))) AS retorna", p["query"])
+        self.assertIn("row_number() OVER (PARTITION BY r.retorna, r.reavisa ORDER BY c.fila_interacao_em) AS ordem, r.retorna, r.reavisa", p["query"])
+        self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR h.motivo IS NOT NULL)) AS volta", p["query"])
+        # M14 (10/12): barbeiro que so a equipe agenda, sem fala da equipe depois do handoff, fica na fila humana e e reavisado uma vez
+        self.assertIn("LEFT JOIN LATERAL (SELECT h.motivo, h.iniciado_em FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto') h ON true", p["query"])
+        self.assertIn("h.motivo IN ('barbeiro_humano', 'barbeiro_humano_reavisado') AND NOT coalesce(e.em > h.iniciado_em AND NOT e.pendente, false)", p["query"])
+        self.assertIn("AND (r.reavisa OR NOT r.fica) AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY[now()", p["query"])  # no WHERE interno: a linha parada nao ocupa a vaga de retorno
+        self.assertIn(", z.retorna, z.reavisa FROM", p["query"])
+        self.assertEqual(nos["Reavisa?"]["parameters"]["conditions"]["conditions"][0]["leftValue"], "={{ String($json.reavisa === true) }}")
+        mq = nos["Marcar reaviso"]["parameters"]
+        self.assertIn("AND motivo = 'barbeiro_humano' RETURNING contato_id", mq["query"])
+        self.assertNotIn("$2", mq["query"])
+        self.assertNotIn("alwaysOutputData", nos["Marcar reaviso"])
+        # o n8n (ordem v1) roda primeiro a saida mais alta do canvas: o ramo novo fica abaixo, para o fluxo ja provado (encerrar) rodar antes
+        self.assertGreater(nos["Marcar reaviso"]["position"][1], nos["Encerrar atendimento"]["position"][1])
+        self.assertIn("bvMAvisoEquipe(", nos["Montar aviso"]["parameters"]["jsCode"])
+        self.assertIn("{{BV:textos.aviso_equipe}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertTrue(p["query"].endswith(") z WHERE z.ordem <= CASE WHEN z.retorna THEN 1 ELSE 5 END ORDER BY z.ordem"))
         self.assertIn("m.mensagem_id_canal LIKE 'equipe-%' AND m.criado_em > now() - interval '24 hours' ORDER BY m.criado_em DESC LIMIT 1) e ON true", p["query"])
         self.assertIn("m.direcao = 'entrada' AND m.criado_em > e.em ORDER BY m.criado_em DESC LIMIT 7", p["query"])
@@ -866,7 +909,7 @@ class FilaHumana(unittest.TestCase):
                          ["each", True, "continueRegularOutput", "{{BV:workflows_sub.entregar_rajada}}"])  # um turno por contato, um por vez; a falha de um nao derruba os outros
         self.assertIn("{{BV:INCLUDE:shared/mensagens.js}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertIn("'{{BV:handoff.encerrar_ativo}}' === 'True'", p["options"]["queryReplacement"])
-        self.assertTrue(p["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True'] }}"))
+        self.assertTrue(p["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', JSON.stringify({{BV:handoff.funcionamento}}), JSON.stringify({{BV:convite.dias_sem_envio}})] }}"))
         # P9: o retorno e calculado uma vez no Filas paradas e o encerramento so o repassa (contato segurado so pela fala da equipe fecha calado)
         self.assertTrue(g["options"]["queryReplacement"].endswith("$('Filas paradas').item.json.retorna === true] }}"))
         self.assertIn("AND $7::boolean", g["query"])
@@ -876,13 +919,29 @@ class FilaHumana(unittest.TestCase):
             q = nos[n]["parameters"]["query"]
             self.assertEqual(q.count("("), q.count(")"))
 
+    def test_vigia_monta_o_reaviso_nos_dois_ambientes(self):  # M14 (10/12): so reavisa a equipe; contingencia e item sem contato como antes
+        tel = "+5500000000901"
+        ent = [{"contato_id": 7, "telefone": "5500000000901", "nome": None, "reaviso": True},
+               {"contato_id": 8, "telefone": "5500000000902"}, {"ok": 1}]
+        for amb, cfg in (("producao", PCFG), ("integracao", CFG)):
+            itens = rodar("workflows/bv-vigia.json", "Montar aviso", ent, cfg=cfg)
+            reav = [i for i in itens if i["contato_id"] == 7]
+            self.assertEqual(len(reav), len(cfg["handoff"]["avisar_numeros"]), amb)
+            for i in reav:
+                self.assertIsNone(i["texto"])
+                self.assertIn("sem nome no cadastro", json.dumps(i["req"]))
+                self.assertIn(tel, json.dumps(i["req"]))
+            if amb == "producao":
+                self.assertTrue(reav and not any(i["simulado"] for i in reav))
+            self.assertEqual([i["contato_id"] for i in itens if i["contato_id"] != 7], [8])  # contingencia como antes; sem contato_id some
+
     def test_config(self):
         for amb, ativo in (("integracao", False), ("producao", True)):
             c = json.load(open(os.path.join(RAIZ, "config", "ambientes", amb + ".json"), encoding="utf-8"))
             self.assertEqual([c["handoff"]["encerrar_ativo"], c["handoff"]["encerrar_apos_min"], c["handoff"]["encerrar_so_respondido"]], [ativo, 60, False])
             self.assertNotIn("fila_sem_resposta", c["textos"])  # owner, 2026-11-25
             self.assertEqual([c["retomada"]["resposta_max_min"], c["retomada"]["apos_min_urgente"]], [720, 20])
-            self.assertIs(c["handoff"]["silencio_por_mensagem"], amb == "integracao")  # P9 (D13): ligada so no TESTE, para a prova
+            self.assertIs(c["handoff"]["silencio_por_mensagem"], True)  # P9 (D13): ligada nos dois desde a medicao de 11/12 (item 25 e ponta a ponta)
 
     def test_lembrete_recem_enviado_vale_como_enviado(self):
         # a regra mora numa funcao SQL (migracao 0018, revisao de 17/11); nenhuma consulta a copia
@@ -1024,9 +1083,9 @@ class ReenvioConferido(CodeNodes):
         self.assertIn("/api/whatsapp-status", self.nos["Estado da conexao"]["parameters"]["url"])
 
     def test_chave_desligada_e_sem_consulta_no_giro_vazio(self):
-        for amb, ativo in (("producao", False), ("integracao", True)):
+        for amb in ("producao", "integracao"):  # P10 (D14): ligada nos dois desde a medicao de 11/12 com contato real
             c = json.load(open(os.path.join(RAIZ, "config", "ambientes", amb + ".json"), encoding="utf-8"))
-            self.assertIs(c["reenvio"]["ativo"], ativo, amb)
+            self.assertIs(c["reenvio"]["ativo"], True, amb)
             self.assertEqual(c["reenvio"]["validade_min"], 5)
             self.assertEqual(c["alerta"]["reenvio_vencido_limiar"], 1)
         q = self.nos["Ha reenvio?"]["parameters"]["query"]

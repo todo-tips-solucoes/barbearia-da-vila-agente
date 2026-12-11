@@ -48,7 +48,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE mensagens SET midia_url = NULL, midia_mime = NULL, conteudo = NULL, conteudo_derivado = NULL, mensagem_id_canal = 'sha256:' || encode(sha256(convert_to(mensagem_id_canal || ':' || id, 'UTF8')), 'hex') WHERE tipo IN ('audio','imagem','outro') AND criado_em < now() - make_interval(secs => $1::float8 * 3600) AND mensagem_id_canal NOT LIKE 'sha256:%' RETURNING id",
+        "query": "WITH fa AS (DELETE FROM falhas_agente WHERE criado_em < now() - interval '90 days' RETURNING 1) UPDATE mensagens SET midia_url = NULL, midia_mime = NULL, conteudo = NULL, conteudo_derivado = NULL, mensagem_id_canal = 'sha256:' || encode(sha256(convert_to(mensagem_id_canal || ':' || id, 'UTF8')), 'hex') WHERE tipo IN ('audio','imagem','outro') AND criado_em < now() - make_interval(secs => $1::float8 * 3600) AND mensagem_id_canal NOT LIKE 'sha256:%' RETURNING id",
         "options": {
           "queryReplacement": "={{ [{{BV:midia.retencao_h}}] }}"
         }
@@ -71,7 +71,7 @@
     },
     {
       "parameters": {
-        "jsCode": "{{BV:INCLUDE:shared/mensagens.js}}\n{{BV:INCLUDE:shared/config.js}}\n// Turno que estourou o tempo sem resposta (PROD, 2026-11-15: a mensagem de um cliente ficou 2h25 parada): o cliente recebe o texto\n// de contingencia e, quando escrever de novo, a mensagem antiga e reprocessada junto. TESTE: so envia para teste.contatos_escrita.\nconst cfg = { wid: '{{BV:chatmaster.whatsapp_id}}', fila: '{{BV:chatmaster.queue_id}}' };\nconst contingencia = \"{{BV:textos.contingencia}}\"; // o encerramento da fila humana nao passa mais por aqui (25/11): o agente retoma a conversa (Decidir retorno)\nreturn $input.all().map((x) => x.json).filter((l) => l.contato_id != null).map((l, k) => ({ json: { contato_id: l.contato_id, texto: contingencia,\n  req: bvMTexto({ texto: contingencia }, l.telefone, cfg), simulado: bvSimulado(l.telefone) }, pairedItem: k }));"
+        "jsCode": "{{BV:INCLUDE:shared/mensagens.js}}\n{{BV:INCLUDE:shared/config.js}}\n// Turno que estourou o tempo sem resposta (PROD, 2026-11-15: a mensagem de um cliente ficou 2h25 parada): o cliente recebe o texto\n// de contingencia e, quando escrever de novo, a mensagem antiga e reprocessada junto. TESTE: so envia para teste.contatos_escrita.\nconst cfg = { wid: '{{BV:chatmaster.whatsapp_id}}', fila: '{{BV:chatmaster.queue_id}}' };\nconst contingencia = \"{{BV:textos.contingencia}}\"; // o encerramento da fila humana nao passa mais por aqui (25/11): o agente retoma a conversa (Decidir retorno)\n// Reaviso (decisao do owner, 10/12): transferencia do barbeiro que so a equipe agenda, sem resposta da equipe no prazo, nao volta ao agente:\n// a conversa fica na fila humana e a equipe recebe o aviso de novo, uma vez (o Marcar reaviso grava a marca antes do envio). Sem texto ao cliente.\nconst out = [];\n$input.all().map((x) => x.json).forEach((l, k) => {\n  if (l.contato_id == null) return;\n  if (l.reaviso === true) {\n    bvMAvisoEquipe({ nome: l.nome, telefone: l.telefone }, {{BV:handoff.avisar_numeros}}, \"{{BV:textos.aviso_equipe}}\", cfg)\n      .forEach((a) => out.push({ json: { contato_id: l.contato_id, texto: null, req: a.req, simulado: bvSimulado(a.destino) }, pairedItem: k }));\n    return;\n  }\n  out.push({ json: { contato_id: l.contato_id, texto: contingencia,\n    req: bvMTexto({ texto: contingencia }, l.telefone, cfg), simulado: bvSimulado(l.telefone) }, pairedItem: k });\n});\nreturn out;"
       },
       "id": "ec4a7ca8-4613-5306-b42d-29861712c1a1",
       "name": "Montar aviso",
@@ -192,9 +192,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT z.contato_id, z.ticket_id, z.ultima_de, z.equipe_respondeu, z.depois, z.retorna FROM (SELECT c.id AS contato_id, c.ticket_id, coalesce(c.fila_ultima_de, '') AS ultima_de, (e.em IS NOT NULL AND NOT e.pendente) AS equipe_respondeu, coalesce((SELECT json_agg(d.t) FROM (SELECT CASE WHEN m.tipo = 'texto' AND length(coalesce(m.conteudo, '')) <= 80 AND coalesce(m.conteudo, '') !~ '[?0-9@]' THEN coalesce(m.conteudo, '') WHEN m.tipo = 'outro' THEN '[sem_leitura]' ELSE '?' END AS t FROM mensagens m WHERE m.contato_id = c.id AND m.direcao = 'entrada' AND m.criado_em > e.em ORDER BY m.criado_em DESC LIMIT 7) d), '[]'::json)::text AS depois, row_number() OVER (PARTITION BY r.retorna ORDER BY c.fila_interacao_em) AS ordem, r.retorna FROM contatos c LEFT JOIN LATERAL (SELECT m.criado_em AS em, (lower(coalesce(m.conteudo, '')) ~ '(vou|vamos) (ver|verificar|conferir|checar|olhar|confirmar|consultar)|j[aá] te |te retorn|te aviso|um moment|um instant|um minut|aguarde|j[aá] volto' OR (coalesce(m.conteudo, '') ~ '[?]' AND coalesce(m.conteudo, '') !~* '[0-9]{1,2} ?(h|:[0-9]{2})')) AS pendente FROM mensagens m WHERE m.contato_id = c.id AND m.direcao = 'saida' AND m.mensagem_id_canal LIKE 'equipe-%' AND m.criado_em > now() - interval '24 hours' ORDER BY m.criado_em DESC LIMIT 1) e ON true LEFT JOIN LATERAL (SELECT (coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR EXISTS (SELECT 1 FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto'))) AS retorna) r ON true WHERE $1::boolean AND c.fila_id = $2::int AND c.ticket_id IS NOT NULL AND c.fila_interacao_em < now() - make_interval(mins => $3::int) AND (NOT $4::boolean OR c.fila_ultima_de IN ('equipe', 'fala'))) z WHERE z.ordem <= CASE WHEN z.retorna THEN 1 ELSE 5 END ORDER BY z.ordem",
+        "query": "SELECT z.contato_id, z.ticket_id, z.ultima_de, z.equipe_respondeu, z.depois, z.retorna, z.reavisa FROM (SELECT c.id AS contato_id, c.ticket_id, coalesce(c.fila_ultima_de, '') AS ultima_de, (e.em IS NOT NULL AND NOT e.pendente) AS equipe_respondeu, coalesce((SELECT json_agg(d.t) FROM (SELECT CASE WHEN m.tipo = 'texto' AND length(coalesce(m.conteudo, '')) <= 80 AND coalesce(m.conteudo, '') !~ '[?0-9@]' THEN coalesce(m.conteudo, '') WHEN m.tipo = 'outro' THEN '[sem_leitura]' ELSE '?' END AS t FROM mensagens m WHERE m.contato_id = c.id AND m.direcao = 'entrada' AND m.criado_em > e.em ORDER BY m.criado_em DESC LIMIT 7) d), '[]'::json)::text AS depois, row_number() OVER (PARTITION BY r.retorna, r.reavisa ORDER BY c.fila_interacao_em) AS ordem, r.retorna, r.reavisa FROM contatos c LEFT JOIN LATERAL (SELECT m.criado_em AS em, (lower(coalesce(m.conteudo, '')) ~ '(vou|vamos) (ver|verificar|conferir|checar|olhar|confirmar|consultar)|j[aá] te |te retorn|te aviso|um moment|um instant|um minut|aguarde|j[aá] volto' OR (coalesce(m.conteudo, '') ~ '[?]' AND coalesce(m.conteudo, '') !~* '[0-9]{1,2} ?(h|:[0-9]{2})')) AS pendente FROM mensagens m WHERE m.contato_id = c.id AND m.direcao = 'saida' AND m.mensagem_id_canal LIKE 'equipe-%' AND m.criado_em > now() - interval '24 hours' ORDER BY m.criado_em DESC LIMIT 1) e ON true LEFT JOIN LATERAL (SELECT h.motivo, h.iniciado_em FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto') h ON true LEFT JOIN LATERAL (SELECT (coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR h.motivo IS NOT NULL)) AS volta, coalesce(h.motivo IN ('barbeiro_humano', 'barbeiro_humano_reavisado') AND NOT coalesce(e.em > h.iniciado_em AND NOT e.pendente, false), false) AS da_equipe) v ON true LEFT JOIN LATERAL (SELECT (v.volta AND NOT v.da_equipe) AS retorna, (v.volta AND v.da_equipe) AS fica, (v.volta AND v.da_equipe AND h.motivo = 'barbeiro_humano') AS reavisa) r ON true WHERE $1::boolean AND c.fila_id = $2::int AND c.ticket_id IS NOT NULL AND c.fila_interacao_em < now() - make_interval(mins => $3::int) AND (NOT $4::boolean OR c.fila_ultima_de IN ('equipe', 'fala')) AND (r.reavisa OR NOT r.fica) AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY[now(), now() - make_interval(mins => $3::int)]) x(i), LATERAL (SELECT x.i AT TIME ZONE 'America/Sao_Paulo' AS t) s WHERE NOT coalesce(to_char(s.t, 'HH24:MI') >= ($6::jsonb -> extract(isodow FROM s.t)::int::text ->> 0) AND to_char(s.t, 'HH24:MI') < ($6::jsonb -> extract(isodow FROM s.t)::int::text ->> 1), false) OR to_char(s.t, 'YYYY-MM-DD') IN (SELECT jsonb_array_elements_text($7::jsonb)))) z WHERE z.ordem <= CASE WHEN z.retorna THEN 1 ELSE 5 END ORDER BY z.ordem",
         "options": {
-          "queryReplacement": "={{ ['{{BV:handoff.encerrar_ativo}}' === 'True', {{BV:handoff.setor_id}}, {{BV:handoff.encerrar_apos_min}}, '{{BV:handoff.encerrar_so_respondido}}' === 'True', '{{BV:handoff.silencio_por_mensagem}}' === 'True'] }}"
+          "queryReplacement": "={{ ['{{BV:handoff.encerrar_ativo}}' === 'True', {{BV:handoff.setor_id}}, {{BV:handoff.encerrar_apos_min}}, '{{BV:handoff.encerrar_so_respondido}}' === 'True', '{{BV:handoff.silencio_por_mensagem}}' === 'True', JSON.stringify({{BV:handoff.funcionamento}}), JSON.stringify({{BV:convite.dias_sem_envio}})] }}"
         }
       },
       "id": "67df7031-3584-503a-b0dc-b8b95cc8c7c8",
@@ -362,6 +362,62 @@
         1380,
         400
       ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9c1f6a52-7d3e-5b88-a0c4-3e5d2b7f1a01",
+              "leftValue": "={{ String($json.reavisa === true) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9c1f6a52-7d3e-5b88-a0c4-3e5d2b7f1a02",
+      "name": "Reavisa?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        360,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH rv AS (UPDATE handoffs SET motivo = 'barbeiro_humano_reavisado' WHERE contato_id = $1::bigint AND situacao = 'aberto' AND motivo = 'barbeiro_humano' RETURNING contato_id) SELECT c.id AS contato_id, c.telefone, k.pedido->>'cliente_nome' AS nome, true AS reaviso FROM rv JOIN contatos c ON c.id = rv.contato_id LEFT JOIN conversas k ON k.contato_id = c.id",
+        "options": {
+          "queryReplacement": "={{ [$json.contato_id] }}"
+        }
+      },
+      "id": "9c1f6a52-7d3e-5b88-a0c4-3e5d2b7f1a03",
+      "name": "Marcar reaviso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        360,
+        520
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "{{BV:postgres.credencial_id}}",
+          "name": "Postgres Barbearia Vila"
+        }
+      }
     }
   ],
   "connections": {
@@ -452,7 +508,7 @@
       "main": [
         [
           {
-            "node": "Encerrar atendimento",
+            "node": "Reavisa?",
             "type": "main",
             "index": 0
           }
@@ -508,6 +564,35 @@
         [
           {
             "node": "Chamar retorno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reavisa?": {
+      "main": [
+        [
+          {
+            "node": "Marcar reaviso",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Encerrar atendimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar reaviso": {
+      "main": [
+        [
+          {
+            "node": "Montar aviso",
             "type": "main",
             "index": 0
           }

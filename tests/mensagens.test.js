@@ -136,9 +136,44 @@ assert.deepEqual([rc.sem_contato, rc.criar, rc.novos_contatos], [['B'], [], []])
   // com o contato criado, a rodada seguinte cria os lembretes
   assert.equal(bvMReconciliar([agenda[0]], [], [...cts, { id: 2, telefone: '5511977776666' }], now, { ...cfg, criar_contatos: true }).criar.length, 3);
 }
-// item 7: recorrente (mesmo idAgenda 2x na janela): pulado e registrado, nunca 2 `criar` com a mesma chave; pendente dele nao vira orfa
-rc = bvMReconciliar([it('R', '2026-10-21T14:00:00'), it('R', '2026-10-24T14:00:00')], [{ id: 31, graces_agendamento_id: 'R', tipo: 'lembrete', situacao: 'pendente', previsto_para: '2026-10-21T15:00:00Z', inicio: '2026-10-21T14:00:00' }], cts, now, cfg);
-assert.deepEqual([rc.criar, rc.cancelar, rc.recorrente], [[], [], ['R']]);
+// serie (M17, migracao 0022): cada ocorrencia da serie ganha as suas linhas, marcadas `recorrente`; sem `cancelar`
+const serie = [it('R', '2026-10-21T14:00:00'), it('R', '2026-10-24T14:00:00')];
+const progR = (ini) => bvMProgramar({ inicio: ini, fim: ini.replace('14:00', '15:00') }, now, cfg).programar;
+rc = bvMReconciliar(serie, [], cts, now, cfg);
+assert.deepEqual([rc.criar.length, rc.cancelar, rc.criar.every((x) => x.recorrente === true)], [6, [], true]); // 3 tipos por ocorrencia
+assert.deepEqual([...new Set(rc.criar.map((x) => x.horaInicio))].sort(), ['2026-10-21T14:00:00', '2026-10-24T14:00:00']);
+assert.equal(bvMReconciliar([it('R', '2026-10-21T14:00:00')], [], cts, now, cfg).criar.some((x) => x.recorrente), false); // uma so na janela: sem marca
+// de novo, com as linhas ja pendentes: nada a criar nem cancelar
+const linhasR = serie.flatMap((x, k) => progR(x.horaInicio).map((p, i) => ({ id: 100 + k * 10 + i, graces_agendamento_id: 'R', tipo: p.tipo, situacao: 'pendente', previsto_para: p.previsto_para, inicio: x.horaInicio })));
+rc = bvMReconciliar(serie, linhasR, cts, now, cfg);
+assert.deepEqual([rc.criar, rc.cancelar], [[], []]);
+// uma ocorrencia some: so as linhas dela saem (orfa); a outra fica
+rc = bvMReconciliar(serie, linhasR.concat([{ id: 900, graces_agendamento_id: 'R', tipo: 'lembrete', situacao: 'pendente', previsto_para: '2026-10-26T15:00:00Z', inicio: '2026-10-26T14:00:00' }]), cts, now, cfg);
+assert.deepEqual(rc.cancelar, [{ id: 900, motivo: 'orfa' }]);
+// ida e volta (achado 1): a linha `reagendada` do horario original nao impede recriar o lembrete quando o horario volta
+{
+  const prog = progR('2026-10-22T14:00:00');
+  const velhas = prog.map((p, i) => ({ id: 300 + i, graces_agendamento_id: 'V', tipo: p.tipo, situacao: 'cancelada', motivo: 'reagendada', previsto_para: p.previsto_para, inicio: '2026-10-22T14:00:00' }));
+  assert.equal(bvMReconciliar([it('V', '2026-10-22T14:00:00')], velhas, cts, now, cfg).criar.length, 3);
+  assert.equal(bvMReconciliar([it('V', '2026-10-22T14:00:00')], velhas.map((l) => ({ ...l, motivo: 'orfa' })), cts, now, cfg).criar.length, 0); // outro motivo continua bloqueando
+  // uma ocorrencia viva e a linha de outra fora da janela: nao cancela (nao e desta rodada)
+  assert.deepEqual(bvMReconciliar([it('V', '2026-10-22T14:00:00')], [{ id: 1, graces_agendamento_id: 'V', tipo: 'lembrete_dia', situacao: 'pendente', previsto_para: '2026-12-01T12:00:00Z', inicio: '2026-12-01T14:00:00' }], cts, now, cfg).cancelar, []);
+}
+// a mesma ocorrencia repetida na resposta entra uma vez so (o upsert recusa duas linhas da mesma chave)
+rc = bvMReconciliar([it('A', '2026-10-22T14:00:00'), it('A', '2026-10-22T14:00:00')], [], cts, now, cfg);
+assert.deepEqual(rc.criar.map((x) => x.tipo).sort(), ['confirmacao', 'lembrete', 'pos_atendimento']);
+// mesmo inicio com outro previsto_para: so criar (o upsert substitui a linha da mesma chave), sem cancelar
+rc = bvMReconciliar([it('A', '2026-10-22T14:00:00')], [{ id: 7, graces_agendamento_id: 'A', tipo: 'lembrete', situacao: 'pendente', previsto_para: '2026-10-22T14:30:00Z', inicio: '2026-10-22T14:00:00' }], cts, now, cfg);
+assert.deepEqual([rc.cancelar, rc.criar.some((x) => x.tipo === 'lembrete')], [[], true]);
+// nono digito: contato de 12 digitos casa com a agenda de 13 e o inverso; fixo nao ganha o 9; com dois contatos vale o primeiro da lista
+rc = bvMReconciliar([it('A', '2026-10-22T14:00:00')], [], [{ id: 3, telefone: '551188887777' }], now, cfg);
+assert.deepEqual(rc.criar.map((x) => x.contato_id), [3, 3, 3]);
+rc = bvMReconciliar([{ ...it('A', '2026-10-22T14:00:00'), ddiCelular: '55', celularCliente: '(11) 8888-7777' }], [], [{ id: 4, telefone: '5511988887777' }], now, cfg);
+assert.equal(rc.criar.length, 3); // agenda sem o 9, contato com 13
+rc = bvMReconciliar([it('A', '2026-10-22T14:00:00')], [], [{ id: 3, telefone: '551188887777' }, { id: 4, telefone: '5511988887777' }], now, cfg);
+assert.deepEqual([...new Set(rc.criar.map((x) => x.contato_id))], [3]);
+rc = bvMReconciliar([{ ...it('F', '2026-10-22T14:00:00'), celularCliente: '(11) 3333-4444' }], [], [{ id: 5, telefone: '5511933334444' }], now, cfg);
+assert.deepEqual([rc.criar, rc.sem_contato], [[], ['F']]); // fixo de 10 digitos nao vira celular
 console.log('mensagens.test.js ok');
 
 // decisao do envio
@@ -889,4 +924,26 @@ console.log('mensagens.test.js toque em lista do sistema ok');
   assert.deepEqual(S({ ...l, grupo: g }), { servico: 'corte adulto e barba design', barbeiro: 'Kiel' });
   assert.deepEqual(S({ id: 2, dados: { servico: 'barba design 2 vez', barbeiro: 'Kiel' }, grupo: g }), { servico: 'barba design', barbeiro: 'Kiel' });
   console.log('mensagens.test.js textos em codigo ok');
+}
+
+// Loja aberta (transferencia, 10/12): relogio injetado em UTC (SP = UTC-3), segunda a domingo
+{
+  const { bvMLojaAberta } = require('../workflows/shared/mensagens.js');
+  const f = { 1: ['12:00', '22:00'], 2: ['08:00', '22:00'], 7: ['08:00', '18:00'] };
+  const aberta = (iso) => bvMLojaAberta(Date.parse(iso), f);
+  assert.equal(aberta('2026-12-07T14:59:00Z'), false); // segunda 11:59
+  assert.equal(aberta('2026-12-07T15:00:00Z'), true); // segunda 12:00
+  assert.equal(aberta('2026-12-08T10:59:00Z'), false); // terca 07:59
+  assert.equal(aberta('2026-12-08T11:00:00Z'), true); // terca 08:00
+  assert.equal(aberta('2026-12-09T00:59:00Z'), true); // terca 21:59 (ja e quarta em UTC)
+  assert.equal(aberta('2026-12-09T01:00:00Z'), false); // terca 22:00
+  assert.equal(aberta('2026-12-13T20:59:00Z'), true); // domingo 17:59
+  assert.equal(aberta('2026-12-13T21:00:00Z'), false); // domingo 18:00
+  assert.equal(aberta('2026-12-08T05:00:00Z'), false); // madrugada
+  assert.equal(aberta('2026-12-09T15:00:00Z'), false); // quarta sem faixa = fechada
+  assert.equal(bvMLojaAberta(Date.parse('2026-12-08T15:00:00Z'), f, ['2026-12-08']), false); // terca 12:00 em data fechada (feriado)
+  assert.equal(bvMLojaAberta(Date.parse('2026-12-08T15:00:00Z'), f, ['2026-12-25']), true);
+  assert.equal(bvMLojaAberta(Date.now(), undefined), true); // sem config = aberta
+  assert.equal(bvMLojaAberta(NaN, f), true);
+  console.log('mensagens.test.js loja aberta ok');
 }

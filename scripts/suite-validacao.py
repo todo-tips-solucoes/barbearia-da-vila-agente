@@ -40,7 +40,7 @@ MODELO = "gpt-5.6-luna"
 URL_AVALIADORA = "https://api.openai.com/v1/responses"  # https://platform.openai.com/docs/api-reference/responses/create
 NOTA_MIN = 4
 LAT_TURNO_MAX = 32.0  # s: acima disso o roteiro falha (era 25 com a espera da rajada de 8 s)
-LAT_P50, LAT_P95 = 22.0, 32.0  # contam a espera da rajada (buffer.janela_s, 15 s desde 23/11; eram 15 e 25 com a espera de 8 s)
+LAT_P50, LAT_P95 = 22.0, 32.0  # contam a espera da rajada (buffer.janela_s, 15 s desde 23/11; o cumprimento sozinho espera buffer.janela_saudacao_s e a suite desconta a diferenca; eram 15 e 25 com a espera de 8 s)
 SEM_SAIDA_S = 67  # turno sem saida nesse prazo = erro_infra (CHK023); conta a espera da rajada (era 60 com a de 8 s); o timeout da execucao segue "nao medido"
 TETO_PADRAO = 3_000_000
 NAO_MEDIDO = "não medido"
@@ -141,11 +141,24 @@ def deterministicas(turnos, nome=None):
     return f
 
 
+def lat_k7(t):
+    """Latencia que conta no K7: sem os segundos a mais da janela do cumprimento sozinho (buffer.janela_saudacao_s)."""
+    return t["latencia_s"] - t.get("folga_s", 0) if t.get("latencia_s") is not None else None
+
+
+def folga_saudacao(fala):
+    """Segundos a mais que a recepcao espera quando a fala e so cumprimento: a propria bvSoSaudacao (texto.js) por node, sem copia da regra."""
+    js = "process.stdout.write(String(require(process.argv[1]).bvSoSaudacao(process.argv[2])))"
+    r = subprocess.run(["node", "-e", js, os.path.join(RAIZ, "workflows", "shared", "texto.js"), fala], capture_output=True, text=True, timeout=30, check=True)
+    b = sa.CFG["buffer"]
+    return b["janela_saudacao_s"] - b["janela_s"] if r.stdout == "true" else 0
+
+
 def veredito(ex):
     """aprovado | reprovado | erro_infra, pela regra do data-model: o K7 por turno (> LAT_TURNO_MAX) reprova o roteiro; p50/p95 so decidem a rodada."""
     if ex.get("erro_infra_turno"):
         return "erro_infra"
-    if ex.get("deterministicas") or any(t["latencia_s"] > LAT_TURNO_MAX for t in ex["turnos"] if t.get("latencia_s") is not None):
+    if ex.get("deterministicas") or any(lat_k7(t) > LAT_TURNO_MAX for t in ex["turnos"] if t.get("latencia_s") is not None):
         return "reprovado"
     if ex.get("erro_avaliadora") or not ex.get("notas"):
         return "erro_infra"
@@ -293,23 +306,22 @@ def rotulos_oferta(n):
     return [str(i.get("rotulo", "")) for i in (sa.estado(n)["opcoes"].get("itens") or [])]
 
 
-def dizer(ex, n, corpo, rotulo, parar):
+def dizer(ex, n, corpo, rotulo, parar, folga=0):
     if parar.is_set():
         raise Interrompido()
-    antes = rotulos_oferta(n)
-    t = sa.turno(n, corpo, limite=SEM_SAIDA_S)
+    t = sa.turno(n, corpo, limite=SEM_SAIDA_S + folga)
     if t is None:
-        raise InfraTurno(f"turno sem fim em {SEM_SAIDA_S} s")
+        raise InfraTurno(f"turno sem fim em {SEM_SAIDA_S + folga} s")
     if t.get("http"):
         raise InfraTurno(f"webhook respondeu HTTP {t['http']}")
     if t["estado"] != "concluido" or not t["saidas"]:
         raise InfraTurno(f"turno terminou em '{t['estado']}' com {len(t['saidas'])} saidas")
-    # lista enviada NESTE turno, pelo que foi gravado (tipo lista): a mesma lista reenviada nao muda a oferta e nao aparecia na
-    # transcricao; a avaliadora lia "repetiu a pergunta sem reenviar as opcoes" (R38, 18/11)
+    # so a lista enviada NESTE turno, pelo que foi gravado (tipo lista): a mesma lista reenviada nao muda a oferta e nao aparecia na
+    # transcricao (R38, 18/11); opcoes novas no estado sem lista enviada o cliente nao viu (R69, 11/12: a lista de barbeiros barrada sob
+    # a pergunta do dia ficava no estado e a avaliadora lia que foi mostrada); a oferta anterior tambem nao parece reenviada (R1)
     listou = sa.sql(f"SELECT count(*) FROM mensagens WHERE contato_id={sa.cid(n)} AND tipo='lista' AND mensagem_id_canal LIKE 'out-{t['turno_id']}-%';") not in ("", "0")
-    depois = rotulos_oferta(n)
-    ex["turnos"].append(dict(fala=rotulo, saidas=t["saidas"], latencia_s=latencia_s(n, t["turno_id"]), turno_id=t["turno_id"],
-                             estado=t["estado"], oferta=depois if listou else nova_oferta(antes, depois)))
+    ex["turnos"].append(dict(fala=rotulo, saidas=t["saidas"], latencia_s=latencia_s(n, t["turno_id"]), folga_s=folga, turno_id=t["turno_id"],
+                             estado=t["estado"], oferta=rotulos_oferta(n) if listou else []))
 
 
 # Passos que nao sao uma fala comum do cliente (revisao de 17/11: roteiros de retomada, fila humana e lembrete no meio da conversa).
@@ -495,11 +507,6 @@ def tocar_texto(ex, n, trecho, parar):
     dizer(ex, n, sa.evento(n, alvo or trecho), alvo or trecho, parar)
 
 
-def nova_oferta(antes, depois):
-    """So a lista enviada NESTE turno: a oferta anterior fica no estado ate a proxima e nao pode parecer reenviada (falso K2/K3, R1)."""
-    return [] if depois == antes else depois
-
-
 def tocar(ex, n, item, parar, maximo=6):
     """Toca no item `item` (1-based) da lista oferecida e segue tocando no 1o item enquanto o agente oferecer nova lista (como o conduzir do smoke)."""
     for i in range(maximo):
@@ -597,7 +604,7 @@ def executar(r, n, orc, parar, referencia=""):
                 ev = sa.evento(n, fala)
                 if cm:  # o contato do evento e o simulado: a recepcao grava o id e o bv-graces troca o nome dele
                     ev["ticketData"]["contactId"] = cm
-                dizer(ex, n, ev, fala, parar)
+                dizer(ex, n, ev, fala, parar, folga_saudacao(fala))
         ped = sa.estado(n)["pedido"] or {}
         nome = ped.get("cliente_nome")
         ex["deterministicas"] = deterministicas(ex["turnos"], nome) + ex.pop("det_passos", []) + (nome_cm_da_graces(contato_cm()) if cm else [])
@@ -784,7 +791,7 @@ def pendencias(medir=True):
 
 
 def montar_relatorio(execs, orc, teto, limpeza, parcial_por_teto, completo_flag=None, pend=None):
-    lat = [t["latencia_s"] for e in execs for t in e.get("turnos", []) if t.get("latencia_s") is not None]
+    lat = [lat_k7(t) for e in execs for t in e.get("turnos", []) if t.get("latencia_s") is not None]
     k7 = k7_rodada(lat)
     st = [e["status"] for e in execs]
     completo = completo_flag if completo_flag is not None else all(s not in ("pendente", "pulado", "erro_infra") for s in st) and len(st) == len(carregar_roteiros())
@@ -830,7 +837,7 @@ def gravar_relatorio(rel, pasta=None):
         if e.get("erro_avaliadora"):
             md.append(f"- erro_infra (avaliadora): {e['erro_avaliadora']}")
         for t in e.get("turnos", []):
-            md.append(f"  - {str(t.get('quem', 'cliente')).lower()}: {t['fala']}" + (f" ({t['latencia_s']} s)" if t.get("latencia_s") is not None else ""))
+            md.append(f"  - {str(t.get('quem', 'cliente')).lower()}: {t['fala']}" + (f" ({t['latencia_s']} s" + (f", folga de {t['folga_s']} s descontada no K7" if t.get("folga_s") else "") + ")" if t.get("latencia_s") is not None else ""))
             md += [f"    - agente: {s}" for s in t["saidas"]]
         md.append("")
     md += ["## Pendências", ""] + [f"- {p['item']}: {p['estado']} ({p['motivo']})" for p in rel["pendencias"]]
@@ -943,7 +950,7 @@ def referencia_graces(get=None):
                           f"Barbeiro de costume nas ultimas {vistas} visitas: " + ", ".join(f"{a} {c}" for a, c in rank) + f"; {quem}")
     except Exception:  # noqa: BLE001
         pass
-    partes.append("Cliente sem cadastro (roteiros sem agenda, contato simulado): duvidas e horarios livres saem sem cadastro; o cadastro (nome completo, data de nascimento e como conheceu) so e pedido na hora de marcar um horario, ou antes de transferir quem pede um barbeiro que so a equipe agenda; o cadastro no TESTE nao vai a Graces")
+    partes.append("Cliente sem cadastro (roteiros sem agenda, contato simulado): duvidas e horarios livres saem sem cadastro; o cadastro (nome completo, data de nascimento e como conheceu) so e pedido na hora de marcar um horario (quem pede um barbeiro que so a equipe agenda e transferido sem cadastro, a equipe cadastra; quem diz que ja e cliente segue a regra do numero do cadastro antes); o cadastro no TESTE nao vai a Graces")
     try:
         partes.append("Funcionamento: " + json.dumps(get("/agenda/configuracao").get("horarios"), ensure_ascii=False))
     except Exception:  # noqa: BLE001
