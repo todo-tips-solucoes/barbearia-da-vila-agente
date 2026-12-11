@@ -2143,6 +2143,19 @@ Decisões do owner de 10/12 à noite ("sigo as recomendações": itens 11 a 17 e
 
 Ordem do deploy de PROD: aplicar a 0022; publicar só o `bv-recepcao` (`--so bv-recepcao`, para o eco do texto novo da transferência) e depois o resto (o `bv-graces` sai antes do `entregar-rajada`).
 
+## 11/12: P9 e P10 medidos com WhatsApp real e ligados em PROD
+
+Medição no TESTE com o número do owner como cliente, na conexão de teste 160 (itens 24 e 25 do plano):
+
+- **P10, texto igual:** 5 de 5 entregas com o texto do Chat Master (`body`, ou `interativo.texto` na lista) igual a `mensagens.conteudo`, inclusive acento, emoji, negrito, travessão e lista; `origemDoEnvio` `api`. A `bvMReenvio` sobre o GET real dá `ja_entregue` (e `enviar` com o texto trocado ou fora da janela do turno).
+- **P10, reenvio atrasado:** com `chatmaster.timeout_ms` de 1 ms só no `entregar-rajada`, o `envio_falhou` guardou a saída e o reenvio entregou uma vez só, cerca de 90 s depois.
+- **P10, vencimento:** com a espera do reenvio acima da validade, a saída venceu (`reenvio_vencido`) e virou nota interna no chamado, só no painel.
+- **P9:** a fala digitada no aparelho da 160 (`fromApp`, origem `celular`) gravou a linha `equipe-` e `fila_ultima_de` `fala` com o chamado pendente, sem atendente, na fila do agente; a mensagem seguinte do cliente teve turno concluído sem resposta.
+- **Antes, o eco do aparelho (item 25):** a fala digitada no aparelho chega com `fromApp`, e a resposta do próprio agente sem ele.
+- A ausência automática do aparelho foi desligada pelo owner em 10/12 à tarde e não saiu mais (última em 10/12 às 07:21).
+
+Com isso, `handoff.silencio_por_mensagem` e `reenvio.ativo` passam a `true` em PROD (vale a partir do deploy da promoção 5). Lição da medição: chamado assumido pelo painel (com `userId` de atendente) cala o agente pela regra de 25/11, antes do P9.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
