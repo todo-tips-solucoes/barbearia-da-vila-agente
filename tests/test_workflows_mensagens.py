@@ -941,7 +941,7 @@ class FilaHumana(unittest.TestCase):
             self.assertEqual([c["handoff"]["encerrar_ativo"], c["handoff"]["encerrar_apos_min"], c["handoff"]["encerrar_so_respondido"]], [ativo, 60, False])
             self.assertNotIn("fila_sem_resposta", c["textos"])  # owner, 2026-11-25
             self.assertEqual([c["retomada"]["resposta_max_min"], c["retomada"]["apos_min_urgente"]], [720, 20])
-            self.assertIs(c["handoff"]["silencio_por_mensagem"], amb == "integracao")  # P9 (D13): ligada so no TESTE, para a prova
+            self.assertIs(c["handoff"]["silencio_por_mensagem"], True)  # P9 (D13): ligada nos dois desde a medicao de 11/12 (item 25 e ponta a ponta)
 
     def test_lembrete_recem_enviado_vale_como_enviado(self):
         # a regra mora numa funcao SQL (migracao 0018, revisao de 17/11); nenhuma consulta a copia
@@ -1083,9 +1083,9 @@ class ReenvioConferido(CodeNodes):
         self.assertIn("/api/whatsapp-status", self.nos["Estado da conexao"]["parameters"]["url"])
 
     def test_chave_desligada_e_sem_consulta_no_giro_vazio(self):
-        for amb, ativo in (("producao", False), ("integracao", True)):
+        for amb in ("producao", "integracao"):  # P10 (D14): ligada nos dois desde a medicao de 11/12 com contato real
             c = json.load(open(os.path.join(RAIZ, "config", "ambientes", amb + ".json"), encoding="utf-8"))
-            self.assertIs(c["reenvio"]["ativo"], ativo, amb)
+            self.assertIs(c["reenvio"]["ativo"], True, amb)
             self.assertEqual(c["reenvio"]["validade_min"], 5)
             self.assertEqual(c["alerta"]["reenvio_vencido_limiar"], 1)
         q = self.nos["Ha reenvio?"]["parameters"]["query"]
