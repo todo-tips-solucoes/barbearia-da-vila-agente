@@ -2156,6 +2156,18 @@ Medição no TESTE com o número do owner como cliente, na conexão de teste 160
 
 Com isso, `handoff.silencio_por_mensagem` e `reenvio.ativo` passam a `true` em PROD (vale a partir do deploy da promoção 5). Lição da medição: chamado assumido pelo painel (com `userId` de atendente) cala o agente pela regra de 25/11, antes do P9.
 
+## 12/12: o toque virava resumo quando o modelo buscava de novo (R1)
+
+- **Sintoma:** desde 04/12 o R1 (o toque no horário agenda direto) reprovava uma execução de vez em quando, sempre sem escrita e com uma proposta pendente: o toque virava resumo.
+- **Causa:** um harness repetiu o R1 12 vezes guardando o estado antes e depois do toque, e houve 1 falha. No turno do toque o modelo chamou `horarios_livres` de novo antes do `agendar`, apesar da linha do contexto ("sem buscar horários de novo"). A busca gravou outra oferta, com outro `em`, e a prova do toque (`id@em`) deixou de bater, por isso o `bvgTocou` caiu no resumo. A limpeza da suíte e a corrida não tinham parte.
+- **Correção:** o nó `Ferramenta horarios_livres` recebe a prova do toque do `Preparar`, como o `agendar`. É um campo do fluxo, fora do alcance do modelo. Com o toque na oferta atual, `horarios_livres` não busca: devolve `ja_tocou` com o id tocado e registra `graces|toque_sem_busca`. A condição é a mesma do `toque_outro_horario` (`bvgToqueAtual`), e nenhum nó ou ligação é acrescentado.
+- **Medição no TESTE:**
+  - o R1 rodou 12 vezes sem a avaliadora, e nenhum toque virou resumo;
+  - os 19 roteiros com toque (R1, R19, R20, R31, R33 a R35, R42, R48, R49, R51, R53, R61, R63 a R67 e R83) foram aprovados;
+  - a chamada direta ao `bv-graces` publicado devolveu `ja_tocou`, com a oferta intacta.
+- **Visto à parte, 1 em 12:** no turno do pedido, o modelo perguntou o horário em vez de buscar a lista. Isso acontece antes do toque e não é desta correção.
+- **PROD, de 05/12 a 11/12:** houve 95 toques em horário. 59 gravaram direto e 19 viraram resumo, parte deles de forma legítima (janela de 3 dias, turno de retorno). Pelo banco não dá para separar quantos vieram da busca repetida.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.

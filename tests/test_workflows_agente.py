@@ -1421,10 +1421,14 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertIn("toque", [s["id"] for s in wi["schema"]])
         # o que o modelo preenche em agendar segue sendo so isto (campo novo visivel travou a chamada ao modelo em 19/11)
         self.assertEqual({k for k, v in wi["value"].items() if "$fromAI" in str(v)}, {"id_opcao_horario", "proposta_id", "substitui_id_opcao_agendamento"})
-        for n in self.nos.values():  # so a ferramenta agendar leva a prova; nenhuma a recebe do modelo
+        # so agendar e horarios_livres levam a prova (12/12: com o toque, horarios_livres nao busca de novo); nenhuma a recebe do modelo
+        com_prova = {"Ferramenta agendar", "Ferramenta horarios_livres"}
+        self.assertEqual(self.nos["Ferramenta horarios_livres"]["parameters"]["workflowInputs"]["value"]["toque"], wi["value"]["toque"])
+        self.assertIn("toque", [s["id"] for s in self.nos["Ferramenta horarios_livres"]["parameters"]["workflowInputs"]["schema"]])
+        for n in self.nos.values():
             if n["name"].startswith("Ferramenta "):
                 v = n["parameters"]["workflowInputs"]["value"]
-                self.assertEqual("toque" in v, n["name"] == "Ferramenta agendar", n["name"])
+                self.assertEqual("toque" in v, n["name"] in com_prova, n["name"])
                 self.assertNotIn("toque", [k for k, x in v.items() if "$fromAI" in str(x)])
         # o sub-workflow aceita o campo (o Normalizar recusa campo desconhecido: por isso o bv-graces e publicado antes do entregar-rajada)
         self.assertIn("toque", {v["name"] for v in self.graces["Gatilho"]["parameters"]["workflowInputs"]["values"]})
