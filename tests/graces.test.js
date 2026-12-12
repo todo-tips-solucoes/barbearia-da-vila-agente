@@ -4233,6 +4233,16 @@ console.log('graces.test.js segunda analise ok');
   const rs = plano({ id_opcao_horario: '2', toque: `1@${EM}` }, { opcoes: sqo });
   assert.deepEqual([rs.reqs, rs.final.resultado.code], [undefined, 'toque_outro_horario']);
   assert.equal(plano({ id_opcao_horario: '2' }).final.resultado.code, 'toque_outro_horario'); // o modelo trocou o id: nunca resume outro horario
+  // (suite R1, 12/12) com o toque nesta oferta, horarios_livres nao busca: a busca trocava a oferta e o `em`, e a prova caia no resumo
+  const hl = (o = {}, ctx = {}) => plano({ operacao: 'horarios_livres', id_opcao_horario: undefined, data: D, hora: '14:00', ...o }, ctx);
+  const cod = (p) => p.final && p.final.resultado.code;
+  const jt = hl();
+  assert.deepEqual([jt.reqs, cod(jt), jt.final.efeitos.opcoes, jt.final.efeitos.falha.motivo], [undefined, 'ja_tocou', undefined, 'graces|toque_sem_busca']);
+  assert.match(jt.final.resultado.orientacao, /"14:00" da lista \(id 1\).*id_opcao_horario 1/);
+  assert.equal(cod(hl({ toque: `2@${EM}` })), 'ja_tocou'); // o toque em qualquer item desta oferta
+  for (const [o, ctx] of [[{ toque: undefined }, {}], [{ toque: '1@2026-12-04T14:00:00.000Z' }, {}], [{}, { opcoes: { ...of, tipo: 'barbeiro' } }], [{}, { opcoes: { ...of, em: undefined } }]]) {
+    assert.notEqual(cod(hl(o, ctx)), 'ja_tocou', JSON.stringify([o, ctx])); // sem toque, toque de outra oferta, oferta de outro tipo ou sem carimbo: busca
+  }
   assert.deepEqual(resumo(plano({ id_opcao_horario: '2', toque: undefined })), HOJE); // sem toque o id do modelo segue pelo resumo
   assert.deepEqual(resumo(plano({ toque: '1@2026-12-04T14:00:00.000Z' })), HOJE);
   assert.deepEqual(resumo(plano({ toque: '1@undefined' }, { opcoes: { ...of, em: undefined } })), HOJE);
