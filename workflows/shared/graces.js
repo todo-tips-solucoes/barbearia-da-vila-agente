@@ -784,6 +784,13 @@ function bvgPlanoUm(i, ctx0, cfg) {
       return chamar([{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], { servico: s, escolhido: ctx.pedido.barbeiro || null });
     }
     case 'horarios_livres': {
+      // Toque comprovado nesta oferta (suite R1, 12/12: 1 de 12 execucoes): o modelo buscou de novo antes do agendar, a busca gravou outra
+      // oferta (outro `em`), a prova deixou de valer e o toque virou resumo. Com o toque, nada e buscado: a escolha dele segue.
+      if (bvgToqueAtual(i, ctx)) {
+        const id = String(i.toque).slice(0, -ctx.opcoes.em.length - 1), o = (ctx.opcoes.itens || []).find((x) => String(x.id) === id);
+        return bvgFim(bvgRecusa('ja_tocou', `o cliente já escolheu o horário${o ? ` "${o.rotulo}"` : ''} da lista (id ${id}) e nada foi buscado de novo: siga com a escolha dele neste turno, id_opcao_horario ${id}, como diz a linha do toque`),
+          { falha: { motivo: 'graces|toque_sem_busca', operacao: 'horarios_livres', code: 'ja_tocou', status: 0, trace: null } });
+      }
       // "Outro dia com ele" (owner, 10/12): o id do item refaz a busca que falhou (servico, barbeiro e periodo do item, nunca do modelo)
       // nos proximos dias de uma vez (i.dias, derivado, fora de BVG_CAMPOS); com outra data vale a busca comum dessa data (a decisao e
       // pela data, nao pelo dia dito: "sexta, ou o primeiro dia que tiver" traz dia dito e a mesma data do item).
@@ -1042,7 +1049,10 @@ function bvgTocaHumano(i, ctx, cfg, hp) { // hp: o horario da proposta pendente 
 const bvgProvaToque = (t, i, ctx) => !!t && !!ctx.opcoes.em && t === `${i.id_opcao_horario}@${ctx.opcoes.em}` && ['horario', 'sequencia'].includes(ctx.opcoes.tipo);
 // Turno de retorno (08/12): a prova guardada e de antes da equipe; so vale a do turno (i.toque, que o Preparar ja zera no retorno).
 // Toque da oferta atual em OUTRO horario que o id pedido (M02, 10/12): o modelo trocou o id; nada e proposto nem gravado com ele.
-const bvgToqueOutro = (i, ctx) => !!i.toque && !!ctx.opcoes.em && ['horario', 'sequencia'].includes(ctx.opcoes.tipo) && String(i.toque).endsWith(`@${ctx.opcoes.em}`) && !bvgProvaToque(i.toque, i, ctx);
+// Toque na oferta atual neste turno (prova do fluxo com o `em` da oferta guardada), em qualquer opcao: base do toque_outro_horario e do
+// ja_tocou (horarios_livres nao busca de novo).
+const bvgToqueAtual = (i, ctx) => !!i.toque && !!ctx.opcoes.em && ['horario', 'sequencia'].includes(ctx.opcoes.tipo) && String(i.toque).endsWith(`@${ctx.opcoes.em}`);
+const bvgToqueOutro = (i, ctx) => bvgToqueAtual(i, ctx) && !bvgProvaToque(i.toque, i, ctx);
 const bvgTocou = (i, ctx, cfg, data) => (bvgProvaToque(i.toque, i, ctx) || (ctx.pedido.retorno !== i.turno_id && bvgProvaToque(ctx.pedido.toque_cadastro, i, ctx)))
   && Array.isArray(ctx.pedido.futuros) && !bvgNaJanela(ctx.pedido.futuros, data, cfg) && ctx.pedido.direta !== i.turno_id;
 // Janela da confirmacao (owner, 05/12; reve a de 28/11 so para o toque): o toque nao grava direto quando o cliente ja tem agendamento

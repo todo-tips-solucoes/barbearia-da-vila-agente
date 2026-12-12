@@ -817,7 +817,8 @@
             "id_opcao": "={{ $fromAI('id_opcao', 'id da opcao da ultima oferta (modo de encadeamento ou Outro dia com ele) que o cliente escolheu; vazio nos demais casos', 'string') }}",
             "id_opcao_agendamento": "={{ $fromAI('id_opcao_agendamento', 'id do agendamento a remarcar, ou ao qual o cliente quer juntar outro serviço; vazio nos demais casos', 'string') }}",
             "data": "={{ $fromAI('data', 'dia no formato AAAA-MM-DD', 'string') }}",
-            "texto_cliente": "={{ $('Preparar').first().json.texto_cliente }}"
+            "texto_cliente": "={{ $('Preparar').first().json.texto_cliente }}",
+            "toque": "={{ $('Preparar').first().json.toque }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -950,6 +951,15 @@
             {
               "id": "texto_cliente",
               "displayName": "texto_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "toque",
+              "displayName": "toque",
               "required": false,
               "defaultMatch": false,
               "display": true,
