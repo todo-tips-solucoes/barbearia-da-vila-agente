@@ -755,7 +755,7 @@ function bvgSemRetransferir(r, pedido, turnoId) {
     falha: { motivo: `retorno_sem_transferir|${r.final.resultado.motivo || ''}`, operacao: falha && falha.operacao, code: 'equipe_neste_turno', status: 0, trace: null } });
 }
 // agoraMs: o relogio do turno (ctx0.agora_ms) tambem decide o texto da transferencia (bvgTextoEquipe); sem ele, Date.now()
-function bvGPlano(i, ctx0, cfg) { const ms = Number((ctx0 || {}).agora_ms), c = ms > 0 ? { ...cfg, agoraMs: ms } : cfg; return bvgSemRetransferir(bvgPlanoUm(i, ctx0, c), ctx0 && ctx0.pedido, i && i.turno_id); }
+function bvGPlano(i, ctx0, cfg) { const ms = Number((ctx0 || {}).agora_ms), c = ms > 0 ? { ...cfg, agoraMs: ms } : cfg; return bvgAvisoPendente(bvgSemRetransferir(bvgPlanoUm(i, ctx0, c), ctx0 && ctx0.pedido, i && i.turno_id), ctx0, i && i.operacao); }
 function bvgPlanoUm(i, ctx0, cfg) {
   const ctx = { pedido: (ctx0 && ctx0.pedido) || {}, opcoes: (ctx0 && ctx0.opcoes) || {}, proposta: ctx0 && ctx0.proposta, info: ctx0 && ctx0.info, pendente: ctx0 && ctx0.pendente, dia: (ctx0 && ctx0.dia) || {}, rodizio: bvgRodizio(ctx0, cfg),
     agoraMs: Number(ctx0 && ctx0.agora_ms), recusaMin: cfg.recusaJanelaMin }; // relogio (a recusa de presenca, bvgRecusado, e a renovacao da proposta vencida, bvgRenovar) e a janela da recusa
@@ -1166,6 +1166,22 @@ function bvgJaPropostoNoTurno(i, ctx) {
 // O modelo chamou cancelar e recebeu outra proposta: sem esta linha ele nao sabe o que saiu, com que ferramenta confirmar nem como
 // cancelar de verdade. `ferr` = a ferramenta da proposta (a fase 2 aceita tambem o cancelar: BVG_ACOES).
 const bvgOrientPendente = (ferr) => `o cliente tinha um agendamento aguardando o sim e pediu para cancelar este outro: em vez do cancelamento, saiu ${ferr === 'reagendar' ? 'a remarcação deste agendamento para o horário que aguardava o sim' : 'a troca, com o horário que aguardava o sim no lugar deste agendamento'} (ele não fica sem horário). Nada foi cancelado nem marcado ainda: mande o resumo como veio, que diz o que sai e o que entra, e pergunte se pode confirmar, sem lista. Com o sim, chame ${ferr} só com o proposta_id. Se ele disser que quer só cancelar, sem ficar com o horário novo, chame cancelar de novo com o id_opcao_agendamento`;
+// O inverso do caso acima (PROD, 13/12): com a lista "Remarcar / Cancelar mesmo" dos dois cortes infantis de domingo aberta, o cliente
+// pediu "marca para os três na terça" e tocou no horário do adulto. O toque gravou direto, o Substituir pendente encerrou o cancelamento
+// (toda proposta nova, resumo ou gravação direta, encerra a pendente do contato) e nada disse que as crianças seguiam no domingo. A
+// ocorrência da pendente de cancelar, remarcar ou trocar que a proposta nova não toca segue na agenda como estava, e o resultado diz
+// isso ao modelo. Pendente de agendar fica de fora: o resumo novo já diz o que vale. Um ponto só, na saída do plano e do passo.
+const bvgOcorrencias = (acao, d) => ((!d ? [] : acao === 'cancelar_conjunto' ? d.itens : acao === 'trocar_servico' ? [d.antigo] : /^(cancelar|reagendar)$/.test(acao) ? [d] : []) || []).filter((x) => x && x.idAgenda && x.horaInicio);
+function bvgAvisoPendente(r, ctx, op) {
+  const e = r && r.final && r.final.efeitos, n = e && e.proposta_nova, p = ctx && ctx.pendente;
+  if (!n || !p) return r;
+  const novas = bvgOcorrencias(n.acao, n.dados);
+  const ficam = bvgOcorrencias(p.acao, p.dados).filter((x) => !novas.some((y) => bvgMesmaMarca(bvgMarcaRec(x), y)));
+  if (!ficam.length) return r;
+  const um = ficam.length === 1, quais = ficam.map((x) => `${x.servico || 'agendamento'} em ${bvgDiaSem(x.horaInicio)} às ${String(x.horaInicio).slice(11, 16)}`).join(' e ');
+  const aviso = `a confirmação que estava pendente (${p.acao === 'reagendar' ? 'remarcar' : p.acao === 'trocar_servico' ? 'trocar o serviço' : 'cancelar'}) deixou de valer e nada foi feito nela: ${quais} ${um ? 'continua marcado como estava' : 'continuam marcados como estavam'}. Na resposta, depois do que esta ferramenta devolveu, diga isso ao cliente numa frase sem pergunta, sem dizer que ${um ? 'foi remarcado ou cancelado' : 'foram remarcados ou cancelados'}; remarcar ou cancelar ${um ? 'esse agendamento' : 'esses agendamentos'} fica para a próxima mensagem dele`;
+  return bvgFim({ ...r.final.resultado, pendente_descartada: aviso }, e.falha ? e : { ...e, falha: { motivo: 'graces|pendente_descartada', operacao: op, code: 'pendente_descartada', status: 0, trace: null } });
+}
 
 // Fase 1: so cria a proposta pendente com o resumo; nada e escrito na Graces (FR-006).
 function bvgFase1(i, ctx, cfg, chamar) {
@@ -1482,7 +1498,7 @@ function bvGPasso(st, resps0, cfg) {
   const teto = (cfg.graces || {}).max_estagios || 16;
   if (n > teto) return bvgFim({ ok: false, code: 'estagios_esgotados', orientacao: 'a agenda não concluiu a tempo; não repita sozinho, confira com meus_agendamentos ou chame a equipe da loja' }, { falha: { motivo: 'graces|estagios_esgotados', operacao: st && st.meta && st.meta.op, code: 'estagios_esgotados', status: 0, trace: null } });
   const r = bvgPassoUm({ ...st, estagio: n }, resps0, cfg);
-  return r.reqs ? { ...r, st: { ...r.st, estagio: n } } : bvgContatoNome(bvgSemRetransferir(r, st.ctx && st.ctx.pedido, st.in && st.in.turno_id), st.ctx && st.ctx.pedido);
+  return r.reqs ? { ...r, st: { ...r.st, estagio: n } } : bvgAvisoPendente(bvgContatoNome(bvgSemRetransferir(r, st.ctx && st.ctx.pedido, st.in && st.in.turno_id), st.ctx && st.ctx.pedido), st.ctx, st.in && st.in.operacao);
 }
 
 // Nome do contato no Chat Master (owner, 07/12, D5): a identificacao com um cadastro so ou com homonimos de mesmo nome, e o cadastro

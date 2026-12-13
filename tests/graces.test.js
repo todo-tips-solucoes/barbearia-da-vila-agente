@@ -4351,6 +4351,54 @@ console.log('graces.test.js segunda analise ok');
   console.log('graces.test.js toque que agenda ok');
 }
 
+// Pendente de cancelar ou remarcar encerrada por outra proposta (PROD, 13/12, contato 8731; sem nome nem telefone): com a lista
+// "Remarcar / Cancelar mesmo" dos dois cortes infantis de domingo aberta, o cliente pediu "marca para os três na terça" e tocou no
+// horario do adulto. O toque gravou direto, o Substituir pendente encerrou o cancelar_conjunto e nada disse que as crianças seguiam no
+// domingo: o agente tinha dito "vamos remarcar os três". Agora o resultado diz o que continua marcado e o registro fica.
+{
+  const EM = '2026-12-13T15:10:20.000Z', D = '2026-12-15', INF = 'Corte Infantil ate 11 anos';
+  const c = { ...cfg, ambiente: 'producao', redirecionar: false, escritaLiberada: true, testeLiberado: false, humanos: [], agendamentosMaxDia: 3, confirmaAteDias: 3 };
+  const item = (id, hora) => ({ id, rotulo: hora, valor: { data: D, hora, idProfissional: 'rod', apelido: 'Rodrigo', idServico: 'sv-adulto', servico: 'corte adulto', preco: 90, minutos: 40 } });
+  const of = { tipo: 'horario', em: EM, itens: [item('1', '18:00'), item('2', '18:40'), item('3', '19:20')] };
+  const k1 = { idAgenda: 'k1', idServico: 'sv-inf', servico: INF, horaInicio: '2026-12-13T12:40:00', idProfissional: 'kiel' };
+  const k2 = { ...k1, idAgenda: 'k2', horaInicio: '2026-12-13T13:20:00' };
+  const ped = (extra = {}) => ({ idCliente: 'c1', cliente_nome: 'Ana', futuros: [k1, k2], agendamentos: [{ ...k1, opcao_id: '1', profissional: 'Kiel' }, { ...k2, opcao_id: '2', profissional: 'Kiel' }], ...extra });
+  const itC = (x, k) => ({ ordem: k + 1, idAgenda: x.idAgenda, horaInicio: x.horaInicio, servico: x.servico });
+  const canc = { acao: 'cancelar_conjunto', dados: { itens: [k1, k2].map(itC), resumo: `Cancelar ${INF} em domingo, 13/12 às 12:40 e ${INF} em domingo, 13/12 às 13:20` }, mesmo_turno: false };
+  const ent = (o = {}) => { const n = g.bvGNormalizar({ ...base, ambiente: 'producao', operacao: 'agendar', id_opcao_horario: '3', toque: `3@${EM}`, ...o }, c); assert.ok(n.ok, JSON.stringify(n)); return n.in; };
+  const plano = (o = {}, ctx = {}) => g.bvGPlano(ent(o), { opcoes: of, pedido: ped(), dia: { agendados: 1 }, pendente: canc, ...ctx }, c);
+  const passo = (p, resps) => g.bvGPasso(p.st, resps, c);
+  const direto = (ctx = {}) => passo(passo(passo(plano({}, ctx), [ok([])]), [ok({ horarios: ['19:20'] }), ok([k1, k2]), ok({ horarios: [] })]), [ok({ sucesso: true, idAgenda: 'n1' })]).final;
+  const AVISO = /^a confirmação que estava pendente \(cancelar\) deixou de valer e nada foi feito nela: Corte Infantil ate 11 anos em domingo, 13\/12 às 12:40 e Corte Infantil ate 11 anos em domingo, 13\/12 às 13:20 continuam marcados como estavam\. .*numa frase sem pergunta.*sem dizer que foram remarcados ou cancelados.*fica para a próxima mensagem dele$/;
+
+  // 1) o caso: o toque do adulto grava direto (fora da janela: as crianças estão antes do dia novo) e o resultado diz o que ficou
+  let f = direto();
+  assert.deepEqual([f.resultado.agendado, f.efeitos.proposta_nova.acao, f.efeitos.proposta_nova.estado], [true, 'agendar', 'executada']); // a gravação direta segue (decisão de 04/12)
+  assert.match(f.resultado.pendente_descartada, AVISO);
+  assert.deepEqual(f.efeitos.falha, { motivo: 'graces|pendente_descartada', operacao: 'agendar', code: 'pendente_descartada', status: 0, trace: null });
+  // 2) sem o toque, o resumo do adulto também encerra a pendente: o mesmo aviso
+  f = passo(plano({ toque: undefined }), [ok([])]).final;
+  assert.deepEqual([f.resultado.aguardando_confirmacao, f.efeitos.proposta_nova.acao], [true, 'agendar']);
+  assert.match(f.resultado.pendente_descartada, AVISO);
+  // 3) a proposta nova que toca a mesma ocorrência não descarta nada dela: remarcar a criança das 12:40 deixa avisada só a das 13:20
+  const ofInf = { tipo: 'horario', em: EM, itens: [{ id: '1', rotulo: '19:20 Kiel', valor: { data: D, hora: '19:20', idProfissional: 'kiel', apelido: 'Kiel', idServico: 'sv-inf', servico: INF, preco: 70, minutos: 40 } }] };
+  f = g.bvGPlano(ent({ operacao: 'reagendar', id_opcao_agendamento: '1', id_opcao_horario: '1', toque: undefined }), { opcoes: ofInf, pedido: ped(), dia: {}, pendente: canc }, c).final;
+  assert.equal(f.efeitos.proposta_nova.acao, 'reagendar');
+  assert.match(f.resultado.pendente_descartada, /nela: Corte Infantil ate 11 anos em domingo, 13\/12 às 13:20 continua marcado como estava\. .*sem dizer que foi remarcado ou cancelado/);
+  const um = { acao: 'cancelar', dados: { ...itC(k1, 0), resumo: 'r' }, mesmo_turno: false };
+  f = g.bvGPlano(ent({ operacao: 'reagendar', id_opcao_agendamento: '1', id_opcao_horario: '1', toque: undefined }), { opcoes: ofInf, pedido: ped(), dia: {}, pendente: um }, c).final;
+  assert.deepEqual([f.efeitos.proposta_nova.acao, f.resultado.pendente_descartada, f.efeitos.falha], ['reagendar', undefined, undefined]); // a remarcação de sempre depois de "Remarcar"
+  // 4) sem pendente, ou com pendente de agendar (o resumo novo já diz o que vale), nada muda
+  for (const pendente of [undefined, null, { acao: 'agendar', dados: { idCliente: 'c1', data: D, hora: '18:00', resumo: 'r' }, mesmo_turno: false }]) {
+    f = direto({ pendente });
+    assert.deepEqual([f.resultado.agendado, f.resultado.pendente_descartada, f.efeitos.falha], [true, undefined, undefined], JSON.stringify(pendente));
+  }
+  // 5) a falha que já vinha (pacote não lido) fica; o aviso vai junto
+  f = passo(plano(), [resp(500, {})]).final;
+  assert.deepEqual([f.efeitos.falha.motivo, !!f.resultado.pendente_descartada], ['graces|sem_resposta', true]);
+  console.log('graces.test.js pendente de cancelar encerrada por outra proposta ok');
+}
+
 // ---- Listas de servico e transferencia (C5, PROD 07/12): lista de um servico so e lista anexada ao texto da transferencia ----
 {
   const a = require('../workflows/shared/agente.js');
