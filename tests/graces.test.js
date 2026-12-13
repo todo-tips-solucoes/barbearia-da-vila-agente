@@ -252,6 +252,29 @@ r = g.bvGPasso(p.st, [ok(agBruto)], cfg).final;
 const opcoesAg = r.efeitos.opcoes;
 assert.equal(opcoesAg.itens.length, 1);
 assert.equal(g.bvGPasso(p.st, [ok(agBruto)], { ...cfg, ambiente: 'producao' }).final.efeitos.opcoes.itens.length, 0); // FR-012 em producao
+{
+  // horario fixo semanal (PROD, 12/12): a hora dita sem dia e a ocorrencia mais proxima da serie; o resto segue com a lista
+  const sab = (d, extra = {}) => ({ idAgenda: 'sr', horaInicio: `${d}T13:20:00`, idServico: 's1', descricaoServico: 'corte com maquina', idProfissional: TESTE, profissional: 'ZZ TESTE', recorrente: true, ...extra });
+  const serie = [sab('2026-12-19'), sab('2026-12-12'), sab('2026-12-26'), { ...sab('2026-12-15'), idAgenda: 'av', horaInicio: '2026-12-15T10:00:00', recorrente: false }];
+  const SAB_1134 = Date.parse('2026-12-12T11:34:00-03:00'), DOM = Date.parse('2026-12-13T09:00:00-03:00');
+  const lista = (texto, ags = serie, agora = SAB_1134) => g.bvGPasso(g.bvGPlano(entrada({ operacao: 'meus_agendamentos', texto_cliente: texto }), ctxOp({}, { idCliente: 'c1' }, { agora_ms: agora }), cfg).st, [ok(ags)], cfg).final;
+  const inis = (f) => f.efeitos.opcoes.itens.map((x) => x.valor.horaInicio.slice(5, 10));
+  assert.deepEqual(entrada({ operacao: 'meus_agendamentos', texto_cliente: 'Tenho um horário às 13:20, preciso que seja mais tarde!!' }).hora_sem_dia, { horas: ['13:20'], hoje: false });
+  const f = lista('Tenho um horário às 13:20, preciso que seja mais tarde!!');
+  assert.deepEqual([inis(f), f.efeitos.pedido.futuros.length, f.efeitos.pedido.agendamentos.length], [['12-12'], 4, 1]);
+  assert.match(f.resultado.orientacao, /citou 13:20, o horário fixo semanal dele: este é o mais próximo, sábado, 12\/12; siga com ele dizendo esse dia ao cliente, sem perguntar qual/);
+  assert.deepEqual(inis(lista('passa o meu de 13h20 pra 17h')), ['12-12']);
+  assert.deepEqual(inis(lista('meu horário de hoje às 13:20')), ['12-12']);
+  assert.equal(inis(lista('meu horário de hoje às 13:20', serie, DOM)).length, 4); // hoje sem ocorrencia hoje: a lista
+  assert.deepEqual(inis(lista('o de 13:20', serie, DOM)), ['12-19']); // sem dia: a mais proxima, mesmo noutro dia
+  for (const t of ['o de sábado às 13:20', 'dia 19/12 às 13:20', 'o 13:20 de 19/12', 'quero mudar todos os de 13:20', 'meu horário fixo das 13:20', 'meus horários de 13:20', 'semana que vem às 13:20', 'amanhã 13:20', 'quero remarcar', '']) {
+    assert.equal(inis(lista(t)).length, 4, t);
+  }
+  assert.equal(inis(lista('o de 13:20', [sab('2026-12-12'), sab('2026-12-19', { idServico: 's2' })])).length, 2); // outro servico: nao e a serie
+  assert.equal(inis(lista('o de 13:20', [sab('2026-12-12'), sab('2026-12-17')])).length, 2); // outro dia da semana
+  assert.equal(inis(lista('o de 10:00')).length, 4); // uma ocorrencia so na hora dita: a lista de sempre
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'meus_agendamentos', hora_sem_dia: { horas: ['13:20'] } }, cfg).resultado.code, 'campo_desconhecido'); // derivado, nunca de fora
+}
 
 // Escrita fase 1: so cria proposta (nenhuma chamada HTTP), cancelar sugere remarcar.
 const horaItem = opcoesHora.itens[0];

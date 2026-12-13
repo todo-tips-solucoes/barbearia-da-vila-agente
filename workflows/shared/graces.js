@@ -185,6 +185,7 @@ function bvGNormalizar(raw, cfg) {
     if (bvgNumeroAntigo(v.texto_cliente, v.telefone)) v.numero_antigo = true; // prova do ja_cliente com numero antigo; derivado da fala, nao entra de fora
   }
   if (v.operacao === 'horarios_livres' && v.texto_cliente !== undefined) { const d = bvDiaDito(v.texto_cliente); if (d !== null) v.dia_dito = d; } // derivado da fala (bvDiaDito); nao esta em BVG_CAMPOS
+  if (v.operacao === 'meus_agendamentos' && v.texto_cliente !== undefined) { const h = bvgHoraSemDia(v.texto_cliente); if (h) v.hora_sem_dia = h; } // derivado da fala; nao esta em BVG_CAMPOS
   delete v.texto_cliente;
   // Suite R18 (2026-11-16): depois de ver horarios o modelo nao tem mais o id do servico e manda o NOME; recusar fazia o
   // agente desistir ("a consulta nao aceitou o servico"). O nome vira servico_nome e e casado com o que foi ofertado/escolhido.
@@ -429,7 +430,28 @@ const bvgCancDireto = (acao, dados, resumo, pacote) => bvgFim({ ok: true, aguard
 // lista de decisao outra vez, e um "sim" a lista nunca terminaria.
 const bvgDecisaoVista = (ctx, x) => (Array.isArray(ctx.pedido.decisao_vista) ? ctx.pedido.decisao_vista : []).some((m) => bvgMesmaMarca(m, x));
 const bvgDia = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
-const bvgDiaSem = (d) => bvDiaSemana(String(d)); // "sexta-feira, 20/11": o resumo leva o dia da semana pronto
+// Horario fixo semanal (PROD, 12/12: "tenho um horário às 13:20, preciso que seja mais tarde" num sabado da serie; a lista dos 10
+// sabados saiu duas vezes e o cliente foi para a equipe). A hora dita sem dia e a ocorrencia mais proxima da serie; decide o codigo,
+// porque o modelo errou o "mais proximo" na suite de 16/11. Dia, semana, mes, "todos", "sempre", "fixo" ou "horarios" na fala: a lista
+// segue como antes. "hoje" vale so se a ocorrencia mais proxima for de hoje. O resumo e o sim da remarcacao continuam valendo.
+const BVG_DIA_NA_FALA = /\d\/\d|(?:^|[^a-z])(?:dia \d|amanha|semanas?|domingos?|segundas?|tercas?|quartas?|quintas?|sextas?|sabados?|todos|todas|sempre|fix[oa]s?|series?|horarios|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:$|[^a-z])/;
+function bvgHoraSemDia(texto) {
+  const t = bvNormalizarDescricao(String(texto || '')).toLowerCase();
+  if (BVG_DIA_NA_FALA.test(t)) return null;
+  const horas = [...new Set([...t.matchAll(BV_HHMM)].filter((m) => +m[1] < 24 && +(m[2] || 0) < 60).map((m) => `${m[1].padStart(2, '0')}:${m[2] || '00'}`))];
+  return horas.length ? { horas, hoje: /(?:^|[^a-z])hoje(?:$|[^a-z])/.test(t) } : null;
+}
+// A ocorrencia mais proxima quando todos os agendamentos na hora dita sao um horario fixo (mesmo dia da semana, hora, servico e barbeiro)
+function bvgSerieDita(ags, dito, agoraMs) {
+  if (!dito) return null;
+  const ini = (a) => String(a.horaInicio);
+  const hs = ags.filter((a) => dito.horas.includes(ini(a).slice(11, 16)) && (!Number.isFinite(agoraMs) || bvgFuturo(a, agoraMs))).sort((a, b) => ini(a).localeCompare(ini(b)));
+  const chave = (a) => [new Date(`${ini(a).slice(0, 10)}T12:00:00Z`).getUTCDay(), ini(a).slice(11, 16), a.idServico, a.idProfissional].join('|');
+  if (hs.length < 2 || !hs.every((a) => chave(a) === chave(hs[0]))) return null;
+  if (dito.hoje && !(Number.isFinite(agoraMs) && ini(hs[0]).slice(0, 10) === bvHojeSP(agoraMs))) return null;
+  return hs[0];
+}
+const bvgDiaSem =(d) => bvDiaSemana(String(d)); // "sexta-feira, 20/11": o resumo leva o dia da semana pronto
 // Busca de horarios do turno (pedido.busca). `chave` identifica a busca: a mesma busca repetida (retentativa do agente) roda de novo.
 const bvgChaveBusca = (i) => [i.data, i.id_opcao_barbeiro, i.qualquer ? 1 : '', i.id_opcao_servico || i.servico_nome, (i.id_opcoes_servicos || []).join(','), i.id_opcao,
   i.id_opcao_agendamento, i.periodo, i.hora, i.a_partir, i.dias].map((x) => (x === undefined || x === null ? '' : String(x))).join('|').slice(0, 200);
@@ -1842,8 +1864,8 @@ function bvgPassoUm(st, resps0, cfg) {
         if (!ped.idCliente) return id;
         return { reqs: [{ m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: ped.idCliente, proximos: true } }], st: { ...st, meta: { ...meta, etapa: null, ident: ped } } };
       }
-      const ags = bvgAgsVisiveis(lista, cfg);
-      const of = bvMontarOferta('agendamento', ags.map((a) => ({
+      const ags = bvgAgsVisiveis(lista, cfg), serie = bvgSerieDita(ags, i.hora_sem_dia, ctx.agoraMs);
+      const of = bvMontarOferta('agendamento', (serie ? [serie] : ags).map((a) => ({
         rotulo: `${bvgDia(String(a.horaInicio))} ${String(a.horaInicio).slice(11, 16)} ${a.descricaoServico || ''}`.trim(),
         valor: { idAgenda: a.idAgenda, horaInicio: a.horaInicio, idServico: a.idServico, servico: a.descricaoServico || 'agendamento' /* nunca "undefined" no resumo */, ...(a.pacote ? { pacote: true } : {}), idProfissional: a.idProfissional, profissional: String(a.profissional || '').trim(), recorrente: !!a.recorrente },
       })), cfg);
@@ -1852,7 +1874,8 @@ function bvgPassoUm(st, resps0, cfg) {
       // resposta ficava sem dizer qual era o agendamento). so_equipe diz ao modelo o que fazer sem dizer quem e.
       const hum = (v) => !!bvBarbeiroHumano({ idProfissional: v.idProfissional, apelido: v.profissional }, cfg.humanos);
       const lst = of.itens.map((x) => ({ id: x.id, servico: x.valor.servico, ...(x.valor.idProfissional === cfg.testeId || hum(x.valor) ? {} : { barbeiro: x.valor.profissional }), inicio: x.valor.horaInicio, ...(hum(x.valor) ? { so_equipe: true } : {}) }));
-      const orient = !of.itens.length ? 'nenhum agendamento futuro' : lst.some((x) => x.so_equipe) ? 'agendamento com so_equipe é com um barbeiro que só a equipe agenda: não diga o nome dele; para remarcar esse, chame transferir_atendimento; cancelar segue o fluxo normal' : undefined;
+      const orient = !of.itens.length ? 'nenhum agendamento futuro' : lst.some((x) => x.so_equipe) ? 'agendamento com so_equipe é com um barbeiro que só a equipe agenda: não diga o nome dele; para remarcar esse, chame transferir_atendimento; cancelar segue o fluxo normal'
+        : serie ? `o cliente citou ${String(serie.horaInicio).slice(11, 16)}, o horário fixo semanal dele: este é o mais próximo, ${bvgDiaSem(String(serie.horaInicio).slice(0, 10))}; siga com ele dizendo esse dia ao cliente, sem perguntar qual (se ele falar de outra semana, chame meus_agendamentos de novo)` : undefined;
       return bvgFim({ ok: true, ...ident, agendamentos: lst, orientacao: orient }, { opcoes: of, pedido: { ...(meta.ident || {}), futuros: ags.slice(0, 10).map(bvgFut), agendamentos: of.itens.map((x) => ({ opcao_id: x.id, ...x.valor })), ...(['horario', 'sequencia'].includes((ctx.opcoes || {}).tipo) ? { horarios_oferta: ctx.opcoes } : {}) } });
     }
     default:

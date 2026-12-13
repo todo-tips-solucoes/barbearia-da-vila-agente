@@ -1439,6 +1439,15 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         for nome in ("reagendar", "cancelar"):  # fora da ordem do owner: seguem em duas fases
             self.assertIn("em duas fases", self.nos["Ferramenta " + nome]["parameters"]["description"], nome)
 
+    def test_texto_do_cliente_vai_pelo_fluxo(self):
+        # a fala do cliente no turno vem do Preparar, nunca do modelo (12/12: meus_agendamentos acha a ocorrencia do horario fixo pela hora dita)
+        com_texto = {"Ferramenta " + n for n in ("listar_servicos", "horarios_livres", "meus_agendamentos", "agendar", "reagendar", "cancelar", "transferir_atendimento")}
+        for n in self.nos.values():
+            if n["name"].startswith("Ferramenta "):
+                wi = n["parameters"]["workflowInputs"]
+                self.assertEqual(wi["value"].get("texto_cliente"), "={{ $('Preparar').first().json.texto_cliente }}" if n["name"] in com_texto else None, n["name"])
+                self.assertEqual("texto_cliente" in [s["id"] for s in wi["schema"]], n["name"] in com_texto, n["name"])
+
     def test_chave_por_ambiente_e_texto_fixo(self):
         self.assertEqual([c["graces"]["agendar_no_toque"] for c in self.cfgs.values()], [True, True])
         # janela da confirmacao (owner, 05/12): o numero de dias vem da config, lido num lugar so (config.js -> bvgNaJanela)
