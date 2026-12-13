@@ -212,7 +212,7 @@ class SilencioPorMensagem(PgDescartavel):
                 self.parado("5500000000901", motivo, equipe=equipe, texto=texto)
                 l = self.vigia(flag)
                 self.assertEqual(len(l), 1, (motivo, equipe, flag))
-                self.assertEqual((l[0][5], l[0][6]), esperado, (motivo, equipe, flag))
+                self.assertEqual((l[0][5], l[0][6], l[0][7]), esperado + (motivo,), (motivo, equipe, flag))  # o motivo segue para o Classificar parados
 
     def test_vigia_barbeiro_da_equipe_ja_reavisado_ou_no_prazo_nao_aparece_e_equipe_por_ultimo_encerra(self):
         self.parado("5500000000901", "barbeiro_humano_reavisado")

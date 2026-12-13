@@ -762,6 +762,13 @@ function bvMRetomaFila(l) {
   }
   return !bvMSoAgradeceu(d, true);
 }
+// M14 estendido (13/12, PROD): barbeiro que so a equipe agenda, a equipe respondeu e parou, e o cliente escreveu de novo sem so agradecer.
+// Devolvida ao agente, a conversa so seria transferida outra vez: fica com a equipe, reavisada uma vez (o motivo ja reavisado so fica).
+// Linha do Filas paradas -> a mesma linha, a linha do reaviso, ou null (fica na fila humana).
+function bvMParadoDaEquipe(l) {
+  if (!l || l.retorna !== true || !['barbeiro_humano', 'barbeiro_humano_reavisado'].includes(l.motivo) || !bvMRetomaFila(l)) return l;
+  return l.motivo === 'barbeiro_humano' ? { ...l, retorna: false, reavisa: true } : null;
+}
 
 // Reenvio conferido da resposta que falhou (P10, owner D14; I4: o Chat Master enfileira com a conexao fora e NAO tem chave contra
 // duplicada, entao "confere antes de reenviar"). saida: { texto, desde } (desde = inicio do turno); resp: corpo do GET
@@ -794,4 +801,4 @@ function bvMReenvioNota(rows) {
     + x.partes.sort((a, b) => a.n - b.n).map((p) => '- ' + p.texto).join('\n') }));
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMLojaAberta, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };
+if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMParadoDaEquipe, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMLojaAberta, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };

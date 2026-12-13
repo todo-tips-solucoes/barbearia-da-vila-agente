@@ -828,8 +828,13 @@ class FilaHumana(unittest.TestCase):
     def test_vigia_encerra_o_atendimento_parado(self):
         nos, con = self.nos("workflows/bv-vigia.json")
         self.assertIn("Filas paradas", con["A cada 5 minutos"][0])
-        self.assertEqual([con[n] for n in ("Filas paradas", "Reavisa?", "Marcar reaviso", "Encerrar atendimento", "Gravar encerramento")],
-                         [[["Reavisa?"]], [["Marcar reaviso"], ["Encerrar atendimento"]], [["Montar aviso"]], [["Gravar encerramento"]], [["Decidir retorno"]]])
+        self.assertEqual([con[n] for n in ("Filas paradas", "Classificar parados", "Reavisa?", "Marcar reaviso", "Encerrar atendimento", "Gravar encerramento")],
+                         [[["Classificar parados"]], [["Reavisa?"]], [["Marcar reaviso"], ["Encerrar atendimento"]], [["Montar aviso"]], [["Gravar encerramento"]], [["Decidir retorno"]]])
+        # M14 estendido (13/12): a equipe que respondeu e parou tambem segura o barbeiro da equipe (decisao em shared/mensagens.js, nao no SQL)
+        cl = nos["Classificar parados"]["parameters"]["jsCode"]
+        self.assertTrue(cl.startswith("{{BV:INCLUDE:shared/mensagens.js}}"))
+        self.assertIn("bvMParadoDaEquipe(x.json)", cl)
+        self.assertIn("pairedItem: x.k", cl)  # o Gravar encerramento le $('Filas paradas').item pelo par
         p = nos["Filas paradas"]["parameters"]
         self.assertIn("(NOT $4::boolean OR c.fila_ultima_de IN ('equipe', 'fala'))", p["query"])  # a chave so_respondido restringe a quem a equipe respondeu
         self.assertIn("coalesce(c.fila_ultima_de, '') AS ultima_de", p["query"])
@@ -856,7 +861,8 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("LEFT JOIN LATERAL (SELECT h.motivo, h.iniciado_em FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto') h ON true", p["query"])
         self.assertIn("h.motivo IN ('barbeiro_humano', 'barbeiro_humano_reavisado') AND NOT coalesce(e.em > h.iniciado_em AND NOT e.pendente, false)", p["query"])
         self.assertIn("AND (r.reavisa OR NOT r.fica) AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY[now()", p["query"])  # no WHERE interno: a linha parada nao ocupa a vaga de retorno
-        self.assertIn(", z.retorna, z.reavisa FROM", p["query"])
+        self.assertIn(", z.retorna, z.reavisa, z.motivo FROM", p["query"])
+        self.assertIn("AS ordem, r.retorna, r.reavisa, h.motivo FROM contatos c", p["query"])
         self.assertEqual(nos["Reavisa?"]["parameters"]["conditions"]["conditions"][0]["leftValue"], "={{ String($json.reavisa === true) }}")
         mq = nos["Marcar reaviso"]["parameters"]
         self.assertIn("AND motivo = 'barbeiro_humano' RETURNING contato_id", mq["query"])
@@ -934,6 +940,19 @@ class FilaHumana(unittest.TestCase):
             if amb == "producao":
                 self.assertTrue(reav and not any(i["simulado"] for i in reav))
             self.assertEqual([i["contato_id"] for i in itens if i["contato_id"] != 7], [8])  # contingencia como antes; sem contato_id some
+
+    def test_vigia_classifica_o_barbeiro_da_equipe_com_a_equipe_que_parou(self):  # M14 estendido (13/12, PROD): o no renderizado nos dois ambientes
+        base = {"ticket_id": 1, "ultima_de": "cliente", "equipe_respondeu": True, "reavisa": False, "retorna": True}
+        ent = [dict(base, contato_id=1, motivo="barbeiro_humano", depois='["?","?"]'),        # pediu de novo: reaviso
+               dict(base, contato_id=2, motivo="barbeiro_humano_reavisado", depois='["?"]'),   # ja reavisada: fica (sai da rodada)
+               dict(base, contato_id=3, motivo="barbeiro_humano", depois='["Valeu"]'),         # so agradeceu: encerramento calado
+               dict(base, contato_id=4, motivo="nao_resolvi", depois='["?"]'),                 # outro motivo: volta ao agente
+               dict(base, contato_id=5, motivo=None, depois='["?"]', retorna=False),           # sem transferencia: como veio
+               dict(base, contato_id=6, motivo="barbeiro_humano", depois="[]", retorna=False, reavisa=True)]  # reaviso da consulta
+        for cfg in (CFG, PCFG):
+            out = rodar("workflows/bv-vigia.json", "Classificar parados", ent, cfg=cfg)
+            self.assertEqual([(o["contato_id"], o["retorna"], o["reavisa"]) for o in out],
+                             [(1, False, True), (3, True, False), (4, True, False), (5, False, False), (6, False, True)])
 
     def test_config(self):
         for amb, ativo in (("integracao", False), ("producao", True)):
