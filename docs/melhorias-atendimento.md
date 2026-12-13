@@ -2168,6 +2168,20 @@ Com isso, `handoff.silencio_por_mensagem` e `reenvio.ativo` passam a `true` em P
 - **Visto à parte, 1 em 12:** no turno do pedido, o modelo perguntou o horário em vez de buscar a lista. Isso acontece antes do toque e não é desta correção.
 - **PROD, de 05/12 a 11/12:** houve 95 toques em horário. 59 gravaram direto e 19 viraram resumo, parte deles de forma legítima (janela de 3 dias, turno de retorno). Pelo banco não dá para separar quantos vieram da busca repetida.
 
+## 13/12: horário fixo semanal citado pela hora (leitura pós-deploy de 12/12)
+
+- **Caso:** um cliente com série semanal aos sábados, às 13:20, escreveu num sábado às 11:34: "Tenho um horário às 13:20, preciso que seja mais tarde!!". `meus_agendamentos` devolveu as 10 próximas ocorrências da série. O agente mandou a lista duas vezes ("Qual deles você quer passar para mais tarde?"), o cliente respondeu sem escolher, e a linha "Laço" o mandou para a equipe (`nao_resolvi`).
+- **Por que o código, e não o prompt:** a regra "sem afirmar você qual é o mais próximo" vem da suíte de 16/11, quando o modelo apontou como mais próximo um agendamento que não era. A ocorrência é escolhida pelo código.
+- **Correção:**
+  - o nó `Ferramenta meus_agendamentos` recebe a fala do cliente no turno (`texto_cliente` do `Preparar`, como `horarios_livres`), fora do alcance do modelo;
+  - o `Normalizar` deriva `hora_sem_dia` dessa fala (`bvgHoraSemDia`): as horas ditas, sem nenhum dia na fala. Data, "dia N", dia da semana, "amanhã", "semana", mês, "todos", "sempre", "fixo", "série" e "horários" deixam a lista como antes; "hoje" é aceito;
+  - quando os agendamentos futuros na hora dita são duas ou mais ocorrências do mesmo horário fixo (mesmo dia da semana, hora, serviço e barbeiro), a ferramenta devolve só a mais próxima (`bvgSerieDita`), com a orientação de seguir com ela dizendo o dia, sem perguntar qual. Com "hoje", só a de hoje. Os futuros da conversa seguem todos;
+  - a remarcação segue com o resumo e o sim; nenhum nó ou ligação é acrescentado.
+- **Medição no TESTE:** foi usado o cadastro de teste, que tem uma série real aos sábados às 11:20 com o Pedro Henrique. A conversa teve dois turnos, "Tenho um horário às 11:20, preciso que seja mais tarde" e "Pode ser às 13:00", sem nenhum sim.
+  - Sem a correção, 3 de 3 execuções falharam, como em PROD ("Qual horário das 11:20 você quer mudar para mais tarde?", com a lista das datas).
+  - Com a correção, 8 de 8 seguiram com "sábado, 19/12, às 11:20, com o Pedro Henrique" e buscaram horários mais tarde. Não houve lista de datas nem transferência.
+- **Sem roteiro na suíte:** a série tem de ser criada pela equipe na Graces (a API não cria recorrência), e um roteiro preso aos dados reais do cadastro de teste já quebrou antes (item 26). Nenhuma das 155 falas da suíte aciona a escolha nova.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.

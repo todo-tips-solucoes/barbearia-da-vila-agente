@@ -997,7 +997,8 @@
             "contato_id": "={{ String($('Gatilho').first().json.contato_id) }}",
             "telefone": "={{ String($('Gatilho').first().json.telefone) }}",
             "turno_id": "={{ $('Gatilho').first().json.turno_id }}",
-            "ambiente": "{{BV:ambiente}}"
+            "ambiente": "{{BV:ambiente}}",
+            "texto_cliente": "={{ $('Preparar').first().json.texto_cliente }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -1040,6 +1041,15 @@
             {
               "id": "ambiente",
               "displayName": "ambiente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "texto_cliente",
+              "displayName": "texto_cliente",
               "required": false,
               "defaultMatch": false,
               "display": true,
