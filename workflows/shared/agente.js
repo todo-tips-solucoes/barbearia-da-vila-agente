@@ -873,7 +873,8 @@ function bvPediuPessoa(texto) {
 //   nao poupa o laco (PROD, 07/12: a lista saiu tres vezes e o laco transferiu no "Oi"). poupa: o toque com id poupa so a terceira vez.
 // - oferta_equipe_aceita: a ultima mensagem do agente ofereceu a equipe em pergunta e a fala, que chegou depois dela (sem corrida), nao
 //   e vazia e nao nega. Largo de proposito, como o pediu_equipe: so autoriza, e o falso negativo bloquearia quem aceitou com "passa" ou
-//   "pfv" (fora do BV_SIM, que e a lista do consentimento de escrita). pediu_equipe: a fala cita equipe, atendente ou pessoa (o
+//   "pfv" (fora do BV_SIM, que e a lista do consentimento de escrita). O toque num item da lista e escolha, nunca aceite (13/12: "prefere
+//   falar com a equipe ou escolher outro horario?" com a lista de horarios; nenhuma lista tem item de equipe). pediu_equipe: a fala cita equipe, atendente ou pessoa (o
 //   vocabulario do bvPediuPessoa, sem exigir a mensagem inteira).
 // - laco_ativo: a linha do laco sai neste turno. recebida_min: a chegada da primeira mensagem do turno (ISO).
 const BV_CITA_PESSOA = new RegExp(` ${BV_PESSOA} `);
@@ -886,7 +887,7 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
   const { t } = bvFala(fala);
   return {
     corrida, toque_com_id, poupa,
-    oferta_equipe_aceita: !corrida && !!ult && bvOfereceEquipe(ult.conteudo) && !!t.trim() && !bvNegou(t),
+    oferta_equipe_aceita: !corrida && !toque_com_id && !!ult && bvOfereceEquipe(ult.conteudo) && !!t.trim() && !bvNegou(t),
     pediu_equipe: BV_CITA_PESSOA.test(` ${t.replace(/[^a-z0-9]+/g, ' ')} `),
     laco_ativo: !corrida && !poupa && !retorno && !!bvLaco(hist, opcoes),
     recebida_min: chegadas.length ? new Date(Math.min(...chegadas)).toISOString() : null,

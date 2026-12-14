@@ -1359,6 +1359,14 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(aceita('sim', [hOferta[0], saida('Posso ver outro dia pra você?', '2026-12-07T15:10:20.000Z', 'texto')]), false); // pergunta sem a equipe
   // mensagem cruzada: o "sim" chegou antes de a oferta ser gravada (respondia a outra coisa); nem aceite nem laco
   assert.equal(aceita('sim', hOferta, '2026-12-07T15:10:10.000Z'), false);
+  // 13/12 (PROD): a oferta da equipe veio junto com a lista de horarios ("prefere falar com a equipe ou escolher outro horario?"): o toque
+  // num horario e escolha, nao aceite; a resposta digitada que aceita continua aceitando
+  const hLista = [entrada('e o Rodrigo nesse horário?', '2026-12-07T15:10:00.000Z'), saida('Às 12:40 o Rodrigo não tem horário. Só a equipe consegue encaixar; você prefere falar com a equipe ou escolher outro horário?', '2026-12-07T15:10:20.000Z')];
+  const ofH = { tipo: 'horario', em: '2026-12-07T15:10:20.000Z', itens: [{ id: '1', rotulo: '14:00' }, { id: '2', rotulo: '14:40' }] };
+  const comLista = (fala) => sinais({ itens: toque(fala, '2026-12-07T15:11:00.000Z'), hist: hLista, opcoes: ofH, fala });
+  assert.deepEqual([comLista('14:00').toque_com_id, comLista('14:00').oferta_equipe_aceita], [true, false]);
+  for (const f of ['pode passar pra equipe', 'sim, prefiro a equipe', 'pode ser']) assert.equal(comLista(f).oferta_equipe_aceita, true, f);
+  assert.equal(comLista('o primeiro').oferta_equipe_aceita, false); // "o primeiro" diante da lista de horarios tambem e escolha
   s = sinais({ itens: toque('Cabelo e barba', '2026-12-07T14:41:05.000Z'), hist: hServ, opcoes: umServico, fala: 'Cabelo e barba' });
   assert.deepEqual([s.corrida, s.laco_ativo, s.oferta_equipe_aceita], [true, false, false]);
 
