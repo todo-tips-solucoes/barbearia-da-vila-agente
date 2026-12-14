@@ -670,6 +670,26 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   console.log('mensagens.test.js encerramento da fila humana ok');
 }
 
+{ // M14 estendido (13/12, PROD): barbeiro que so a equipe agenda, a equipe respondeu e parou, o cliente pediu de novo -> fica com a equipe, reavisada
+  const { bvMParadoDaEquipe: P } = require('../workflows/shared/mensagens.js');
+  const linha = (motivo, depois, extra) => ({ contato_id: 9, ticket_id: 1, ultima_de: 'cliente', equipe_respondeu: true, depois, retorna: true, reavisa: false, motivo, ...extra });
+  // o caso: a equipe mandou um audio, o cliente respondeu "pode ser 16:40" e perguntou de outro dia; 60 min sem resposta
+  assert.deepEqual(P(linha('barbeiro_humano', '["?","?"]')), linha('barbeiro_humano', '["?","?"]', { retorna: false, reavisa: true }));
+  assert.equal(P(linha('barbeiro_humano_reavisado', '["?","?"]')), null); // ja reavisada: so fica (sem teto, como o M14)
+  for (const d of ['["Valeu"]', '["Obrigado!","ok"]', '["Pode ser sim"]', '["[sem_leitura]"]']) { // so agradeceu ou confirmou: encerramento calado, como antes
+    for (const mot of ['barbeiro_humano', 'barbeiro_humano_reavisado']) assert.deepEqual(P(linha(mot, d)), linha(mot, d), d + mot);
+  }
+  for (const mot of ['nao_resolvi', 'pediu_pessoa', 'barbeiro_equipe', 'duas_pessoas', null, undefined]) { // outros motivos e sem transferencia aberta: como antes
+    assert.deepEqual(P(linha(mot, '["?"]')), linha(mot, '["?"]'), String(mot));
+  }
+  const reav = linha('barbeiro_humano', '[]', { retorna: false, reavisa: true }); // reaviso e "fica" que a consulta ja decidiu passam como vieram
+  assert.deepEqual(P(reav), reav);
+  assert.deepEqual(P(linha('barbeiro_humano', '["?"]', { retorna: false })), linha('barbeiro_humano', '["?"]', { retorna: false }));
+  assert.deepEqual(P(linha('barbeiro_humano', '["?"]', { retorna: 'true' })), linha('barbeiro_humano', '["?"]', { retorna: 'true' })); // so o booleano do banco
+  assert.equal(P(null), null);
+  console.log('mensagens.test.js barbeiro da equipe com a equipe que respondeu e parou ok');
+}
+
 { // Agendamento por pacote: o servico vem em servicoPacote; sobe para o formato do avulso num lugar so (agente e lembretes)
   const { bvMComServico, bvMAgendaDe } = require('../workflows/shared/mensagens.js');
   const p = { idAgenda: 'a7', horaInicio: '2026-12-01T10:00:00', servicoPacote: { idServico: 'sp', descricaoServico: 'corte adulto' } };
