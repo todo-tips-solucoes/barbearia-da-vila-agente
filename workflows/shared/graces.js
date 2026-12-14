@@ -8,8 +8,9 @@ if (typeof module !== 'undefined' && typeof bvMProgramar === 'undefined') Object
 const BVG_CAMPOS = ['operacao', 'contato_id', 'telefone', 'turno_id', 'ambiente', 'texto', 'id_opcao', 'id_opcao_servico',
   'id_opcao_barbeiro', 'qualquer', 'data', 'id_opcao_horario', 'id_opcao_agendamento', 'substitui_id_opcao_agendamento',
   'proposta_id', 'nome', 'id_opcoes_servicos', 'id_opcoes_agendamentos', 'periodo', 'hora', 'a_partir', 'texto_cliente', 'nascimento', 'como_conheceu', 'motivo', 'toque', 'sinais'];
+// reler_agenda nao e ferramenta do modelo: so o no Identificar do entregar-rajada a chama (F3, agenda relida depois de uma pausa)
 const BVG_OPS = ['identificar_cliente', 'cadastrar_cliente', 'escolher_cliente', 'listar_servicos', 'listar_barbeiros',
-  'horarios_livres', 'meus_agendamentos', 'agendar', 'reagendar', 'cancelar', 'funcionamento', 'transferir_atendimento'];
+  'horarios_livres', 'meus_agendamentos', 'agendar', 'reagendar', 'cancelar', 'funcionamento', 'transferir_atendimento', 'reler_agenda'];
 // Motivos de transferir_atendimento (owner, 2026-11-16): a equipe atende nesta mesma conversa, entao em vez de mandar o cliente
 // para e-mail ou Instagram o agente transfere. Valor desconhecido vira nao_resolvi; ausente vale barbeiro_equipe (clausula do Jayme).
 // O valor e a frase que abre o texto de encaminhamento (texto pronto: o modelo so repete).
@@ -463,6 +464,9 @@ const bvgAgsVisiveis = (lista, cfg) => (Array.isArray(lista) ? lista : []).filte
 // `fim` (HH:MM) e `idProfissional` servem para achar o horario colado (bvgColado); o nome do barbeiro fica de fora: nunca chega ao modelo por aqui.
 const bvgFut = (a) => ({ idAgenda: a.idAgenda, idServico: a.idServico, horaInicio: String(a.horaInicio), servico: a.descricaoServico || a.servico || '', ...(a.pacote ? { pacote: true } : {}),
   ...(/T\d{2}:\d{2}/.test(String(a.horaFim || '')) ? { fim: String(a.horaFim).slice(11, 16) } : {}), ...(a.idProfissional ? { idProfissional: a.idProfissional } : {}), ...(a.recorrente ? { recorrente: true } : {}) });
+// Os futuros de uma leitura da agenda do cliente (identificacao e agenda relida) e o que deles vai ao modelo: ids, fim e barbeiro ficam so no pedido
+const bvgFutLidos = (body, cfg) => bvgAgsVisiveis(body, cfg).slice(0, 10).map(bvgFut);
+const bvgAoModelo = (fut) => fut.map(({ servico, horaInicio }) => ({ servico, horaInicio }));
 // Agendamento cuja presenca o cliente recusou (PROD, 27/11). A recusa guardava so o id da agenda, que nenhuma ferramenta aceita: para
 // remarcar, o modelo tinha de chamar meus_agendamentos e escolher entre os horarios marcados do cliente. Agora pedido.confirmacao_recusada
 // leva { idAgenda, inicio, servico, barbeiro, idProfissional, idCliente } (no Registrar do bv-confirmacao, da linha do lembrete) e o
@@ -1048,6 +1052,8 @@ function bvgPlanoUm(i, ctx0, cfg) {
       if (!idCliente && !ctx.pedido.cliente_sem_cadastro) return chamar([bvgReqCelular(i.telefone)], { etapa: 'ident' });
       if (!idCliente) return bvgFim(bvgRecusa('cliente_nao_identificado', 'identifique o cliente primeiro'));
       return chamar([{ m: 'GET', path: '/agenda/agendamentos', qs: { idCliente, proximos: true } }]);
+    case 'reler_agenda': // so leitura, uma chamada, do cliente ja identificado: sem cliente nao ha o que reler (o fluxo nem chama)
+      return idCliente ? chamar([bvgReqAgenda(idCliente)]) : bvgFim(bvgRecusa('cliente_nao_identificado', 'identifique o cliente primeiro'));
     default:
       return i.proposta_id ? bvgFase2(i, ctx, cfg, chamar) : bvgFase1(i, ctx, cfg, chamar);
   }
@@ -1588,8 +1594,8 @@ function bvgPassoUltimo(st, resps, cfg) {
   const ped = meta.ped;
   const ok = (r) => r && r.status >= 200 && r.status < 300 && Array.isArray(r.body);
   // futuros: 2a resposta do estagio hist (falha na leitura = lista vazia, como o historico); o estagio ult a recebe pelo meta
-  const fut = meta.etapa === 'hist' ? (ok(resps[1]) ? bvgAgsVisiveis(resps[1].body, cfg).slice(0, 10).map(bvgFut) : []) : (meta.fut || []);
-  const aoModelo = fut.map(({ servico, horaInicio }) => ({ servico, horaInicio })); // ids, fim e barbeiro ficam so no pedido
+  const fut = meta.etapa === 'hist' ? (ok(resps[1]) ? bvgFutLidos(resps[1].body, cfg) : []) : (meta.fut || []);
+  const aoModelo = bvgAoModelo(fut);
   const so = (ult) => bvgFim({ ok: true, encontrado: true, nome: ped.cliente_nome, futuros: aoModelo, ...(ult ? { ultimo: { servico: ult.servico.nome, barbeiro: ult.barbeiro ? ult.barbeiro.apelido : null } } : {}) },
     { pedido: { ...ped, ultimo: ult || null, futuros: fut } });
   if (meta.etapa === 'hist') {
@@ -1893,6 +1899,12 @@ function bvgPassoUm(st, resps0, cfg) {
       const orient = !of.itens.length ? 'nenhum agendamento futuro' : lst.some((x) => x.so_equipe) ? 'agendamento com so_equipe é com um barbeiro que só a equipe agenda: não diga o nome dele; para remarcar esse, chame transferir_atendimento; cancelar segue o fluxo normal'
         : serie ? `o cliente citou ${String(serie.horaInicio).slice(11, 16)}, o horário fixo semanal dele: este é o mais próximo, ${bvgDiaSem(String(serie.horaInicio).slice(0, 10))}; siga com ele dizendo esse dia ao cliente, sem perguntar qual (se ele falar de outra semana, chame meus_agendamentos de novo)` : undefined;
       return bvgFim({ ok: true, ...ident, agendamentos: lst, orientacao: orient }, { opcoes: of, pedido: { ...(meta.ident || {}), futuros: ags.slice(0, 10).map(bvgFut), agendamentos: of.itens.map((x) => ({ opcao_id: x.id, ...x.valor })), ...(['horario', 'sequencia'].includes((ctx.opcoes || {}).tipo) ? { horarios_oferta: ctx.opcoes } : {}) } });
+    }
+    case 'reler_agenda': { // F3 (PROD 14/12): os futuros de agora; dos agendamentos ja listados ficam so os que seguem na agenda (o id
+      // que sumiu nao resolve mais e o modelo lista de novo). A oferta guardada (a lista que o cliente ve) nao muda.
+      const fut = bvgFutLidos(lista, cfg);
+      const vivo = (a) => !!a && fut.some((f) => f.idAgenda === a.idAgenda && f.horaInicio === String(a.horaInicio));
+      return bvgFim({ ok: true, futuros: bvgAoModelo(fut) }, { pedido: { futuros: fut, agendamentos: (Array.isArray(ctx.pedido.agendamentos) ? ctx.pedido.agendamentos : []).filter(vivo) } });
     }
     default:
       return falha(op, { status: 500 });
