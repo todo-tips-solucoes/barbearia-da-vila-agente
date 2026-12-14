@@ -1152,7 +1152,10 @@ console.log('graces.test.js nome normal ok');
   // as alternativas vao em lista (principio X), e a de outros barbeiros leva o dia e o agendamento da remarcacao
   assert.deepEqual(r.resultado.opcoes, [{ id: '1', rotulo: 'Outro dia com ele' }, { id: '2', rotulo: 'Ver outros barbeiros' }]);
   assert.equal(r.efeitos.opcoes.tipo, 'decisao_sem_horario');
-  assert.deepEqual(r.efeitos.opcoes.itens[1].valor, { acao: 'outros_barbeiros', data: '2026-10-27', ag: '1' });
+  assert.deepEqual(r.efeitos.opcoes.itens[1].valor, { acao: 'outros_barbeiros', data: '2026-10-27', ag: '1', periodo: 'tarde', a_partir: null, hora: null });
+  // o toque nele (id do item) e resolvido em codigo (14/12, contato 1050): a remarcacao com qualquer barbeiro, no mesmo dia, nunca opcao_desconhecida
+  const vo = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao: '2', data: '2026-10-27' }), { opcoes: r.efeitos.opcoes, pedido: { ...ctxR().pedido, ...r.efeitos.pedido } }, cfg);
+  assert.deepEqual([vo.final, vo.reqs, vo.st.meta.agQualquer, vo.st.meta.periodo], [undefined, [{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: S } }], true, 'tarde']);
   assert.equal(r.efeitos.pedido.busca.n, 0); // busca sem horario nao trava a proxima do turno
   { // servico que so um barbeiro faz: sem "Ver outros barbeiros"; sobrando uma alternativa so, a pergunta e aberta, sem lista
     const um = { ...p.st, ctx: { ...p.st.ctx, pedido: { ...p.st.ctx.pedido, servico: { idServico: S }, barbeiros: [{ opcao_id: '1', idProfissional: 'b1', apelido: 'Rodrigo' }] } } };

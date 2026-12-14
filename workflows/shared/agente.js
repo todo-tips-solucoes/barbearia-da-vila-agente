@@ -91,10 +91,13 @@ function bvSepararOpcoes(texto, oferta) {
 // Assunto da pergunta que acompanha a lista de barbeiros (PROD, 07-08/12: 6 de 14 listas saiam sob pergunta de dia ou horario).
 // Olha todas as perguntas do texto: 'barbeiro' se alguma fala de barbeiro ("com qual" e "qual deles" incluidos), senao 'horario' se alguma
 // liga qual/quais/que a dia, horario, hora ou data (ou diz "quando"), senao ''. Uma tabela so (barbeiro x horario), a unica observada.
+// O pedido de escolha sem "?" ("Primeiro, escolha o horário", PROD 14/12, contato 426: saiu sob a lista de barbeiros) vale como pergunta.
 function bvAssuntoPergunta(texto) {
-  const qs = bvFrases(String(texto || '')).filter((f) => f.includes('?')).map((f) => bvNormalizarDescricao(f).toLowerCase());
-  if (qs.some((q) => /barbeir|profission|(?:^|[^a-z])(?:quem(?! sabe)|com qual|qual deles)(?:$|[^a-z])/.test(q))) return 'barbeiro';
-  return qs.some((q) => /(?:^|[^a-z])(?:(?:qual|quais)\s+(?:[a-z]+\s+){0,4}|que\s+(?:[a-z]+\s+){0,2})(?:dia|horario|hora|data)s?(?:$|[^a-z])|(?:^|[^a-z])quando(?:$|[^a-z])|que horas/.test(q)) ? 'horario' : '';
+  const fs = bvFrases(String(texto || '')).map((f) => [f.includes('?'), bvNormalizarDescricao(f).toLowerCase()]);
+  const qs = fs.filter(([q]) => q).map(([, f]) => f), es = fs.filter(([q, f]) => !q && /(?:^|[^a-z])(?:escolha|escolhe|selecione)(?:$|[^a-z])/.test(f)).map(([, f]) => f);
+  if ([...qs, ...es].some((q) => /barbeir|profission|(?:^|[^a-z])(?:quem(?! sabe)|com qual|qual deles)(?:$|[^a-z])/.test(q))) return 'barbeiro';
+  return qs.some((q) => /(?:^|[^a-z])(?:(?:qual|quais)\s+(?:[a-z]+\s+){0,4}|que\s+(?:[a-z]+\s+){0,2})(?:dia|horario|hora|data)s?(?:$|[^a-z])|(?:^|[^a-z])quando(?:$|[^a-z])|que horas/.test(q))
+    || es.some((q) => /(?:^|[^a-z])(?:dia|horario|hora|data)s?(?:$|[^a-z])/.test(q)) ? 'horario' : '';
 }
 // A lista cabe sob esse texto? So a de barbeiro cai, e so sob pergunta de dia ou horario.
 const bvListaCabe = (tipo, texto) => tipo !== 'barbeiro' || bvAssuntoPergunta(texto) !== 'horario';
@@ -191,7 +194,10 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
     // lista de precos (R2) fecha no convite para agendar; as demais, na pergunta de escolha
     // so lista de servicos: lista de horarios com preco no texto pede a escolha, nao "quer que eu veja um horario?" (teste do owner, 2026-10-22)
     const preco = oferta.tipo === 'servico' && (itens.some((i) => /R\$\s?\d/.test(i.rotulo)) || saida.some((m) => /R\$\s?\d/.test(m.texto)));
-    if (!ult.texto.includes('?')) ult.texto = `${ult.texto.replace(/\s+são\s*:\s*$/i, ' são estes:').replace(/:\s*$/, '.')} ${preco ? bvConvite(cfg) : (bvPerguntaDecisao(oferta.tipo) || (cfg.textos && cfg.textos.pergunta_lista) || BV_FECHO_LISTA)}`;
+    // "Você prefere:" sem as opcoes virava "Você prefere. O que você prefere?" (PROD, 14/12, contatos 426 e 1050): o gancho que so
+    // anuncia a escolha sai e fica a pergunta que fecha a lista
+    const semGancho = (t) => t.replace(/(^|[.!?,]\s*)(?:e\s+)?(?:voc[eê]\s+)?(?:prefere|preferiria|quer|gostaria|deseja|escolhe)(?:\s+[^\s.!?,:]+){0,3}\s*:\s*$/i, (m, a) => (a.trim() === ',' ? '.' : a.trim()));
+    if (!ult.texto.includes('?')) ult.texto = `${semGancho(ult.texto).replace(/\s+são\s*:\s*$/i, ' são estes:').replace(/:\s*$/, '.')} ${preco ? bvConvite(cfg) : (bvPerguntaDecisao(oferta.tipo) || (cfg.textos && cfg.textos.pergunta_lista) || BV_FECHO_LISTA)}`.trim();
     if (diaOf) { const fs = bvFrases(ult.texto); fs.splice(Math.max(0, fs.findLastIndex((f) => f.includes('?'))), 0, diaOf); ult.texto = fs.join(' '); }
     Object.assign(ult, { tipo: 'lista', opcoes: lista(itens.slice(0, maxIt)) });
     for (let k = 1; k < nListas; k++) {
@@ -665,11 +671,13 @@ function bvContextoOferta(opcoes) {
   if (!itens.length) return '';
   let t = '\nÚltima oferta mostrada ao cliente (dado; se a resposta dele corresponder a uma destas, use o id na ferramenta): ' + itens.map((o) => o.id + ' = ' + o.rotulo + (o.valor && o.valor.registro ? ` (também chamado ${o.valor.registro})` : '')).join('; ');
   if (opcoes.tipo === 'decisao_sem_horario') {
-    const o = (itens.find((x) => x.valor && x.valor.acao === 'outros_barbeiros') || {}).valor;
+    // "Ver outros barbeiros" tambem e resolvido em codigo pelo id (PROD, 14/12, contato 1050: o modelo mandava o id, que caia no modo de
+    // encadeamento, voltava opcao_desconhecida e a mesma lista saia tres vezes)
+    const o = itens.find((x) => x.valor && x.valor.acao === 'outros_barbeiros' && x.valor.data);
     const d = itens.find((x) => x.valor && x.valor.acao === 'outro_dia' && x.valor.data); // "Outro dia com ele" leva a busca que falhou (graces.outro_dia_dias)
     t += '. É a decisão depois de uma busca sem horário: "Outro horário no dia" = pergunte qual horário e busque de novo; '
       + (d ? `"Outro dia com ele" = chame horarios_livres com id_opcao ${d.id} e data ${d.valor.data}: a ferramenta busca sozinha os próximos dias do mesmo barbeiro e devolve o primeiro com horário; não pergunte qual dia (se ele já disse o dia, busque esse dia, sem id_opcao)` : '"Outro dia" = pergunte qual dia e busque com o mesmo barbeiro')
-      + (o ? `; "Ver outros barbeiros" = horarios_livres com qualquer=true e data ${o.data}${o.ag ? ` e id_opcao_agendamento ${o.ag}` : ''}` : '') + '. Não mande esta lista de novo depois da escolha.';
+      + (o ? `; "Ver outros barbeiros" = chame horarios_livres com id_opcao ${o.id} e data ${o.valor.data}: a ferramenta busca os outros barbeiros no mesmo dia e na mesma faixa de horário` : '') + '. Não mande esta lista de novo depois da escolha.';
   }
   if (opcoes.tipo === 'modo_encadeamento' && itens.some((x) => x.valor === 'outro_dia')) t += '. É a decisão depois de uma sequência que não coube no dia: "Outro dia" = pergunte qual dia e chame horarios_livres com o id deste item em id_opcao e a data nova; "Agendar separado" = horarios_livres com o id deste item em id_opcao. Não mande esta lista de novo depois da escolha.';
   if (opcoes.tipo === 'barbeiro' && itens.some((x) => x.valor && x.valor.qualquer)) t += '. É a pergunta do barbeiro: "tanto faz", "qualquer um" ou "não conheço nenhum" é a resposta "Qualquer barbeiro" (ele escolheu, não você): chame horarios_livres com qualquer=true e não mande esta lista de novo.';
@@ -707,6 +715,22 @@ function bvVezesDaLista(historico, oferta) {
   if (!Number.isFinite(em)) return 0;
   return (Array.isArray(historico) ? historico : []).filter((h) => h && h.direcao === 'saida' && !h.equipe && h.tipo === 'lista'
     && String(h.conteudo || '').includes('?') && Date.parse(h.criado_em) >= em).length;
+}
+// Lista de decisao repetida (PROD, 14/12, contatos 426 e 1050): cada busca sem saida grava oferta nova (outro `em`) e bvVezesDaLista nao
+// soma; a mesma decisao saiu tres vezes e o cliente desistiu. Aqui a conta e pelo conteudo: listas da sessao com os mesmos titulos.
+// A terceira nao sai: ficam as frases do modelo que explicam (sem pergunta) e a oferta da equipe em pergunta, cujo aceite e o sinal
+// oferta_equipe_aceita (bvSinaisTurno): a transferencia continua so com sinal do fluxo. saida: a do bvCompor; oferta: a do turno.
+// So as decisoes de busca: a do cancelamento repete com razao (um agendamento por vez) e ja tem a barreira dela (decisao_vista).
+const bvTitulos = (xs) => (Array.isArray(xs) ? xs : []).map((x) => bvNomeBarb(String((x && x.rotulo) || ''))).sort().join('|');
+const BV_DECISAO_MOTIVO = 'Por aqui não consegui resolver essa escolha.', BV_DECISAO_EQUIPE = 'Quer que eu passe para a equipe da loja resolver isso com você?';
+function bvSemDecisaoRepetida(saida, oferta, historico) {
+  const l = (Array.isArray(saida) ? saida : []).find((m) => m.tipo === 'lista'), k = l ? bvTitulos(l.opcoes) : '';
+  const vezes = k && bvPerguntaDecisao(oferta && oferta.tipo) && oferta.tipo !== 'decisao_cancelamento' ? (Array.isArray(historico) ? historico : []).filter((h) => h && h.direcao === 'saida' && !h.equipe && h.tipo === 'lista' && bvTitulos(h.lista) === k).length : 0;
+  if (vezes < 2) return saida;
+  const txt = saida.map((m) => bvFrases(String(m.texto || '')).filter((f) => !f.includes('?') && f.split(/\s+/).length > 3).join(' ')).filter(Boolean); // "Claro!" nao explica
+  if (!txt.length) txt.push(BV_DECISAO_MOTIVO);
+  txt[txt.length - 1] += ` ${BV_DECISAO_EQUIPE}`;
+  return txt.map((texto, i) => ({ n: i + 1, tipo: 'texto', texto }));
 }
 // Toque na lista (PROD, 24/11, 20:56: lista de horarios enviada duas vezes; o cliente tocou em "18:00 Black" e, 11 s depois, em
 // "18:40 Black", e a conversa foi transferida pelo laco). Quem tocou numa opcao escolheu: o laco nao transfere na terceira vez. O
@@ -877,10 +901,14 @@ function bvPediuPessoa(texto) {
 //   falar com a equipe ou escolher outro horario?" com a lista de horarios; nenhuma lista tem item de equipe). pediu_equipe: a fala cita equipe, atendente ou pessoa (o
 //   vocabulario do bvPediuPessoa, sem exigir a mensagem inteira).
 // - laco_ativo: a linha do laco sai neste turno. recebida_min: a chegada da primeira mensagem do turno (ISO).
+// - escolha: "<id>@<em>" do ultimo horario tocado com id na oferta atual de horarios, tambem com outras mensagens no turno (PROD, 14/12,
+//   contato 426: "16:00" e "tudo na sequência?" juntos; a busca da sequencia trocou a oferta e o horario se perdeu). Lido so pela busca
+//   (bvgEscolhaDoTurno); nao e a prova da gravacao direta, que segue sendo so o `toque`.
 const BV_CITA_PESSOA = new RegExp(` ${BV_PESSOA} `);
 function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
   const corrida = bvCorrida(itens, hist);
-  const toque_com_id = bvToques(itens, opcoes).some((x) => x.o != null) || !!bvPrimeiroHorario(itens, opcoes, hist); // "o primeiro" tambem e escolha: poupa o laco
+  const ts = bvToques(itens, opcoes).filter((x) => x.o != null);
+  const toque_com_id = ts.length > 0 || !!bvPrimeiroHorario(itens, opcoes, hist); // "o primeiro" tambem e escolha: poupa o laco
   const poupa = toque_com_id && bvVezesDaLista(hist, opcoes) < 3;
   const ult = (Array.isArray(hist) ? hist : []).filter((h) => h && h.direcao === 'saida' && !h.equipe).pop();
   const chegadas = (Array.isArray(itens) ? itens : []).map((i) => Date.parse(i && i.recebida_em)).filter(Number.isFinite);
@@ -891,9 +919,10 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
     pediu_equipe: BV_CITA_PESSOA.test(` ${t.replace(/[^a-z0-9]+/g, ' ')} `),
     laco_ativo: !corrida && !poupa && !retorno && !!bvLaco(hist, opcoes),
     recebida_min: chegadas.length ? new Date(Math.min(...chegadas)).toISOString() : null,
+    escolha: !corrida && ts.length && ['horario', 'sequencia'].includes(opcoes.tipo) && opcoes.em ? `${ts[ts.length - 1].o.id}@${opcoes.em}` : null,
   };
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM };
+  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM };
 }
