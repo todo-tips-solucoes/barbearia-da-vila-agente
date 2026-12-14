@@ -185,6 +185,7 @@ function bvGNormalizar(raw, cfg) {
     if (bvgNumeroAntigo(v.texto_cliente, v.telefone)) v.numero_antigo = true; // prova do ja_cliente com numero antigo; derivado da fala, nao entra de fora
   }
   if (v.operacao === 'horarios_livres' && v.texto_cliente !== undefined) { const d = bvDiaDito(v.texto_cliente); if (d !== null) v.dia_dito = d; } // derivado da fala (bvDiaDito); nao esta em BVG_CAMPOS
+  if ((v.operacao === 'agendar' || v.operacao === 'horarios_livres') && bvgCitaOutraPessoa(v.texto_cliente)) v.cita_outra_pessoa = true; // derivado da fala; nao entra de fora
   if (v.operacao === 'meus_agendamentos' && v.texto_cliente !== undefined) { const h = bvgHoraSemDia(v.texto_cliente); if (h) v.hora_sem_dia = h; } // derivado da fala; nao esta em BVG_CAMPOS
   delete v.texto_cliente;
   // Suite R18 (2026-11-16): depois de ver horarios o modelo nao tem mais o id do servico e manda o NOME; recusar fazia o
@@ -318,6 +319,8 @@ const bvgCitaDuasPessoas = (t) => {
   const n = bvgNomeNorm(String(t || '').slice(0, 600));
   return (BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n)) || BVG_DUAS_ESTENDIDA.some((re) => re.test(n)) || (BVG_PARENTE_ESTENDIDO.test(n) && new RegExp(BVG_TITULAR_EU).test(n));
 };
+// A fala cita outra pessoa (F1, 14/12): o horario e de outra pessoa, nao do titular; so libera o servico contido (bvgIncluso, D1/D2)
+const bvgCitaOutraPessoa = (t) => { const n = bvgNomeNorm(String(t || '').slice(0, 600)); return bvgCitaDuasPessoas(t) || BVG_OUTRA_PESSOA.test(n) || BVG_PARENTE_ESTENDIDO.test(n) || /\boutra\s+pessoa\b/.test(n); };
 // Prova do numero antigo (owner, 10/12): a fala traz um telefone com DDD diferente do deste WhatsApp, ou diz que nao usa mais o numero do cadastro
 // (ou que so usa este). So o booleano sai daqui: o numero dito nunca e guardado nem buscado na Graces (FR-020). Fala de terceiro (loja, barbeiro) nao vale.
 const BVG_FONE = '(?:numero|celular|telefone|fone|chip|linha|whats(?:app)?|zap)';
@@ -455,7 +458,8 @@ const bvgDiaSem =(d) => bvDiaSemana(String(d)); // "sexta-feira, 20/11": o resum
 // Busca de horarios do turno (pedido.busca). `chave` identifica a busca: a mesma busca repetida (retentativa do agente) roda de novo.
 const bvgChaveBusca = (i) => [i.data, i.id_opcao_barbeiro, i.qualquer ? 1 : '', i.id_opcao_servico || i.servico_nome, (i.id_opcoes_servicos || []).join(','), i.id_opcao,
   i.id_opcao_agendamento, i.periodo, i.hora, i.a_partir, i.dias].map((x) => (x === undefined || x === null ? '' : String(x))).join('|').slice(0, 200);
-const bvgBusca = (i, n, extra = {}) => ({ turno: i.turno_id, n, livre: null, hora: false, outros: false, chave: bvgChaveBusca(i), ...extra });
+// outra_pessoa: a fala do turno da busca cita outra pessoa (cita_outra_pessoa); libera o servico contido no agendar (bvgIncluso)
+const bvgBusca = (i, n, extra = {}) => ({ turno: i.turno_id, n, livre: null, hora: false, outros: false, chave: bvgChaveBusca(i), ...(i.cita_outra_pessoa ? { outra_pessoa: true } : {}), ...extra });
 // Agendamentos que o agente enxerga: em PROD o barbeiro de teste so aparece para contato de teste.
 const bvgAgsVisiveis = (lista, cfg) => (Array.isArray(lista) ? lista : []).filter((a) => a && a.idAgenda && (cfg.ambiente !== 'producao' || cfg.testeLiberado || (a.idProfissional !== cfg.testeId && !/\bteste\b/i.test(String(a.profissional || '')))));
 // Agendamentos futuros do cliente no pedido (revisao de 17/11): o modelo os ve no contexto e a fase 1 avisa de duplicidade.
@@ -580,6 +584,17 @@ const bvgNoDia = (ped, data, idServico) => (Array.isArray(ped.futuros) ? ped.fut
 // Agendamento de `ancs` em que o inicio `hh` encosta: comeca quando ele termina, ou termina quando ele comeca. So marca horario que a
 // grade ja ofereceu, nunca cria um (futuros desatualizados nao geram oferta errada).
 const bvgColado = (ancs, hh, minutos) => ancs.find((f) => f.fim === hh || bvgSomaMin(hh, minutos) === f.hora) || null;
+// Servico contido (PROD, 14/12: "só cabelo" logo depois de marcar Cabelo adulto + barba virou um corte a mais, colado, com o mesmo
+// barbeiro e confirmado): o mesmo servico, ou o combinado e um avulso de adulto dele (bvgTipoDosDois). a e b: { idServico, servico }.
+const bvgContem = (a, b) => (!!a.idServico && a.idServico === b.idServico) || (bvgEhCombinado(a.servico) && !!bvgTipoDosDois(b.servico));
+// O futuro que o horario `h` duplicaria (barreira do agendar): mesmo dia e mesmo barbeiro, colado ou sobreposto, e um servico contem o
+// outro. Futuro sem o barbeiro (leitura antiga) nao conta: na duvida nao barra.
+const bvgIncluso = (ped, h) => (Array.isArray(ped.futuros) ? ped.futuros : []).find((f) => f && f.idProfissional && f.idProfissional === h.idProfissional
+  && String(f.horaInicio).slice(0, 10) === h.data && h.hora <= (f.fim || String(f.horaInicio).slice(11, 16))
+  && bvgSomaMin(h.hora, Number(h.minutos) || 0) >= String(f.horaInicio).slice(11, 16) && (bvgContem(f, h) || bvgContem(h, f))) || null;
+// O caminho da troca para o servico contido: um texto so, para a busca (ja_tem_no_dia) e para a barreira do agendar
+const bvgOrientTroca = (novo, tem, hh) => `Se ele quer ${novo} no lugar de ${tem}, é trocar o serviço: chame agendar com o id_opcao_horario escolhido e substitui_id_opcao_agendamento com o id desse agendamento (o id vem de meus_agendamentos), e o resumo da troca pede o sim; trocar mantendo o mesmo horário (${hh}) só a equipe faz`;
+const BVG_ORIENT_OUTRA_PESSOA = 'se o horário é para outra pessoa, pergunte para quem é e, com a resposta dele, chame agendar com o id_opcao_horario escolhido';
 // Fila da vez (owner, 2026-11-26): a Graces devolve os barbeiros sempre na mesma ordem e o primeiro levava quase tudo (simulacao com a
 // agenda real: 54 de 55 horarios do Kiel; PROD de 25 e 26/11: 83% das ofertas sem barbeiro escolhido). Quando QUEM indica e o sistema,
 // vem primeiro quem esta ha mais tempo sem receber um agendamento indicado pelo agente; quem recebe vai para o fim. `rod` =
@@ -1279,6 +1294,15 @@ function bvgFase1(i, ctx, cfg, chamar) {
       return bvgFim(bvgRecusa('mesmo_servico', 'o horário escolhido é do mesmo serviço do agendamento: isso não troca serviço e nada foi proposto. Se o cliente quer outro serviço (a mais ou no lugar), a busca foi do serviço errado: chame horarios_livres com o id_opcao_servico do serviço novo; se ele só quer mudar o horário, chame reagendar com id_opcao_agendamento e este id_opcao_horario'),
         { falha: { motivo: 'graces|troca_mesmo_servico', operacao: 'agendar', code: 'mesmo_servico', status: 0, trace: null } });
     }
+    // Servico contido colado (PROD, 14/12): o agendamento novo duplicaria o que ele ja tem com o mesmo barbeiro (bvgIncluso); antes do
+    // resumo e do toque direto. Outra pessoa citada na fala do turno ou da busca (D1/D2, 08/12) segue como agendamento a mais.
+    const inc = !antigo && !i.cita_outra_pessoa && !(bu && bu.outra_pessoa) ? bvgIncluso(ctx.pedido, h) : null;
+    if (inc) {
+      const fh = String(inc.horaInicio).slice(11, 16), mesmo = inc.idServico === h.idServico, [maior, menor] = bvgContem(inc, h) ? [inc.servico, h.servico] : [h.servico, inc.servico];
+      const troca = mesmo ? 'Se ele quer mudar o horário do que já tem, chame reagendar com o id_opcao_agendamento dele (de meus_agendamentos) e este id_opcao_horario' : bvgOrientTroca(h.servico, inc.servico, fh);
+      return bvgFim(bvgRecusa('servico_incluso', `o cliente já tem ${inc.servico} às ${fh} nesse dia com o mesmo barbeiro, junto deste horário, e ${mesmo ? 'é o mesmo serviço' : `${maior} já inclui ${menor}`}: marcar este duplicaria o atendimento, e nada foi proposto nem marcado. Não ofereça os dois para ele. ${troca}; ${BVG_ORIENT_OUTRA_PESSOA}`),
+        { falha: { motivo: 'graces|servico_incluso', operacao: 'agendar', code: 'servico_incluso', status: 0, trace: null } });
+    }
     if (antigo) dados.antigo = { ...agAnt, servico: antigo.servico }; // o servico que sai vai ao resumo (bvgPropor)
     // horario da proposta pendente: o pacote ja foi lido para ela (a marca segue como estava) e a fase 2 rele a secao; nenhuma chamada a Graces
     if (hp) return bvgPropor({ acao: 'trocar_servico', dados: { ...dados, ...(hp.pacote ? { pacote: true } : {}) }, jaTem: { orientacao: bvgOrientPendente('agendar') }, svs: [] }, []);
@@ -1836,9 +1860,15 @@ function bvgPassoUm(st, resps0, cfg) {
       // lista do servico novo saiu duas vezes sem a hora dele, como "um serviço a mais"). A hora nao esta livre porque e a do proprio
       // agendamento, e trocar o servico no lugar nao existe por aqui (o PUT nao troca servico; a troca grava o novo antes de apagar).
       const mesmo = meta.hora && !horas.includes(meta.hora) ? ancs.find((f) => f.hora === meta.hora) : null;
+      // Servico contido no que ele ja tem no dia (PROD, 14/12: "só cabelo" com Cabelo adulto + barba marcado saiu como "incluir"): nao
+      // e servico a mais, e troca (bvgOrientTroca); a outra pessoa citada na fala segue como servico a mais (D1/D2)
+      const sv = { idServico: s.idServico, servico: s.nome }, dentro = !i.cita_outra_pessoa && ancs.find((f) => bvgContem(f, sv) || bvgContem(sv, f));
       if (mesmo) {
         res.mesmo_horario = `${meta.hora} é o horário de ${mesmo.servico || 'um agendamento'} que o cliente já tem nesse dia, e a busca é de outro serviço (${s.nome}). Trocar o serviço mantendo esse mesmo horário só a equipe faz: diga isso em uma frase e pergunte se ele prefere que você passe para a equipe ou outro horário${horas.length ? ' (os da lista vão junto)' : ''}. Não diga que é um serviço a mais sem ele pedir os dois. Se escolher a equipe, chame transferir_atendimento com motivo nao_resolvi; se escolher um horário da lista, chame agendar com id_opcao_horario e, para pôr este serviço no lugar do que ele tem, também substitui_id_opcao_agendamento (o id vem de meus_agendamentos)`;
         res.orientacao = 'siga mesmo_horario antes de qualquer outra coisa' + (res.orientacao ? '; ' + res.orientacao : '');
+      } else if (dentro) {
+        res.ja_tem_no_dia = `${dentro.servico} às ${dentro.hora}, que o cliente já tem nesse dia, ${bvgContem(dentro, sv) ? 'já inclui' : 'já está incluído em'} ${s.nome}: não é um serviço a mais, e não ofereça marcar os dois para ele. ${bvgOrientTroca(s.nome, dentro.servico, dentro.hora)}; ${BVG_ORIENT_OUTRA_PESSOA}`;
+        res.orientacao = 'siga ja_tem_no_dia antes de qualquer outra coisa' + (res.orientacao ? '; ' + res.orientacao : '');
       } else if (ancs.length) {
         const tem = ancs.map((f) => `${f.servico || 'agendamento'} às ${f.hora}`).join(' e ');
         const js = horas.filter(junto).map((hh) => {
