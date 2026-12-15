@@ -185,7 +185,10 @@ function bvGNormalizar(raw, cfg) {
     if (bvgNumeroAntigo(v.texto_cliente, v.telefone)) v.numero_antigo = true; // prova do ja_cliente com numero antigo; derivado da fala, nao entra de fora
   }
   if (v.operacao === 'horarios_livres' && v.texto_cliente !== undefined) { const d = bvDiaDito(v.texto_cliente); if (d !== null) v.dia_dito = d; } // derivado da fala (bvDiaDito); nao esta em BVG_CAMPOS
-  if ((v.operacao === 'agendar' || v.operacao === 'horarios_livres') && bvgCitaOutraPessoa(v.texto_cliente)) v.cita_outra_pessoa = true; // derivado da fala; nao entra de fora
+  if (v.operacao === 'agendar' || v.operacao === 'horarios_livres') { // derivados da fala; nao entram de fora
+    if (bvgCitaOutraPessoa(v.texto_cliente)) v.cita_outra_pessoa = true;
+    if (bvgFalaTitular(v.texto_cliente)) v.fala_titular = true;
+  }
   if (v.operacao === 'meus_agendamentos' && v.texto_cliente !== undefined) { const h = bvgHoraSemDia(v.texto_cliente); if (h) v.hora_sem_dia = h; } // derivado da fala; nao esta em BVG_CAMPOS
   delete v.texto_cliente;
   // Suite R18 (2026-11-16): depois de ver horarios o modelo nao tem mais o id do servico e manda o NOME; recusar fazia o
@@ -319,8 +322,15 @@ const bvgCitaDuasPessoas = (t) => {
   const n = bvgNomeNorm(String(t || '').slice(0, 600));
   return (BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n)) || BVG_DUAS_ESTENDIDA.some((re) => re.test(n)) || (BVG_PARENTE_ESTENDIDO.test(n) && new RegExp(BVG_TITULAR_EU).test(n));
 };
-// A fala cita outra pessoa (F1, 14/12): o horario e de outra pessoa, nao do titular; so libera o servico contido (bvgIncluso, D1/D2)
-const bvgCitaOutraPessoa = (t) => { const n = bvgNomeNorm(String(t || '').slice(0, 600)); return bvgCitaDuasPessoas(t) || BVG_OUTRA_PESSOA.test(n) || BVG_PARENTE_ESTENDIDO.test(n) || /\boutra\s+pessoa\b/.test(n); };
+// A fala cita outra pessoa (F1, 14/12): o horario e de outra pessoa, nao do titular; so libera o servico contido (bvgIncluso, D1/D2).
+// O parente adulto so conta com "pra/do/e" antes: "valeu meu amigo", "obrigado meu irmão" sao vocativo (revisao F1, 14/12).
+const BVG_PRA_PESSOA = new RegExp(`\\b(?:pr[oa]s?|para|d[oa]s?|e)\\s+(?:[oa]s?\\s+)?(?:meu|minha|meus|minhas)\\s+(?:${BVG_PAR_BASE}|${BVG_PAR_PLURAL})\\b|\\boutra\\s+pessoa\\b|\\bnao\\s+eh?\\s+(?:pr[ao]|para)\\s+mim\\b`);
+const bvgCitaOutraPessoa = (t) => { const n = bvgNomeNorm(String(t || '').slice(0, 600)); return bvgCitaDuasPessoas(t) || BVG_OUTRA_PESSOA.test(n) || BVG_PRA_PESSOA.test(n); };
+// Fala que nao responde "para quem é?" (revisao F1, 14/12): sem fala, o sim, a troca ("só cabelo", "sem a barba", "troca") ou o proprio
+// cliente ("pra mim", "eu mesmo"), sem "pra/do" + alguem ("pode marcar pro Lucas" responde). Ver bvgRespondeuQuem.
+const BVG_PRA_ALGUEM = /\b(?:pr[oa]|para|d[oa])\s+(?:(?:[oa]|meu|minha)\s+)?(?!(?:[oa]|meu|minha|mim|eu|mesm[oa]|agora|hoje|amanha|depois|cedo|tarde|manha|noite|semana|proxim[oa]|segunda|terca|quarta|quinta|sexta|sabado|domingo|dia|hora|horario|corte|cabelo|barba|servico|jeito)\b)[a-z]{3,}/;
+const BVG_FALA_PROPRIA = /\btroc|\bno\s+lugar\b|\bso\s+(?:[oa]\s+)?(?:cabelo|corte|barba)\b|\b(?:sem|tira|tirar|tire|nao|nem)\s+(?:(?:a|da|fazer|quero|precisa|vou)\s+){0,2}barbas?\b|(?<!\bnao\s+(?:eh?\s+)?)\b(?:pr[ao]|para)\s+mim\b|\beu\s+mesm[oa]\b|(?<!\bnao\s+)\bsou\s+eu\b/;
+const bvgFalaTitular = (t) => { const n = bvgNomeNorm(String(t || '').slice(0, 600).replace('(sem texto)', '')); return !/[a-z]/.test(n) || (!BVG_PRA_ALGUEM.test(n) && (bvgFalaConfirma(t, 'outra') || BVG_FALA_PROPRIA.test(n))); };
 // Prova do numero antigo (owner, 10/12): a fala traz um telefone com DDD diferente do deste WhatsApp, ou diz que nao usa mais o numero do cadastro
 // (ou que so usa este). So o booleano sai daqui: o numero dito nunca e guardado nem buscado na Graces (FR-020). Fala de terceiro (loja, barbeiro) nao vale.
 const BVG_FONE = '(?:numero|celular|telefone|fone|chip|linha|whats(?:app)?|zap)';
@@ -501,7 +511,7 @@ function bvgEhRecusado(ctx, x) {
 // seguia no contexto). Recusa antiga (sem inicio) fica como era.
 // O que a escrita feita (simples ou em conjunto) zera no pedido; o que difere fica local em cada uma. servico_consultado e a linha de
 // contexto da consulta: o merge raso a mantinha ate o fim da sessao e o toque gravaria sem resumo uma instrucao velha (08/12).
-const BVG_PEDIDO_FEITO = { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, servico_consultado: null, pediu_numero: null, remarcar_dia_visto: null };
+const BVG_PEDIDO_FEITO = { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, servico_consultado: null, pediu_numero: null, remarcar_dia_visto: null, incluso_avisado: null };
 const bvgFechaRecusa = (ctx, alvos) => (((ctx && ctx.pedido) || {}).confirmacao_recusada && ctx.pedido.confirmacao_recusada.inicio && alvos.some((x) => bvgEhRecusado(ctx, x)) ? { confirmacao_recusada: null } : {});
 // Marca `rec` do horario ofertado numa busca de remarcacao: o agendamento DA BUSCA, em toda busca de remarcacao (pelo `rec` ou pelo id
 // da lista). Com a recusa em pauta, o horario buscado para outro agendamento (outra ocorrencia da serie, um avulso, a recusa anterior)
@@ -589,12 +599,19 @@ const bvgColado = (ancs, hh, minutos) => ancs.find((f) => f.fim === hh || bvgSom
 const bvgContem = (a, b) => (!!a.idServico && a.idServico === b.idServico) || (bvgEhCombinado(a.servico) && !!bvgTipoDosDois(b.servico));
 // O futuro que o horario `h` duplicaria (barreira do agendar): mesmo dia e mesmo barbeiro, colado ou sobreposto, e um servico contem o
 // outro. Futuro sem o barbeiro (leitura antiga) nao conta: na duvida nao barra.
+// shortcut: futuro sem fim (horaFim sem data, que a Graces nao manda hoje) so barra o novo que comeca ate o inicio dele e chega nele;
+// se aparecer futuro sem fim, somar os minutos do servico.
 const bvgIncluso = (ped, h) => (Array.isArray(ped.futuros) ? ped.futuros : []).find((f) => f && f.idProfissional && f.idProfissional === h.idProfissional
   && String(f.horaInicio).slice(0, 10) === h.data && h.hora <= (f.fim || String(f.horaInicio).slice(11, 16))
   && bvgSomaMin(h.hora, Number(h.minutos) || 0) >= String(f.horaInicio).slice(11, 16) && (bvgContem(f, h) || bvgContem(h, f))) || null;
+// Resposta a "para quem é?" (revisao F1, 14/12): a recusa servico_incluso manda perguntar e marca o turno (pedido.incluso_avisado). Num
+// turno seguinte, a fala que nao e do titular (bvgFalaTitular) nem toque na lista vale como outra pessoa: "o Pedro", "irmão", "pra ele".
+// Errar aqui devolve o resumo com o aviso ja_tem (o de antes); barrar a resposta prendia a D1/D2 num laco. A escrita apaga a marca.
+const bvgRespondeuQuem = (i, ctx) => (i.operacao === 'agendar' || i.operacao === 'horarios_livres') && !!ctx.pedido.incluso_avisado
+  && ctx.pedido.incluso_avisado !== i.turno_id && !i.fala_titular && !bvgToqueAtual(i, ctx);
 // O caminho da troca para o servico contido: um texto so, para a busca (ja_tem_no_dia) e para a barreira do agendar
 const bvgOrientTroca = (novo, tem, hh) => `Se ele quer ${novo} no lugar de ${tem}, é trocar o serviço: chame agendar com o id_opcao_horario escolhido e substitui_id_opcao_agendamento com o id desse agendamento (o id vem de meus_agendamentos), e o resumo da troca pede o sim; trocar mantendo o mesmo horário (${hh}) só a equipe faz`;
-const BVG_ORIENT_OUTRA_PESSOA = 'se o horário é para outra pessoa, pergunte para quem é e, com a resposta dele, chame agendar com o id_opcao_horario escolhido';
+const BVG_ORIENT_OUTRA_PESSOA = 'se o horário é para outra pessoa, pergunte para quem é (pergunta aberta, não de sim ou não) e, com a resposta dele, chame agendar com o id_opcao_horario escolhido';
 // Fila da vez (owner, 2026-11-26): a Graces devolve os barbeiros sempre na mesma ordem e o primeiro levava quase tudo (simulacao com a
 // agenda real: 54 de 55 horarios do Kiel; PROD de 25 e 26/11: 83% das ofertas sem barbeiro escolhido). Quando QUEM indica e o sistema,
 // vem primeiro quem esta ha mais tempo sem receber um agendamento indicado pelo agente; quem recebe vai para o fim. `rod` =
@@ -777,6 +794,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
   const st = { in: i, ctx, meta: { op: i.operacao } };
   const chamar = (reqs, meta = {}) => ({ reqs, st: { ...st, meta: { ...st.meta, ...meta } } });
   const idCliente = ctx.pedido.idCliente;
+  if (bvgRespondeuQuem(i, ctx)) i.cita_outra_pessoa = true; // vale para a busca (bvgBusca, ja_tem_no_dia) e para a barreira do agendar
   if (ctx.pedido.handoff) return bvgFim(bvgRecusa('handoff_ativo', 'conversa transferida para a equipe; não responda mais'));
   switch (i.operacao) {
     case 'identificar_cliente':
@@ -1295,13 +1313,14 @@ function bvgFase1(i, ctx, cfg, chamar) {
         { falha: { motivo: 'graces|troca_mesmo_servico', operacao: 'agendar', code: 'mesmo_servico', status: 0, trace: null } });
     }
     // Servico contido colado (PROD, 14/12): o agendamento novo duplicaria o que ele ja tem com o mesmo barbeiro (bvgIncluso); antes do
-    // resumo e do toque direto. Outra pessoa citada na fala do turno ou da busca (D1/D2, 08/12) segue como agendamento a mais.
+    // resumo e do toque direto. Outra pessoa citada na fala do turno ou da busca (D1/D2, 08/12) segue como agendamento a mais; a recusa
+    // marca o turno, e a resposta a "para quem é?" num turno seguinte libera (bvgRespondeuQuem).
     const inc = !antigo && !i.cita_outra_pessoa && !(bu && bu.outra_pessoa) ? bvgIncluso(ctx.pedido, h) : null;
     if (inc) {
       const fh = String(inc.horaInicio).slice(11, 16), mesmo = inc.idServico === h.idServico, [maior, menor] = bvgContem(inc, h) ? [inc.servico, h.servico] : [h.servico, inc.servico];
       const troca = mesmo ? 'Se ele quer mudar o horário do que já tem, chame reagendar com o id_opcao_agendamento dele (de meus_agendamentos) e este id_opcao_horario' : bvgOrientTroca(h.servico, inc.servico, fh);
       return bvgFim(bvgRecusa('servico_incluso', `o cliente já tem ${inc.servico} às ${fh} nesse dia com o mesmo barbeiro, junto deste horário, e ${mesmo ? 'é o mesmo serviço' : `${maior} já inclui ${menor}`}: marcar este duplicaria o atendimento, e nada foi proposto nem marcado. Não ofereça os dois para ele. ${troca}; ${BVG_ORIENT_OUTRA_PESSOA}`),
-        { falha: { motivo: 'graces|servico_incluso', operacao: 'agendar', code: 'servico_incluso', status: 0, trace: null } });
+        { falha: { motivo: 'graces|servico_incluso', operacao: 'agendar', code: 'servico_incluso', status: 0, trace: null }, pedido: { incluso_avisado: i.turno_id } });
     }
     if (antigo) dados.antigo = { ...agAnt, servico: antigo.servico }; // o servico que sai vai ao resumo (bvgPropor)
     // horario da proposta pendente: o pacote ja foi lido para ela (a marca segue como estava) e a fase 2 rele a secao; nenhuma chamada a Graces
