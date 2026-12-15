@@ -51,38 +51,52 @@ const RODRIGO = { idProfissional: 'r1', apelido: 'Rodrigo' }, KIEL = { idProfiss
   const vistos = ofS.itens.map((x) => ({ id: x.id, ...x.valor }));
   const profs = (ids) => ok(ids.map((id) => ({ idProfissional: id, apelido: { k1: 'Kiel', r1: 'Rodrigo', p1: 'Pedro Henrique', [TESTE]: 'ZZ TESTE' }[id] })));
   const seq = (opcoes, extra = {}) => g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcoes_servicos: ['1', '2'], data: '2026-12-17', ...extra }), { opcoes, pedido: { idCliente: 'c1', barbeiro: KIEL, servicos_vistos: vistos } }, cfg);
-  // so o de teste faz a mao (como em PROD): ninguem comum, o Kiel nao faz a mao
+  // so o de teste faz a mao (como em PROD): ninguem oferecivel faz, entao separar ou trocar de barbeiro nao resolve. Sem a lista de
+  // decisao: o resto com o Kiel e a mao com a equipe, oferecida em pergunta
   let f = g.bvGPasso(seq(ofS).st, [profs(['k1', 'r1', 'p1']), profs([TESTE])], cfg).final;
-  assert.deepEqual([f.resultado.sem_barbeiro_unico, f.efeitos.opcoes.tipo], [true, 'modo_encadeamento']);
-  assert.match(f.resultado.orientacao, /^Kiel, que o cliente escolheu, não faz MÃO MASCULINO: diga isso e proponha agendar Cabelo adulto \+ barba com Kiel e MÃO MASCULINO à parte \(opção Agendar separado\) ou com barbeiros diferentes; as opções vão em lista junto$/);
-  // outros fazem os dois mas nao tem a sequencia no dia: o servico que trava segue nomeado
+  assert.deepEqual([f.resultado.sem_barbeiro_unico, f.efeitos.opcoes], [true, undefined]);
+  assert.equal(f.resultado.orientacao, 'nenhum barbeiro disponível faz MÃO MASCULINO: diga isso e proponha agendar Cabelo adulto + barba com Kiel (se ele topar, chame horarios_livres de novo só com esse serviço); MÃO MASCULINO não tem horário por aqui (se ele quiser, ofereça a equipe da loja)');
+  // outro barbeiro faz a mao e nao tem a sequencia no dia: o servico que o Kiel nao faz segue nomeado, com a decisao
   const grade = (q) => (q.path === '/agenda/horarios' ? ok({ horarios: [] }) : ok({ minutos: 40, horarios: [] }));
   let e = g.bvGPasso(seq(ofS).st, [profs(['k1', 'r1']), profs(['r1'])], cfg);
   f = g.bvGPasso(e.st, e.reqs.map(grade), cfg).final;
-  assert.match(f.resultado.orientacao, /^Kiel, que o cliente escolheu, não faz MÃO MASCULINO: /);
+  assert.equal(f.efeitos.opcoes.tipo, 'modo_encadeamento');
+  assert.equal(f.resultado.orientacao, 'Kiel, que o cliente escolheu, não faz MÃO MASCULINO: diga isso e proponha agendar Cabelo adulto + barba com Kiel e MÃO MASCULINO à parte (opção Agendar separado) ou com barbeiros diferentes; as opções vão em lista junto');
   // o Kiel faz os dois e nao tem a sequencia: diz isso, sem inventar servico
   e = g.bvGPasso(seq(ofS).st, [profs(['k1']), profs(['k1'])], cfg);
   f = g.bvGPasso(e.st, e.reqs.map(grade), cfg).final;
   assert.match(f.resultado.orientacao, /^Kiel não tem os serviços em sequência nesse dia, nem outro barbeiro: diga isso e pergunte se prefere barbeiros diferentes ou agendar separado/);
   // sem barbeiro escolhido e ninguem faz a mao: nomeia o servico
   f = g.bvGPasso(g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcoes_servicos: ['1', '2'], data: '2026-12-17' }), { opcoes: ofS, pedido: { idCliente: 'c1', servicos_vistos: vistos } }, cfg).st, [profs(['k1', 'r1']), profs([])], cfg).final;
-  assert.match(f.resultado.orientacao, /^nenhum barbeiro disponível faz MÃO MASCULINO: diga isso e proponha agendar Cabelo adulto \+ barba e MÃO MASCULINO à parte/);
+  assert.equal(f.resultado.orientacao, 'nenhum barbeiro disponível faz MÃO MASCULINO: diga isso e proponha agendar Cabelo adulto + barba (se ele topar, chame horarios_livres de novo só com esse serviço); MÃO MASCULINO não tem horário por aqui (se ele quiser, ofereça a equipe da loja)');
 
   // turno misto: tocou em 16:00 na lista do Kiel e perguntou da sequencia no mesmo turno (sinais.escolha, do fluxo)
   const EMH = '2026-12-14T13:22:58.000Z';
   const ofH = { tipo: 'horario', em: EMH, completa: true, itens: [{ id: '11', rotulo: '16:00', valor: { data: '2026-12-17', hora: '16:00', idProfissional: 'k1', apelido: 'Kiel', idServico: 's1', servico: 'Cabelo adulto + barba', preco: 150, minutos: 80 } }] };
-  const misto = (escolha) => g.bvGPasso(seq(ofH, { sinais: JSON.stringify({ escolha }) }).st, [profs(['k1', 'r1', 'p1']), profs([TESTE])], cfg).final;
+  // mao: quem faz a mao (so o de teste, como em PROD, ou outro barbeiro); data: a da busca da sequencia
+  const misto = (escolha, mao = ['r1'], data = '2026-12-17') => {
+    const r = g.bvGPasso(seq(ofH, { sinais: JSON.stringify({ escolha }), data }).st, [profs(['k1', 'r1', 'p1']), profs(mao)], cfg);
+    return (r.final ? r : g.bvGPasso(r.st, r.reqs.map(grade), cfg)).final;
+  };
   f = misto(`11@${EMH}`);
   assert.equal(f.resultado.sem_barbeiro_unico, true);
   assert.equal(f.efeitos.opcoes, undefined); // a oferta de horarios fica: o id 11 segue valendo
   assert.deepEqual(f.efeitos.pedido.servicos.map((s) => s.nome), ['Cabelo adulto + barba', 'MÃO MASCULINO']);
   assert.match(f.resultado.orientacao, /^Kiel, que o cliente escolheu, não faz MÃO MASCULINO, então não dá tudo em sequência\. O cliente já tocou em "16:00" \(id 11\) na lista de horários: não perca essa escolha\. .*chame agendar com id_opcao_horario 11 neste turno \(devolve o resumo para ele confirmar\) e diga que MÃO MASCULINO fica para agendar à parte$/);
+  // como em PROD (so o de teste faz a mao): o toque segue, e a mao fica com a equipe
+  const fp = misto(`11@${EMH}`, [TESTE]);
+  assert.equal(fp.efeitos.opcoes, undefined);
+  assert.match(fp.resultado.orientacao, /^nenhum barbeiro disponível faz MÃO MASCULINO, então não dá tudo em sequência\. .*id_opcao_horario 11 .*e diga que MÃO MASCULINO não tem horário por aqui \(se ele quiser, ofereça a equipe da loja\)$/);
   // e o agendar do mesmo turno acha o horario: resumo para confirmar, nada gravado sem o sim
   const ag = g.bvGPlano(entrada({ operacao: 'agendar', id_opcao_horario: '11' }), { opcoes: ofH, pedido: { idCliente: 'c1', barbeiro: KIEL, busca: { turno: T1, n: 1, chave: 'x' }, ...f.efeitos.pedido } }, cfg);
   const fa = (ag.reqs && ag.reqs.every((q) => q.path === '/agenda/pacotes') ? g.bvGPasso(ag.st, ag.reqs.map(() => ok([])), cfg) : ag).final;
   assert.deepEqual([fa.resultado.aguardando_confirmacao, fa.efeitos.proposta_nova.dados.hora, fa.efeitos.proposta_nova.dados.idServico], [true, '16:00', 's1']);
   // escolha de outra oferta (outro `em`) ou ausente: a decisao de sempre
   for (const x of [`11@2026-12-14T13:00:00.000Z`, '']) assert.equal(misto(x).efeitos.opcoes.tipo, 'modo_encadeamento', x);
+  // tocou o 16:00 de quinta e, no mesmo turno, pediu a sequencia na sexta: o toque e de outro dia e nao vale na busca de sexta
+  f = misto(`11@${EMH}`, ['r1'], '2026-12-18');
+  assert.equal(f.efeitos.opcoes.tipo, 'modo_encadeamento');
+  assert.doesNotMatch(f.resultado.orientacao, /id_opcao_horario/);
   console.log('decisao-repetida.test.js sem barbeiro unico ok');
 }
 
@@ -121,6 +135,11 @@ const RODRIGO = { idProfissional: 'r1', apelido: 'Rodrigo' }, KIEL = { idProfiss
   const dc = { tipo: 'decisao_cancelamento', itens: [{ id: '1', rotulo: 'Remarcar', valor: 'remarcar' }, { id: '2', rotulo: 'Cancelar mesmo', valor: 'cancelar' }] };
   const cdc = a.bvCompor('Seu corte de quinta.', dc, cfgA, true), lc = (q) => lista('Quer remarcar?', q, ['Remarcar', 'Cancelar mesmo']);
   assert.deepEqual(a.bvSemDecisaoRepetida(cdc, dc, [lc('2026-12-14T13:00:00Z'), lc('2026-12-14T13:05:00Z')]), cdc);
+  // comportamento escolhido (rotulos iguais, a regra pedida): buscas diferentes sem horario (outro barbeiro, outro dia) somam; a terceira
+  // decisao igual nao sai e o cliente recebe o motivo do modelo com a oferta da equipe (o aceite e o sinal do fluxo; nada e transferido)
+  const DS = ['Outro dia com ele', 'Ver outros barbeiros'];
+  const tres = [lista('O Rodrigo não tem horário na sexta. O que você prefere?', '2026-12-14T13:00:00Z', DS), lista('O Kiel não tem horário no sábado. O que você prefere?', '2026-12-14T13:02:00Z', DS)];
+  assert.deepEqual(a.bvSemDecisaoRepetida(a.bvCompor('O Pedro Henrique não tem horário no domingo.', ds, cfgA, true), ds, tres).map((m) => m.texto), ['O Pedro Henrique não tem horário no domingo. Quer que eu passe para a equipe da loja resolver isso com você?']);
   console.log('decisao-repetida.test.js decisao repetida ok');
 }
 
@@ -133,10 +152,19 @@ const RODRIGO = { idProfissional: 'r1', apelido: 'Rodrigo' }, KIEL = { idProfiss
   assert.equal(t('Você prefere:'), 'O que você prefere?');
   assert.equal(t('Para quinta-feira, você prefere:'), 'Para quinta-feira. O que você prefere?');
   assert.equal(t('Você prefere uma destas opções:'), 'O que você prefere?');
+  // o verbo nao precisa abrir a oracao (revisao de 14/12): as quatro variantes viravam "<gancho>. O que você prefere?"
+  for (const x of ['O que você prefere:', 'Qual opção você prefere:', 'Como você prefere seguir:', 'Me diz o que você prefere:']) assert.equal(t(x), 'O que você prefere?', x);
+  assert.equal(t('Para quinta, me diz o que você prefere:'), 'Para quinta. O que você prefere?');
+  // e na terceira vez o resto do gancho nao fica como explicacao: sai o motivo fixo
+  const h2 = [1, 2].map((k) => ({ direcao: 'saida', tipo: 'lista', conteudo: 'O que você prefere?', criado_em: `2026-12-14T13:0${k}:00Z`, lista: modo.itens.map((x) => ({ id: x.id, rotulo: x.rotulo })) }));
+  assert.deepEqual(a.bvSemDecisaoRepetida(a.bvCompor('O que você prefere:', modo, cfgA, true), modo, h2).map((m) => m.texto), ['Por aqui não consegui resolver essa escolha. Quer que eu passe para a equipe da loja resolver isso com você?']);
   for (const x of ['Nenhum barbeiro faz tudo. Você prefere:', 'Claro! Você prefere:', 'Você quer:', 'E você gostaria:']) assert.doesNotMatch(t(x), /(?:prefere|quer|gostaria)\. /, x);
   // o que nao e gancho fica como era
   assert.equal(t('O Rodrigo não tem horário amanhã.'), 'O Rodrigo não tem horário amanhã. O que você prefere?');
   assert.equal(t('Seus horários são:'), 'Seus horários são estes. O que você prefere?');
+  // "quer" dentro de outra palavra ou longe do fim, numa frase que informa, nao e gancho
+  assert.equal(t('Escolha qualquer um:'), 'Escolha qualquer um. O que você prefere?');
+  assert.equal(t('Os horários do Kiel na quinta para o corte que você quer:'), 'Os horários do Kiel na quinta para o corte que você quer. O que você prefere?');
   console.log('decisao-repetida.test.js gancho ok');
 }
 

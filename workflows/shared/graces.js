@@ -1935,11 +1935,9 @@ function bvgBuscaSeq(st, n, sel) {
 }
 
 // Horario que o cliente tocou neste turno, tambem junto de outras mensagens (sinais.escolha, "<id>@<em>", do fluxo; nunca do modelo): o
-// item da oferta atual de horarios, ou null. Mesma ancora da prova do toque (bvgToqueAtual): o `em` da oferta.
-const bvgEscolhaDoTurno = (i, ctx) => {
-  const e = String((i.sinais || {}).escolha || ''), em = ctx.opcoes.em;
-  return e && em && ['horario', 'sequencia'].includes(ctx.opcoes.tipo) ? (ctx.opcoes.itens || []).find((x) => `${x.id}@${em}` === e) || null : null;
-};
+// item da oferta atual de horarios no dia `data` (o da busca: trocou de dia no mesmo turno, o toque nao vale), ou null. A ancora e a
+// da prova do toque (bvgProvaToque).
+const bvgEscolhaDoTurno = (i, ctx, data) => (ctx.opcoes.itens || []).find((x) => (x.valor || {}).data === data && bvgProvaToque((i.sinais || {}).escolha, { id_opcao_horario: x.id }, ctx)) || null;
 
 // Encadeamento (FR-008/FR-012, Decision 7): so inicios presentes nas grades de cada servico, em sequencia, com o mesmo barbeiro.
 function bvgPassoEnc(st, resps, cfg) {
@@ -1949,14 +1947,18 @@ function bvgPassoEnc(st, resps, cfg) {
   // trava: os servicos que o barbeiro escolhido nao faz (sem escolhido, os que ninguem faz). PROD, 14/12 (contato 426): a orientacao
   // generica escondia que o Kiel nao fazia um dos servicos, e a mesma decisao saiu tres vezes. Horario tocado no turno (sinais.escolha):
   // a oferta de horarios fica (o id dele segue valendo) e a orientacao manda seguir com ele; o resto fica a parte.
-  const semUnico = (trava = []) => {
-    const esc = meta.esc, tq = bvgEscolhaDoTurno(st.in, st.ctx), resto = meta.servicos.map((s) => s.nome).filter((x) => !trava.includes(x));
+  // ninguem: nenhum barbeiro oferecivel faz o servico da trava (426: a mao so tinha o de teste). Separar nem trocar de barbeiro resolve:
+  // sem a lista de decisao, o resto segue com o escolhido e esse servico fica com a equipe, oferecida em pergunta.
+  const semUnico = (trava = [], ninguem = false) => {
+    const esc = meta.esc, tq = bvgEscolhaDoTurno(st.in, st.ctx, meta.data), resto = meta.servicos.map((s) => s.nome).filter((x) => !trava.includes(x));
     const motivo = !trava.length ? (esc ? `${esc.apelido} não tem os serviços em sequência nesse dia, nem outro barbeiro` : 'nenhum barbeiro faz todos os serviços em sequência')
-      : esc ? `${esc.apelido}, que o cliente escolheu, não faz ${trava.join(' nem ')}` : `nenhum barbeiro disponível faz ${trava.join(' nem ')}`;
-    const aParte = trava.length ? trava.join(' e ') : 'o outro serviço';
-    if (tq) return bvgFim({ ok: true, sem_barbeiro_unico: true, orientacao: `${motivo}, então não dá tudo em sequência. O cliente já tocou em "${tq.rotulo}" (id ${tq.id}) na lista de horários: não perca essa escolha. Diga o motivo em uma frase, chame ${bvFerrEscolha(tq)} id_opcao_horario ${tq.id} neste turno (devolve o resumo para ele confirmar) e diga que ${aParte} fica para agendar à parte` }, { pedido });
+      : esc && !ninguem ? `${esc.apelido}, que o cliente escolheu, não faz ${trava.join(' nem ')}` : `nenhum barbeiro disponível faz ${trava.join(' nem ')}`;
+    const aParte = trava.length ? trava.join(' e ') : 'o outro serviço', comEsc = esc ? ` com ${esc.apelido}` : '';
+    const fica = ninguem ? `${aParte} não tem horário por aqui (se ele quiser, ofereça a equipe da loja)` : `${aParte} fica para agendar à parte`;
+    if (tq) return bvgFim({ ok: true, sem_barbeiro_unico: true, orientacao: `${motivo}, então não dá tudo em sequência. O cliente já tocou em "${tq.rotulo}" (id ${tq.id}) na lista de horários: não perca essa escolha. Diga o motivo em uma frase, chame ${bvFerrEscolha(tq)} id_opcao_horario ${tq.id} neste turno (devolve o resumo para ele confirmar) e diga que ${fica}` }, { pedido });
+    if (ninguem && resto.length) return bvgFim({ ok: true, sem_barbeiro_unico: true, orientacao: `${motivo}: diga isso e proponha agendar ${resto.join(' + ')}${comEsc} (se ele topar, chame horarios_livres de novo só com ${resto.length > 1 ? 'esses serviços' : 'esse serviço'}); ${fica}` }, { pedido });
     const of = bvMontarOferta('modo_encadeamento', [{ rotulo: 'Barbeiros diferentes', valor: 'barbeiros_diferentes' }, { rotulo: 'Agendar separado', valor: 'separados' }], cfg);
-    const proposta = trava.length && resto.length ? `proponha agendar ${resto.join(' + ')}${esc ? ` com ${esc.apelido}` : ''} e ${aParte} à parte (opção Agendar separado) ou com barbeiros diferentes` : 'pergunte se prefere barbeiros diferentes ou agendar separado';
+    const proposta = trava.length && resto.length ? `proponha agendar ${resto.join(' + ')}${comEsc} e ${aParte} à parte (opção Agendar separado) ou com barbeiros diferentes` : 'pergunte se prefere barbeiros diferentes ou agendar separado';
     return bvgFim({ ok: true, sem_barbeiro_unico: true, opcoes: of.itens.map((x) => ({ id: x.id, rotulo: x.rotulo })), orientacao: `${motivo}: diga isso e ${proposta}; as opções vão em lista junto` }, { opcoes: of, pedido });
   };
   // as ocupacoes de um barbeiro nao dependem do servico: uma consulta por barbeiro (com o 1o servico), depois das grades
@@ -1970,8 +1972,9 @@ function bvgPassoEnc(st, resps, cfg) {
     // sao consultados se ele nao tiver o pedido, num estagio a mais, e o total de chamadas fica igual ao de antes, nunca maior.
     const dele = meta.esc ? fazem.filter((b) => b.id === meta.esc.idProfissional) : []; // o escolhido segue primeiro, fora da fila
     const comuns = [...dele, ...fazem.filter((b) => !dele.includes(b))].slice(0, teto);
-    const trava = meta.servicos.filter((_, k) => (meta.esc ? !sets[k].some((y) => y.id === meta.esc.idProfissional) : !sets[k].length)).map((s) => s.nome);
-    if (!comuns.length) return semUnico(trava);
+    const ninguem = meta.servicos.filter((_, k) => !sets[k].length).map((s) => s.nome);
+    const trava = ninguem.length ? ninguem : meta.servicos.filter((_, k) => meta.esc && !sets[k].some((y) => y.id === meta.esc.idProfissional)).map((s) => s.nome);
+    if (!comuns.length) return semUnico(trava, ninguem.length > 0);
     const agora = dele.length ? dele : comuns;
     return { reqs: reqsDe(agora), st: { ...st, meta: { ...meta, etapa: 'enc_grade', barbeiros: agora, resto: dele.length ? comuns.slice(1) : [], naoFaz: !!meta.esc && !dele.length && trava } } };
   }

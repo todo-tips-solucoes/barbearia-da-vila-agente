@@ -195,8 +195,9 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
     // so lista de servicos: lista de horarios com preco no texto pede a escolha, nao "quer que eu veja um horario?" (teste do owner, 2026-10-22)
     const preco = oferta.tipo === 'servico' && (itens.some((i) => /R\$\s?\d/.test(i.rotulo)) || saida.some((m) => /R\$\s?\d/.test(m.texto)));
     // "Você prefere:" sem as opcoes virava "Você prefere. O que você prefere?" (PROD, 14/12, contatos 426 e 1050): o gancho que so
-    // anuncia a escolha sai e fica a pergunta que fecha a lista
-    const semGancho = (t) => t.replace(/(^|[.!?,]\s*)(?:e\s+)?(?:voc[eê]\s+)?(?:prefere|preferiria|quer|gostaria|deseja|escolhe)(?:\s+[^\s.!?,:]+){0,3}\s*:\s*$/i, (m, a) => (a.trim() === ',' ? '.' : a.trim()));
+    // anuncia a escolha sai e fica a pergunta que fecha a lista. Vale a oracao final com o verbo em qualquer posicao ("O que você
+    // prefere:", "Como você prefere seguir:"); ate 6 palavras antes e 3 depois, para nao levar frase que informa
+    const semGancho = (t) => t.replace(/(^|[.!?,]\s*)(?:[^\s.!?,:]+\s+){0,6}(?:prefere|preferiria|quer|gostaria|deseja|escolhe)(?:\s+[^\s.!?,:]+){0,3}\s*:\s*$/i, (m, a) => (a.trim() === ',' ? '.' : a.trim()));
     if (!ult.texto.includes('?')) ult.texto = `${semGancho(ult.texto).replace(/\s+são\s*:\s*$/i, ' são estes:').replace(/:\s*$/, '.')} ${preco ? bvConvite(cfg) : (bvPerguntaDecisao(oferta.tipo) || (cfg.textos && cfg.textos.pergunta_lista) || BV_FECHO_LISTA)}`.trim();
     if (diaOf) { const fs = bvFrases(ult.texto); fs.splice(Math.max(0, fs.findLastIndex((f) => f.includes('?'))), 0, diaOf); ult.texto = fs.join(' '); }
     Object.assign(ult, { tipo: 'lista', opcoes: lista(itens.slice(0, maxIt)) });
