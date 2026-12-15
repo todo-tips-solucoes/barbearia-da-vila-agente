@@ -266,6 +266,9 @@ class BvMensagens(Base, unittest.TestCase):
         self.assertEqual((r[0]["simulado"], r[0]["req"]["body"]["number"], r[0]["req"]["body"]["openTicket"]), (False, TEL, "0"))  # na lista de escrita do TESTE: envia de verdade
         r2 = rodar("workflows/bv-mensagens.json", "Montar retomada", [{**lin, "telefone": "5500000000510", "proposta": None}])
         self.assertEqual((r2[0]["simulado"], r2[0]["texto"]), (True, "Oi, Daniel! A gente não terminou de marcar o seu Cabelo adulto + barba. Quer continuar de onde paramos?"))
+        r3 = rodar("workflows/bv-mensagens.json", "Montar retomada", [{**lin, "telefone": "5500000000510", "proposta": None, "remarcar": True}])
+        self.assertEqual(r3[0]["texto"], "Oi, Daniel! A gente não terminou de remarcar o seu Cabelo adulto + barba. Quer continuar de onde paramos?")  # F3 (14/12): a busca era de remarcacao
+        self.assertIn("coalesce(upd.pedido->'servico'->>'opcao_id' = 'ag', false) AS remarcar", q)
         ok = rodar("workflows/bv-mensagens.json", "Resultado retomada", [{"statusCode": 200}], {"Envia retomada?": r}, each=True)
         self.assertEqual((ok["texto"], ok["code"]), (r[0]["texto"], None))
         ko = rodar("workflows/bv-mensagens.json", "Resultado retomada", [{"error": "x"}], {"Envia retomada?": r}, each=True)

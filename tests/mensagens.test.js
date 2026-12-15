@@ -967,3 +967,16 @@ console.log('mensagens.test.js toque em lista do sistema ok');
   assert.equal(bvMLojaAberta(NaN, f), true);
   console.log('mensagens.test.js loja aberta ok');
 }
+
+// F3 (PROD 14/12): a retomada de uma busca de remarcacao (servico do agendamento que ja existe) diz remarcar, nao "terminou de marcar"
+{
+  const m = require('../workflows/shared/mensagens.js');
+  const textos = { retomada_confirmar: 'Oi, {nome}! Ficou faltando só confirmar {resumo}. Ainda quer esse horário?', retomada_continuar: 'Oi, {nome}! A gente não terminou de marcar {servico}. Quer continuar de onde paramos?',
+    retomada_remarcar: 'Oi, {nome}! A gente não terminou de remarcar {servico}. Quer continuar de onde paramos?' };
+  const l = (o) => ({ contato_id: 1, telefone: '5511999998888', nome: 'Joca', servico: 'Cabelo adulto + barba', proposta: null, ...o });
+  assert.equal(m.bvMRetomada(l({ remarcar: true }), { wid: '159', fila: '107', textos }).texto, 'Oi, Joca! A gente não terminou de remarcar o seu Cabelo adulto + barba. Quer continuar de onde paramos?');
+  assert.match(m.bvMRetomada(l({ remarcar: false }), { wid: '159', fila: '107', textos }).texto, /não terminou de marcar o seu Cabelo/);
+  assert.match(m.bvMRetomada(l({ remarcar: true, proposta: { acao: 'reagendar', dados: { servico: 'corte adulto', data: '2026-12-21', hora: '13:00' } } }), { wid: '159', fila: '107', textos }).texto, /confirmar a remarcação do seu corte adulto/); // com proposta, o resumo
+  assert.match(m.bvMRetomada(l({ remarcar: true }), { wid: '159', fila: '107', textos: { ...textos, retomada_remarcar: '' } }).texto, /não terminou de marcar/); // sem o texto novo, o de sempre
+  console.log('mensagens.test.js retomada de remarcacao ok');
+}

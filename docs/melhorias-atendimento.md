@@ -2203,6 +2203,129 @@ Com isso, `handoff.silencio_por_mensagem` e `reenvio.ativo` passam a `true` em P
 - **A transferência no fim do caso não veio do modelo:** o toque nas crianças, às 12:18, foi o 21º turno do contato na hora, e o limite `agente.turnos_max_contato_hora` (20) transferiu por `nao_resolvi` sem rodar o modelo. Desde 01/12, isso aconteceu com 2 de 435 contatos. O owner decidiu manter o limite como está (14/12), seguindo a recomendação: é raro, e a perda calada e as confirmações repetidas inflaram a contagem nesta conversa.
 - **Furo achado na investigação (corrigido a pedido do owner):** quando a mensagem do agente oferecia a equipe junto com a lista de horários ("prefere falar com a equipe ou escolher outro horário?", como às 12:07 deste caso), o toque num horário contava como aceite da oferta (`oferta_equipe_aceita` em `bvSinaisTurno`) e liberava a transferência. Agora o toque num item da lista, inclusive "o primeiro", é escolha e nunca aceite. A resposta digitada que aceita ("pode passar pra equipe") continua aceitando, e nenhuma lista tem item de equipe.
 
+## 14/12: correção emergencial da leitura de PROD de 14/12 (três altas, duas médias e a causa do 426)
+
+Pedido do owner em 14/12, pelo rito agêntico e pelos pilares (deduplicação, segurança, escalabilidade, performance): cada frente foi feita por um agente especialista, revista por dois (pilares e conversa) e ajustada quando a revisão bloqueou. As altas (F1, F2, F3 e a F6, causa do 426) vão num PR, e as médias (F4 e F5) em outro. Tudo em `workflows/shared/` e nos nós que já existiam: sem nó novo, sem topologia nova em torno do `Agente`, sem chamada nova à OpenAI.
+
+**Ordem do deploy.** O script publica o `bv-graces` antes do `entregar-rajada`, que é o que a F2 e a F3 pedem (a operação `reler_agenda` precisa existir quando o `Identificar` a chamar). Com a F5, nos segundos entre os dois, a busca de corte infantil ou juvenil é recusada (`idade_nao_dita`) e nada é gravado; o modelo pergunta a idade.
+
+### 14/12: "só X" logo depois de marcar não vira um segundo agendamento (F1)
+
+**O caso (PROD, 14/12).**
+1. O cliente tocou no horário e o Cabelo adulto + barba das 14:40 foi gravado direto.
+2. Logo depois escreveu "só cabelo". Saiu a lista de cortes, e a busca do corte adulto descreveu o combinado do dia como "um serviço a mais", oferecendo 14:00 e 16:00 colados.
+3. Ele tocou 14:00. Como já tinha agendamento no dia, saiu o resumo com "já tem 14:40, posso confirmar também?".
+4. "até amanhã, obrigado" e "Ok" chegaram juntos, e o "ok" confirmou.
+
+Ficaram na agenda o corte das 14:00 e o combinado das 14:40, com o mesmo barbeiro. Nenhum código impedia o serviço contido colado, e o prompt só ensinava a incluir.
+
+**A correção.**
+- "Só X" logo depois de um agendamento feito na conversa ("só cabelo", "só o corte", "sem a barba"), sem pedir outro horário, é trocar o serviço desse agendamento, com resumo e sim, pelo caminho que já existe (agendar com substitui_id_opcao_agendamento).
+- Barreira em código no agendar (`bvgIncluso`): agendamento novo do mesmo cliente, no mesmo dia, com o mesmo barbeiro, colado ou sobreposto a um que ele já tem, e com um serviço contido no outro (o mesmo serviço, ou o combinado e um avulso de adulto), não é proposto nem gravado. Sai `servico_incluso`, com o caminho da troca (ou do reagendar) e a pergunta de para quem é, e o registro `graces|servico_incluso`.
+- A busca descreve o serviço contido como troca ("não ofereça os dois"), não como serviço a mais.
+- Seguem como antes: horário separado no dia, outro barbeiro, serviço diferente (a barba depois do corte, o infantil) e a troca.
+
+**Duas pessoas (D1/D2).** Libera a barreira:
+- outra pessoa na fala do turno ou da busca. O parente adulto só conta com "pra/do/e" antes, porque "valeu meu amigo" é vocativo; "não é pra mim" conta.
+- num turno depois da recusa, a resposta à pergunta (`pedido.incluso_avisado`, `bvgRespondeuQuem`): qualquer fala que não seja do titular (sim, troca, "pra mim", sem fala) nem toque na lista. Por exemplo "é pro Lucas", "o Pedro", "pra ele", "irmão".
+
+A liberação sai com o resumo e o aviso de que ele já tem horário no dia, nunca com a escrita direta.
+
+**A regra do sim** não mudou. Em 20 execuções com despedida na fala do sim, 19 eram confirmações legítimas: o defeito era a proposta existir.
+
+**Limites.**
+- Horário separado no mesmo dia (corte às 11:20 com o combinado às 14:40) segue como proposta, com o aviso de duplicidade. Estender a barreira ao dia todo é decisão do owner.
+- "obrigado meu filho" e "valeu menino" ainda contam como outra pessoa na fala do turno.
+- Com `graces.agendar_no_toque` desligada, o toque depois da recusa libera.
+- Futuro sem horário de fim (a Graces manda hoje) só barra o novo que chega até o início dele.
+
+**Deploy:** `bv-graces` antes do `entregar-rajada`. Medição no TESTE pelo harness da F1, com os cenários so_x e outra_pessoa, 6 execuções cada.
+
+### 14/12: a mesma lista de decisão saiu três vezes e o cliente desistiu (contatos 426 e 1050)
+
+**O que houve.**
+- Contato 1050: "Ver outros barbeiros" voltou duas vezes a mesma lista "Outro dia com ele / Ver outros barbeiros". O id do item não era resolvido em código; caía no modo de encadeamento, voltava opcao_desconhecida ("mande a lista de novo"), e o toque com id poupava o laço. A equipe então ofereceu o Kiel às 19:20.
+- Contato 426: "Barbeiros diferentes / Agendar separado" saiu três vezes. Cada busca grava oferta nova (outro `em`), e a contagem por oferta não somava. A orientação genérica escondia que ninguém oferecível faz a mão (na Graces, só o barbeiro de teste, filtrado). O horário tocado (16:00) junto de "tudo na sequência?" se perdeu. A lista de barbeiros saiu sob "Primeiro, escolha o horário", e o texto quebrado "Você prefere. O que você prefere?" saiu nos dois casos.
+
+**O que mudou** (em código, sem nó novo, sem topologia nova e sem chamada nova à Graces ou à OpenAI):
+- "Ver outros barbeiros" é resolvido pelo id em `horarios_livres`, como o "Outro dia com ele": qualquer barbeiro, no mesmo dia e faixa do item, ignorando o que o modelo mandou junto.
+- `bvSemDecisaoRepetida` (Compor): a mesma lista de decisão de busca, contada pelos títulos já enviados na sessão, não sai pela terceira vez. Saem o motivo e a oferta da equipe em pergunta. O aceite é o sinal `oferta_equipe_aceita`, então a transferência continua só com sinal do fluxo. A decisão do cancelamento fica de fora.
+- Sequência sem barbeiro único:
+  - a orientação diz qual serviço o barbeiro escolhido não faz e propõe separar;
+  - se nenhum barbeiro oferecível faz o serviço, a decisão não sai: o resto segue com o escolhido e o serviço fica com a equipe, oferecida em pergunta;
+  - o horário tocado no mesmo turno, vindo de `sinais.escolha` (do fluxo) e só se for do dia da busca, segue para o resumo, e nada grava sem o sim.
+- O gancho "<...> você prefere:" sai em qualquer redação, e fica só a pergunta de fecho.
+- O pedido de escolha sem "?" conta como pergunta: a lista de barbeiros não sai sob "escolha o horário".
+
+**Efeito a observar.** Os rótulos da decisão são genéricos. Três buscas diferentes sem horário na mesma sessão (outro barbeiro, outro dia) somam, e a terceira vira motivo + oferta da equipe. É a regra pedida ("mesmos rótulos"). Se o owner preferir, dá para estreitar a contagem ao modo de encadeamento.
+
+**Deploy.** `bv-graces` antes do `entregar-rajada`: o `horarios_livres` passa a receber `sinais` do Preparar.
+
+### 14/12: agenda afirmada sem ser relida (contato 854)
+
+**Caso (PROD, 14/12).**
+- 12:55: o cliente pediu para reconfirmar o próximo horário e recebeu uma lista de um item só, com "Qual fica melhor pra você?".
+- Depois disso o balcão trocou o agendamento, sem passar pela conversa: às 13:45 a reconciliação cancelou o lembrete como `orfa` e às 14:00 nasceu outro, às 20:20.
+- 15:00: saiu a retomada "A gente não terminou de marcar...". Era uma remarcação.
+- 15:06: a resposta ao "Não" disse que o horário velho "continua mantido".
+
+**Causa (medida).**
+- Dentro da sessão de 120 min o fluxo não relia a agenda.
+- O contexto levava o `pedido.futuros` das 12:55 e a linha "já listados nesta conversa ... sem chamar meus_agendamentos de novo".
+- A retomada não olhava se a agenda tinha mudado.
+
+**Correção.**
+- **Agenda relida antes do modelo.** Acontece depois de uma pausa acima de `conversa.reler_agenda_min` (30) ou na resposta a uma retomada.
+  - O nó `Identificar`, que já existia, chama `reler_agenda` no bv-graces. É uma GET, só para o cliente identificado, fora das ferramentas do modelo, sem nó novo e sem topologia nova.
+  - Os futuros novos vão ao contexto (`bvClienteRelido`). O que sumiu vira a linha "não está mais na agenda dele" e sai de `pedido.agendamentos`.
+  - A lista "já listados" sai do contexto.
+  - Se a Graces falhar, nenhum futuro vai ao modelo e a linha `sem_agenda` manda chamar `meus_agendamentos` antes de afirmar.
+  - Leitura cortada no teto de 10: `ate` impede que o que vem depois dela seja dado como sumido.
+- **Barreira no `Compor` (`bvCitaSumido`).**
+  - A resposta que cita um DD/MM HH:MM que sumiu nesta releitura sai como a agenda lida, em texto fixo (`textos.agenda_relida` ou `textos.agenda_relida_sem`), e fica registrada como `agente|sem_lastro` com code `agenda`.
+  - O turno que criou proposta ou oferta nova sai como veio: o resumo do horário pedido de volta precisa chegar ao cliente, pela regra do resumo e do sim.
+- **Retomada.**
+  - Não sai quando a agenda da conversa mudou na sessão: lembrete cancelado como `orfa` ou `reagendada`, ou lembrete novo.
+  - Na busca de remarcação (`opcao_id` `ag`) diz "remarcar" (`textos.retomada_remarcar`).
+- **Agendamento único.**
+  - A oferta de um agendamento só não leva "Qual fica melhor".
+  - Se o texto cita o dia e a hora, sai sem lista.
+  - Se não cita e não pergunta, ganha a frase do agendamento (`bvItemAgenda`).
+  - Se pergunta, a lista de um item segue.
+
+**Desempenho.** Cerca de 25 GETs a mais por dia na Graces, só nos turnos depois de uma pausa. Nenhuma chamada nova à OpenAI.
+
+**Fica de fora.**
+- Mudança no balcão no meio de uma conversa sem pausa de 30 min.
+- Horário citado sem DD/MM ("segunda às 12h"): passa na barreira, mas a linha de contexto vale.
+- "Tarde" sozinho como cumprimento.
+
+**Deploy.** Novas chaves em `config/ambientes/*.json`. Publicar `bv-graces` antes do `entregar-rajada`, porque a operação nova precisa existir quando o `Identificar` a chamar. Depois, `bv-mensagens`.
+
+**Medição.** Harness F3 (A, B e C) no TESTE.
+
+### 14/12: serviço sem barbeiro real agendável fora das listas
+
+**O que aconteceu em PROD (14/12).**
+- Contato 426: o cliente pediu cabelo, barba e mão com o Kiel na sexta. O agente disse que tinha encontrado a MÃO MASCULINO para incluir, e a sequência dos três serviços caiu em "nenhum barbeiro faz todos os serviços em sequência", três vezes, até ele desistir.
+- Contato 8971: a pergunta de preço de corte recebeu uma lista com "Corte de unha".
+
+**Medido na Graces de PROD (só GET).** Dos 34 serviços ativos, 4 só têm o barbeiro de teste: Corte de unha, ESFOLIAÇÃO, MÃO MASCULINO e PÉ MASCULINO, iguais ao snapshot de outubro. Em duas semanas, 23 de 198 listas de serviço traziam um deles. O catálogo (`/agenda/servicos`) não diz quem faz o serviço; só `/servicos/profissionais`, um serviço por chamada. O contrato dizia que `listar_servicos` tirava esses serviços, mas o código não tirava: o `workflows/README.md` registrava isso como limite conhecido.
+
+**Correção, em código e num lugar só:**
+- **Conferência.** `listar_servicos` confere quem faz cada candidato num estágio só, em paralelo (`bvgConferirServicos`, até `graces.max_consultas_estagio`). O filtro é o mesmo da lista de barbeiros (`bvgBarbeiros`: sem o de teste e sem o barbeiro da equipe). Depois volta ao catálogo já lido, sem nova leitura.
+- **Regra do serviço oferecível.** Continua em `bvFiltrarServicos`, que agora recebe os ids conferidos.
+- **Pedido pelo nome.** Quando a busca só acha um serviço assim, a orientação única (`bvgSemBarbeiroReal`) manda dizer que ele não é marcado pelo WhatsApp e oferecer a equipe (`transferir_atendimento` com `nao_resolvi`), sem dizer que encontrou e sem citar barbeiro. A lista de barbeiros e a busca de qualquer barbeiro usam a mesma orientação.
+- **Serviço só do barbeiro da equipe.** Recebe o mesmo tratamento: não é listado, e o nome dele não aparece. Hoje não há nenhum.
+- **Último atendimento.** Um último serviço sem barbeiro real não é proposto para repetir.
+- **Falha de leitura.** Se a consulta de um serviço falha, ele fica na lista, como antes, e a falha é registrada.
+
+**Custo.** Uma rodada de até 20 GETs em paralelo por `listar_servicos`: 50 a 180 ms medidos em 14/12, contra 3 a 5 s de uma rodada do modelo. São 9 a 25 listagens por dia. Busca sem resultado não consulta ninguém. Nenhuma chamada nova à OpenAI e nenhum nó novo.
+
+**Limite.** Numa listagem sem termo, o que passa de 20 candidatos não é conferido e fica fora (a lista mostra 10). A sequência montada com um id antigo de serviço sem barbeiro ainda cai na lista "Barbeiros diferentes / Agendar separado", que é da frente F2.
+
+**Deploy.** Código compartilhado (`graces.js` e `agente.js`): publicar o `bv-graces`. Sem migração e sem chave de config.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
