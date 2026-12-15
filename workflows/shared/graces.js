@@ -631,6 +631,18 @@ function bvgFila(bs, rod) {
 // Barbeiros de uma lista, sempre nesta ordem: o filtro (Jayme, teste) ANTES da fila. `chave` ('id' ou 'idProfissional') = a lista e a
 // resposta crua de /servicos/profissionais e vira { [chave], apelido, nome }; sem ela, a lista ja vem montada.
 const bvgBarbeiros = (lista, cfg, rod, chave) => bvgFila(bvFiltrarBarbeiros(chave ? (Array.isArray(lista) ? lista : []).map((b) => ({ [chave]: b.idProfissional, apelido: String(b.apelido || '').trim(), nome: b.nomeCompleto })) : lista, cfg.testeId, cfg.testeLiberado, cfg.humanos), rod);
+// Servico sem barbeiro real agendavel (PROD 14/12: "Corte de unha" na lista de precos e "MÃO MASCULINO" numa sequencia que nenhum
+// barbeiro fazia; 4 dos 34 servicos ativos so tinham o barbeiro de teste, e 23 de 198 listas de servico em duas semanas traziam um
+// deles). A Graces so diz quem faz um servico por servico (/servicos/profissionais): o listar_servicos confere os candidatos num
+// estagio so, em paralelo (ate graces.max_consultas_estagio; 20 em paralelo levaram 70-180 ms em 14/12), pelo filtro da lista de
+// barbeiros (bvgBarbeiros: sem o de teste e sem o da equipe, que o agente nao agenda nem expoe). O que passa do teto nao e conferido e
+// fica fora (a lista mostra 10). O catalogo ja lido volta no estagio seguinte (r0s), sem nova leitura.
+function bvgConferirServicos(st, todos, resps0, cfg) {
+  const conf = todos.slice(0, (cfg.graces || {}).max_consultas_estagio || 20).map((s) => ({ idServico: s.idServico, nome: s.nome }));
+  return { reqs: conf.map((s) => ({ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } })), st: { ...st, meta: { ...st.meta, etapa: 'servico_prof', conf, r0s: resps0 } } };
+}
+// A mesma orientacao na lista de servicos, na de barbeiros e na busca de horarios (sem citar barbeiro: o da equipe nao e exposto).
+const bvgSemBarbeiroReal = (nomes) => `${nomes.filter(Boolean).slice(0, 5).join(', ') || 'Este serviço'}: a loja tem na agenda, mas não é marcado pelo WhatsApp (não diga que encontrou nem inclua no pedido). Diga isso ao cliente, sem trocar por outro serviço e sem citar barbeiro, e pergunte se ele quer seguir com os outros serviços do pedido, se houver, ou falar com a equipe; se ele escolher a equipe, chame transferir_atendimento com motivo nao_resolvi`;
 // Um barbeiro por horario, em roda: `cand(hh)` = candidatos ({ b, ... }) do horario, `fila` = barbeiros na ordem da fila (null =
 // desligado: o primeiro candidato vence, como antes). Cada hora vai ao candidato mais a frente na fila LOCAL, que passa para o fim
 // dela. `fixo(hh)` (o barbeiro do agendamento colado) ganha o horario e nao mexe na fila local. Devolve Map hora -> candidato.
@@ -1667,9 +1679,9 @@ function bvgPassoUltimo(st, resps, cfg) {
   }
   const s = ok(resps[0]) ? bvFiltrarServicos(resps[0].body.filter((x) => x && x.ativo !== false).map((x) => ({ ...x, nome: String(x.descricaoAgenda || '') })))
     .find((x) => x.idServico === meta.h.idServico) : null;
-  if (!s) return so(null);
   // o primeiro do ranking que faz o servico e passa no filtro (Jayme e teste saem); ninguem serve = sem habitual
   const bs = ok(resps[1]) ? bvgBarbeiros(resps[1].body, cfg, null, 'idProfissional') : [];
+  if (!s || (ok(resps[1]) && !bs.length)) return so(null); // servico sem barbeiro real agendavel nao e proposto (14/12)
   const b = meta.rank.map((id) => bs.find((x) => x.idProfissional === id)).find(Boolean);
   return so({ servico: { idServico: s.idServico, nome: s.nome, preco: s.valorPadrao, minutos: s.tempoPadrao, opcao_id: 'ult' }, barbeiro: b ? { idProfissional: b.idProfissional, apelido: b.apelido } : null });
 }
@@ -1702,6 +1714,13 @@ function bvgPassoUm(st, resps0, cfg) {
     const proposta = { id: i.turno_id, acao: n.acao, dados: n.dados }, sd = { ...st, meta: { op, direta: true, proposta } };
     const chamar = (reqs, m = {}) => ({ reqs: m.etapa === 'reval_c' ? [...reqs, bvgReqAgenda(n.dados.idCliente)] : reqs, st: { ...sd, meta: { ...sd.meta, ...m } } }); // sequencia: a agenda do cliente vai por ultimo (semOutro)
     return bvgFimDireta(bvgFase2(i, { ...ctx, proposta }, cfg, chamar), sd);
+  }
+  if (meta.etapa === 'servico_prof') { // conferencia do listar_servicos (bvgConferirServicos): volta ao catalogo lido, so com os que tem barbeiro
+    const tem = meta.conf.map((_, k) => !ok200(resps[k] || {}) || bvgBarbeiros(resps[k].body, cfg, null, 'idProfissional').length > 0); // leitura que falhou: o servico fica
+    const r = bvgPassoUm({ ...st, meta: { ...meta, etapa: null, r0s: null, com: meta.conf.filter((_, k) => tem[k]).map((x) => x.idServico), semBarbeiro: meta.conf.filter((_, k) => !tem[k]).map((x) => x.nome) } }, meta.r0s, cfg);
+    const ruim = resps.find((x) => !ok200(x));
+    if (ruim && r.final && !r.final.efeitos.falha) r.final.efeitos.falha = bvGErro(ruim, op).falha;
+    return r;
   }
   if (!resps.some(ok200)) return falha(op, r0);
   const lista = Array.isArray(r0.body) ? r0.body : [];
@@ -1739,9 +1758,10 @@ function bvgPassoUm(st, resps0, cfg) {
       // 55% da agenda, era o 13o. cfg.destaque = nomes na ordem medida; quem nao esta nela segue depois, na ordem da API.
       const dest = (cfg.destaque || []).map((x) => String(x).trim().toLowerCase());
       const peso = (s) => { const k = dest.indexOf(s.nome.trim().toLowerCase()); return k < 0 ? dest.length : k; };
-      const todos = bvFiltrarServicos(juntas.filter((s) => s.ativo !== false).map((s) => ({ ...s, nome: String(s.descricaoAgenda || '') })))
+      const todos = bvFiltrarServicos(juntas.filter((s) => s.ativo !== false).map((s) => ({ ...s, nome: String(s.descricaoAgenda || '') })), meta.com)
         .filter((s) => !meta.soCabelo || !/\bunhas?\b/i.test(s.nome))
         .map((s, k) => [peso(s), k, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+      if (!meta.com && todos.length) return bvgConferirServicos(st, todos, resps0, cfg);
       const dp = meta.pac ? bvgDoPacote(todos, resps[resps.length - 1]) : null;
       const comb = meta.dois && !dp ? todos.filter((s) => bvgEhCombinado(s.nome)) : [];
       const ss = dp ? [...dp.dele, ...dp.escolher.flatMap((x) => x.opcoes).filter((x) => !dp.ids.has(x.idServico))] : comb.length ? comb : todos;
@@ -1760,6 +1780,7 @@ function bvgPassoUm(st, resps0, cfg) {
         { ...(e0 ? { opcoes: { ...of, itens: ids.itens.filter((x) => doTipo.has(x.valor.idServico)) } } : {}), pedido: { servicos_vistos: ids.lista, dois_pacote: { cabelo: idDe(dp.fixo.cabelo), barba: idDe(dp.fixo.barba) } } });
       }
       const orientacao = comb.length ? 'o cliente pediu cabelo e barba: estes são os serviços que fazem os dois no mesmo atendimento, em dois horários seguidos com o mesmo barbeiro. Pergunte qual deles ele quer (a lista vai junto); não ofereça corte ou barba avulsos para este pedido, a não ser que ele peça ou diga que tem pacote de um dos dois (aí liste de novo e use id_opcoes_servicos com os dois)'
+        : !ss.length && (meta.semBarbeiro || []).length ? bvgSemBarbeiroReal(meta.semBarbeiro)
         // Busca sem resultado (PROD, 23/11: o cliente pediu dois servicos, um nao existia e o agente seguiu so com o outro, calado)
         : !ss.length ? 'nenhum serviço da loja com esse termo: diga ao cliente qual serviço você não achou, sem trocar por outro nem seguir só com o que achou, e pergunte se ele quer ver a lista de serviços ou falar com a equipe'
         : meta.limpou2v ? 'ofereça o serviço regular, sem falar em desconto' : ss.length > of.itens.length ? 'a lista traz os serviços mais pedidos e há outros: se o cliente não achar o que quer, peça um termo para filtrar'
@@ -1779,7 +1800,7 @@ function bvgPassoUm(st, resps0, cfg) {
       const brutos = bs.map((b) => ({ rotulo: b.apelido, valor: { idProfissional: b.id, apelido: b.apelido, ...reg(b) } }));
       const of = bvMontarOferta('barbeiro', bs.length > 1 ? [...brutos.slice(0, cfg.lista.max_itens - 1), { rotulo: 'Qualquer barbeiro', valor: { qualquer: true } }] : brutos, cfg);
       const esc = meta.escolhido && of.itens.find((x) => x.valor.idProfissional === meta.escolhido.idProfissional);
-      const orientacao = !of.itens.length ? 'nenhum barbeiro disponível para este serviço'
+      const orientacao = !of.itens.length ? bvgSemBarbeiroReal([meta.servico.nome])
         : esc ? `o cliente já escolheu ${esc.rotulo} nesta conversa: siga com horarios_livres dele, sem perguntar o barbeiro de novo`
           : meta.escolhido ? `${meta.escolhido.apelido}, que o cliente escolheu, não faz este serviço: diga isso e ofereça os barbeiros da lista` : undefined;
       return bvgFim({ ok: true, barbeiros: of.itens.map((x) => ({ id: x.id, nome: x.rotulo, ...(x.valor.registro ? { tambem_chamado: x.valor.registro } : {}) })), orientacao },
@@ -1812,7 +1833,7 @@ function bvgPassoUm(st, resps0, cfg) {
       if (meta.etapa === 'ag_prof') {
         const bs = bvgBarbeiros(lista, cfg, ctx.rodizio, 'idProfissional')
           .filter((b) => b.idProfissional !== meta.semId).slice(0, 10); // semId: o barbeiro habitual, ja consultado e sem horario
-        if (!bs.length) return bvgFim({ ok: true, total: 0, orientacao: meta.sem ? `${meta.sem} não tem horário nesse dia e não há outro barbeiro para este serviço; sugira outro dia` : 'nenhum barbeiro disponível para este serviço' });
+        if (!bs.length) return bvgFim({ ok: true, total: 0, orientacao: meta.sem ? `${meta.sem} não tem horário nesse dia e não há outro barbeiro para este serviço; sugira outro dia` : bvgSemBarbeiroReal([meta.servico.nome]) });
         const reqs = bvgReqsLivre(bs.map((b) => ({ idServico: meta.servico.idServico, idProfissional: b.idProfissional, data: meta.data })));
         return { reqs, st: { ...st, meta: { ...meta, etapa: null, barbeiros: bs } } };
       }

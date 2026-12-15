@@ -9,6 +9,8 @@ const resp = (status, body) => ({ status, body });
 const ok = (arr) => resp(200, arr);
 // Proposta de agendar (item 12): antes do resumo ha um estagio de leitura do pacote; aqui a agenda responde "nenhum pacote".
 const semPacote = (p) => (p.reqs && p.reqs.every((q) => q.path === '/agenda/pacotes') ? g.bvGPasso(p.st, p.reqs.map(() => ok([])), cfg) : p);
+// listar_servicos confere quem faz cada servico (14/12): aqui o estagio responde um barbeiro real por servico, salvo os ids de `so` (so o de teste)
+const conferidos = (r, c = cfg, so = []) => (r.reqs && r.st.meta.etapa === 'servico_prof' ? g.bvGPasso(r.st, r.reqs.map((q) => ok(so.includes(q.qs.idServico) ? [{ idProfissional: TESTE, apelido: 'ZZ TESTE INTEGRACAO' }] : [{ idProfissional: 'b9', apelido: 'Kiel' }])), c) : r);
 
 // Normalizar: campo desconhecido, ambiente, formatos.
 assert.equal(g.bvGNormalizar({ ...base, operacao: 'meus_agendamentos', idCliente: 'x' }, cfg).resultado.code, 'campo_desconhecido');
@@ -65,7 +67,11 @@ assert.equal(g.bvGPasso(st2.st, [CAT, ok([{ idProfissional: 'b9', apelido: 'Kiel
 assert.equal(g.bvGPasso(st2.st, [ok([{ idServico: H[0].idServico, descricaoAgenda: 'corte 2ª vez', ativo: true }]), ok([])], cfg).final.efeitos.pedido.ultimo, null);
 assert.equal(g.bvGPasso(st2.st, [resp(500, {}), resp(500, {})], cfg).final.efeitos.pedido.ultimo, null);
 // historico com o barbeiro de teste: nunca sugerido a cliente comum
-assert.equal(g.bvGPasso(st2.st, [CAT, ok([{ idProfissional: 'b1', apelido: 'ZZ TESTE INTEGRACAO' }])], cfg).final.efeitos.pedido.ultimo.barbeiro, null);
+assert.equal(g.bvGPasso(st2.st, [CAT, ok([{ idProfissional: 'b1', apelido: 'ZZ TESTE INTEGRACAO' }, { idProfissional: 'b9', apelido: 'Kiel' }])], cfg).final.efeitos.pedido.ultimo.barbeiro, null);
+// servico que so o de teste faz (sem barbeiro real agendavel, 14/12): nem o servico e proposto; leitura dos barbeiros que falhou nao tira a sugestao
+assert.equal(g.bvGPasso(st2.st, [CAT, ok([{ idProfissional: 'b1', apelido: 'ZZ TESTE INTEGRACAO' }])], cfg).final.efeitos.pedido.ultimo, null);
+assert.equal(g.bvGPasso(st2.st, [CAT, ok([])], cfg).final.efeitos.pedido.ultimo, null);
+assert.equal(g.bvGPasso(st2.st, [CAT, resp(500, {})], cfg).final.efeitos.pedido.ultimo.servico.nome, 'corte adulto');
 r = g.bvGPasso(p.st, [ok([{ idCliente: 'c1', nomeCliente: 'Ana' }, { idCliente: 'c2', nomeCliente: 'Ana Maria' }])], cfg).final;
 assert.equal(r.efeitos.opcoes.tipo, 'cliente');
 assert.equal(r.efeitos.pedido.identificado, true);
@@ -121,7 +127,7 @@ assert.equal(g.bvGPlano(entrada({ operacao: 'horarios_livres', data: '2026-10-20
 
 // listar_servicos: sem "2a vez" nem inativos; listar_barbeiros: trim e sem o de teste.
 p = g.bvGPlano(entrada({ operacao: 'listar_servicos' }), null, cfg);
-r = g.bvGPasso(p.st, [ok([{ idServico: 's1', descricaoAgenda: 'corte adulto', tempoPadrao: 40, valorPadrao: 85, ativo: true }, { idServico: 's2', descricaoAgenda: 'corte 2ª vez', valorPadrao: 50 }, { idServico: 's3', descricaoAgenda: 'barba', ativo: false }])], cfg).final;
+r = conferidos(g.bvGPasso(p.st, [ok([{ idServico: 's1', descricaoAgenda: 'corte adulto', tempoPadrao: 40, valorPadrao: 85, ativo: true }, { idServico: 's2', descricaoAgenda: 'corte 2ª vez', valorPadrao: 50 }, { idServico: 's3', descricaoAgenda: 'barba', ativo: false }])], cfg)).final;
 assert.deepEqual(r.resultado.servicos.map((s) => s.nome), ['corte adulto']);
 // um servico so nao vira oferta (PROD, 07/12); o id dele vale pelo servicos_vistos
 assert.equal(r.efeitos.opcoes, undefined);
@@ -502,7 +508,7 @@ for (const nome of ['corte adulto 2º vez', 'BARBA 2a VEZ', 'corte 2ª vez', 'Co
 {
   const pb = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'corte adulto 2ª vez' }), null, cfg);
   assert.deepEqual(pb.reqs[0].qs, { texto: 'corte adulto' });
-  assert.match(g.bvGPasso(pb.st, [ok([{ idServico: 's1', descricaoAgenda: 'corte adulto', valorPadrao: 85 }])], cfg).final.resultado.orientacao, /regular/);
+  assert.match(conferidos(g.bvGPasso(pb.st, [ok([{ idServico: 's1', descricaoAgenda: 'corte adulto', valorPadrao: 85 }])], cfg)).final.resultado.orientacao, /regular/);
 }
 
 // Falha de leitura: registra code/traceId sem PII e orienta.
@@ -1125,10 +1131,10 @@ console.log('graces.test.js nome normal ok');
   assert.deepEqual(termos('corte'), ['corte']);
   assert.deepEqual(termos('barba'), ['barba']);
   const ps = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'cabelo' }), null, cfg);
-  const rs = g.bvGPasso(ps.st, [ok([{ idServico: 'c1', descricaoAgenda: 'corte adulto', valorPadrao: 90 }, { idServico: 'c2', descricaoAgenda: 'corte adulto 2º vez' }, { idServico: 'u1', descricaoAgenda: 'Corte de unha' }, { idServico: 'c1', descricaoAgenda: 'corte adulto' }])], cfg).final;
+  const rs = conferidos(g.bvGPasso(ps.st, [ok([{ idServico: 'c1', descricaoAgenda: 'corte adulto', valorPadrao: 90 }, { idServico: 'c2', descricaoAgenda: 'corte adulto 2º vez' }, { idServico: 'u1', descricaoAgenda: 'Corte de unha' }, { idServico: 'c1', descricaoAgenda: 'corte adulto' }])], cfg)).final;
   assert.deepEqual(rs.resultado.servicos.map((x) => x.nome), ['corte adulto']); // so cortes de cabelo, sem repetir, sem "2a vez" e sem unha
   const pc = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'corte' }), null, cfg); // quem pede "corte" ve tudo o que tem corte no nome
-  assert.deepEqual(g.bvGPasso(pc.st, [ok([{ idServico: 'c1', descricaoAgenda: 'corte adulto' }, { idServico: 'u1', descricaoAgenda: 'Corte de unha' }])], cfg).final.resultado.servicos.map((x) => x.nome), ['corte adulto', 'Corte de unha']);
+  assert.deepEqual(conferidos(g.bvGPasso(pc.st, [ok([{ idServico: 'c1', descricaoAgenda: 'corte adulto' }, { idServico: 'u1', descricaoAgenda: 'Corte de unha' }])], cfg)).final.resultado.servicos.map((x) => x.nome), ['corte adulto', 'Corte de unha']);
   // servico vindo da oferta guarda o id da opcao: a consulta seguinte com o mesmo id resolve (suite R18)
   const ofS = { tipo: 'servico', itens: [{ id: '1', rotulo: 'Corte Infantil', valor: { idServico: S, nome: 'Corte Infantil ate 11 anos', preco: 70, minutos: 40 } }] };
   let pq = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico: '1', qualquer: true, data: '2026-10-27' }), { opcoes: ofS, pedido: {} }, cfg);
@@ -1610,7 +1616,7 @@ console.log('graces.test.js motivos de transferencia ok');
 {
   const nomes = ['APLICAÇÃO', 'barba design', 'BARBA EXPRESS', 'Barba lisa', 'Barboterapia', 'Cabelo adulto + barba', 'Cabelo máquina + barba', 'Camuflagem', 'Camuflagem Barba', 'Coloração', 'corte adulto', 'corte adulto 2º vez', 'corte com maquina', 'Corte Infantil ate 11 anos'];
   const corpo = nomes.map((n, k) => ({ idServico: 's' + k, descricaoAgenda: n, tempoPadrao: 40, valorPadrao: 50, ativo: true }));
-  const lista = (c) => g.bvGPasso(g.bvGPlano(entrada({ operacao: 'listar_servicos' }), null, c).st, [ok(corpo)], c).final.resultado;
+  const lista = (c) => conferidos(g.bvGPasso(g.bvGPlano(entrada({ operacao: 'listar_servicos' }), null, c).st, [ok(corpo)], c), c).final.resultado;
   const dest = { ...cfg, destaque: ['corte adulto', 'corte com maquina', 'barba design', 'Corte Infantil ate 11 anos', 'Cabelo adulto + barba', 'Serviço que saiu do catálogo'] };
   const r = lista(dest);
   // destaque na ordem do config (maiusculas e espacos nao importam); o resto depois, na ordem da API; "2a vez" segue fora
@@ -1826,7 +1832,7 @@ console.log('graces.test.js segunda analise ok');
 
 { // Ids de servico valem para a conversa inteira (PROD, 23/11: com duas listas, corte + duas depilacoes virou tres depilacoes, agendadas)
   const sv = (id, nome, preco) => ({ idServico: id, descricaoAgenda: nome, tempoPadrao: 40, valorPadrao: preco, ativo: true });
-  const lista = (texto, ped, itens) => { const p0 = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto }), { opcoes: {}, pedido: ped }, cfg); return g.bvGPasso(p0.st, p0.reqs.map(() => ok(itens)), cfg).final; };
+  const lista = (texto, ped, itens) => { const p0 = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto }), { opcoes: {}, pedido: ped }, cfg); return conferidos(g.bvGPasso(p0.st, p0.reqs.map(() => ok(itens)), cfg)).final; };
   const l1 = lista('corte', {}, [sv('c1', 'corte adulto', 90), sv('c2', 'corte com maquina', 70)]);
   assert.deepEqual(l1.efeitos.opcoes.itens.map((x) => x.id), ['s1', 's2']); // "s" na frente: o id nao e a posicao
   const ped1 = { idCliente: 'c1', ...l1.efeitos.pedido };
@@ -2341,17 +2347,17 @@ console.log('graces.test.js segunda analise ok');
   for (const texto of [undefined, 'barba', 'cabelo e barba', 'corte']) {
     const p = g.bvGPlano(dois({ operacao: 'listar_servicos', texto }), null, cfg);
     assert.equal(p.reqs.length, texto === 'barba' || texto === 'corte' ? 2 : 1, String(texto)); // lista geral ja traz os combinados: nenhuma chamada a mais
-    const f = g.bvGPasso(p.st, p.reqs.map(() => ok(cat)), cfg).final;
+    const f = conferidos(g.bvGPasso(p.st, p.reqs.map(() => ok(cat)), cfg)).final;
     assert.deepEqual(f.resultado.servicos.map((x) => x.nome), ['Cabelo adulto + barba', 'Cabelo máquina + barba'], String(texto));
     assert.match(f.resultado.orientacao, /dois horários seguidos/);
     assert.deepEqual(f.efeitos.opcoes.itens.map((x) => x.valor.idServico), ['k1', 'k2']);
   }
-  const lista = (o, ctx) => { const p = g.bvGPlano(entrada({ operacao: 'listar_servicos', ...o }), ctx || null, cfg); return g.bvGPasso(p.st, p.reqs.map(() => ok(cat)), cfg).final.resultado; };
+  const lista = (o, ctx) => { const p = g.bvGPlano(entrada({ operacao: 'listar_servicos', ...o }), ctx || null, cfg); return conferidos(g.bvGPasso(p.st, p.reqs.map(() => ok(cat)), cfg)).final.resultado; };
   const nomes = (r) => r.servicos.map((x) => x.nome);
   assert.deepEqual(nomes(lista({ texto: 'maquina', texto_cliente: 'máquina e barba amanhã' })), ['Cabelo adulto + barba', 'Cabelo máquina + barba']); // busca pela palavra do cabelo (TESTE, 24/11)
   // loja sem servico combinado: vale a lista que o modelo pediu, sem a orientacao
   let p = g.bvGPlano(dois({ operacao: 'listar_servicos', texto: 'barba' }), null, cfg);
-  let f = g.bvGPasso(p.st, p.reqs.map(() => ok(cat.slice(0, 2))), cfg).final;
+  let f = conferidos(g.bvGPasso(p.st, p.reqs.map(() => ok(cat.slice(0, 2))), cfg)).final;
   assert.deepEqual([f.resultado.servicos.map((x) => x.nome), f.resultado.orientacao], [['corte adulto', 'barba design'], undefined]);
   // busca de outro servico no mesmo turno ("cabelo, barba e sobrancelha") segue como o modelo pediu
   assert.equal(nomes(lista({ texto: 'sobrancelha', texto_cliente: 'cabelo, barba e sobrancelha' })).length, 4);
@@ -2399,7 +2405,7 @@ console.log('graces.test.js segunda analise ok');
   const listaP = (respPac, texto, respCat = ok(catP)) => {
     const pp = g.bvGPlano(dois({ operacao: 'listar_servicos', texto }), ctxP(), cfg);
     assert.deepEqual(pp.reqs.map((q) => [q.path, q.qs.texto, q.qs.idCliente, Object.keys(q.qs).length]), [['/agenda/servicos', undefined, undefined, 0], ['/agenda/pacotes', undefined, 'cli-1', 1]], String(texto)); // catalogo todo + pacotes, juntos
-    return g.bvGPasso(pp.st, [respCat, respPac], cfg).final;
+    return conferidos(g.bvGPasso(pp.st, [respCat, respPac], cfg)).final;
   };
   const marcados = (r) => r.servicos.map((x) => [x.nome, !!x.pacote]);
   const naLista = (fim) => fim.efeitos.opcoes.itens.map((x) => x.valor.nome);
@@ -2461,7 +2467,7 @@ console.log('graces.test.js segunda analise ok');
   const de2 = (texto, pedido) => g.bvGPlano(entrada({ operacao: 'listar_servicos', texto, texto_cliente: 'barba design' }), ctxP(pedido, ofP), cfg);
   const p2 = de2('cabelo e barba', { dois_pacote: { cabelo: idC1, barba: null } });
   assert.deepEqual(p2.reqs.map((q) => q.path), ['/agenda/servicos', '/agenda/pacotes']);
-  assert.deepEqual(marcados(g.bvGPasso(p2.st, [ok(catP), pacote('c1')], cfg).final.resultado), [['corte adulto', true], ['barba design', false], ['BARBA EXPRESS', false]]);
+  assert.deepEqual(marcados(conferidos(g.bvGPasso(p2.st, [ok(catP), pacote('c1')], cfg)).final.resultado), [['corte adulto', true], ['barba design', false], ['BARBA EXPRESS', false]]);
   assert.deepEqual(de2('cabelo e barba', {}).reqs.map((q) => [q.path, q.qs.texto]), [['/agenda/servicos', 'cabelo']]); // sem pacote: a busca de sempre (combinados)
   assert.deepEqual(de2('barba', { dois_pacote: { cabelo: idC1, barba: null } }).reqs.map((q) => [q.path, q.qs.texto]), [['/agenda/servicos', 'barba']]); // outra busca segue como pedida
   // sem a fala dos dois e sem a marca do pacote ninguem le pacote na listagem
@@ -2471,13 +2477,13 @@ console.log('graces.test.js segunda analise ok');
   {
     const fala = 'Raspar na navalha e barba';
     const p1 = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'raspar na navalha', texto_cliente: fala }), null, cfg);
-    const f1 = g.bvGPasso(p1.st, p1.reqs.map(() => ok(cat)), cfg).final;
+    const f1 = conferidos(g.bvGPasso(p1.st, p1.reqs.map(() => ok(cat)), cfg)).final;
     assert.deepEqual([nomes(f1.resultado), f1.efeitos.pedido.dois_turno], [['Cabelo adulto + barba', 'Cabelo máquina + barba'], T2]);
     const ctx2 = { pedido: { ...f1.efeitos.pedido }, opcoes: f1.efeitos.opcoes };
     const p2b = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'barba', texto_cliente: fala }), ctx2, cfg);
-    assert.deepEqual(nomes(g.bvGPasso(p2b.st, p2b.reqs.map(() => ok(cat)), cfg).final.resultado), ['Cabelo adulto + barba', 'Cabelo máquina + barba']);
+    assert.deepEqual(nomes(conferidos(g.bvGPasso(p2b.st, p2b.reqs.map(() => ok(cat)), cfg)).final.resultado), ['Cabelo adulto + barba', 'Cabelo máquina + barba']);
     const p3b = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'barba', texto_cliente: 'prefiro corte e barba separados', turno_id: T1 }), ctx2, cfg);
-    assert.equal(nomes(g.bvGPasso(p3b.st, p3b.reqs.map(() => ok(cat)), cfg).final.resultado).length, 4);
+    assert.equal(nomes(conferidos(g.bvGPasso(p3b.st, p3b.reqs.map(() => ok(cat)), cfg)).final.resultado).length, 4);
   }
   // busca de servico sem resultado (PROD, 23/11): o resultado manda dizer qual nao achou, e a oferta anterior (a lista do outro
   // servico pedido) fica como estava
@@ -2488,10 +2494,10 @@ console.log('graces.test.js segunda analise ok');
     assert.match(fz.resultado.orientacao, /nenhum serviço da loja com esse termo: diga ao cliente qual serviço você não achou.*sem trocar por outro/);
     assert.equal(fz.efeitos.opcoes, undefined);
     // com um resultado so a oferta tambem fica (PROD, 07/12); com dois ou mais, vira a lista
-    const fa = g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }])], cfg).final;
+    const fa = conferidos(g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }])], cfg)).final;
     assert.deepEqual([fa.resultado.servicos.length, fa.efeitos.opcoes], [1, undefined]);
     assert.match(fa.resultado.orientacao, /^um serviço só com esse termo, e ele não vai em lista/);
-    const f2 = g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }, { idServico: 'b2', descricaoAgenda: 'barba simples', valorPadrao: 50 }])], cfg).final;
+    const f2 = conferidos(g.bvGPasso(pz.st, [ok([{ idServico: 'b1', descricaoAgenda: 'barba design', valorPadrao: 70 }, { idServico: 'b2', descricaoAgenda: 'barba simples', valorPadrao: 50 }])], cfg)).final;
     assert.equal(f2.efeitos.opcoes.itens.length, 2);
   }
   console.log('graces.test.js cabelo e barba ok');
@@ -4411,7 +4417,7 @@ console.log('graces.test.js segunda analise ok');
   // o no Persistir so troca a oferta quando a ferramenta manda uma (ausente = fica a de antes); o Compor compara com a de antes do turno
   const persistir = (antes, ef) => (ef.opcoes === undefined ? antes : ef.opcoes);
   const listas = (antes, depois, texto) => a.bvCompor(texto, depois, cfgC, JSON.stringify(depois) !== JSON.stringify(antes)).filter((m) => m.tipo === 'lista');
-  const passo = (o, ctx, corpos) => { const p0 = g.bvGPlano(entrada(o), ctx, c); return p0.reqs ? g.bvGPasso(p0.st, corpos(p0.reqs), c).final : p0.final; };
+  const passo = (o, ctx, corpos) => { const p0 = g.bvGPlano(entrada(o), ctx, c); return p0.reqs ? conferidos(g.bvGPasso(p0.st, corpos(p0.reqs), c), c).final : p0.final; };
 
   // 175724 (pai e filho): o combo do pai ja estava listado; a busca do corte do filho achou um servico so e virou oferta de um item,
   // e "Qual horário fica melhor para vocês hoje?" saiu com essa lista. Agora a oferta fica como estava e o id vale pelo servicos_vistos.
@@ -4805,4 +4811,67 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   const fim2 = g.bvGPasso(pl2.st, [ok(serie)], cfg).final;
   assert.deepEqual([fim2.resultado.futuros.length, fim2.resultado.ate, fim2.efeitos.pedido.agendamentos.map((x) => x.opcao_id)], [10, '2027-01-11T10:00:00', ['9']]);
   console.log('graces.test.js agenda relida ok');
+}
+
+// ---- Servico sem barbeiro real agendavel (PROD 14/12: "Corte de unha" na lista de precos; "MÃO MASCULINO" entrou num pedido com o
+// cabelo e a barba e travou a sequencia). listar_servicos confere quem faz cada candidato (um estagio, em paralelo) e tira o que so o
+// de teste ou so o barbeiro da equipe faz; pedido pelo nome, a orientacao manda dizer que nao e marcado pelo WhatsApp e oferecer a equipe.
+{
+  const JAY = 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e';
+  const c = { ...cfg, humanos: [{ id: JAY, nome: 'Jayme', apelidos: ['Jaime'] }], graces: { max_consultas_estagio: 20 } };
+  const sv = (id, nome) => ({ idServico: id, descricaoAgenda: nome, tempoPadrao: 40, valorPadrao: 50, ativo: true });
+  const CA = sv('046519b1-e111-44b4-8779-3e64366f9d8f', 'corte adulto'), CM = sv('82a3b44e-1b9b-4a05-82cb-6a10d90fc27a', 'corte com maquina');
+  const UN = sv('3a463424-b8a3-49a3-b209-784679589b37', 'Corte de unha'), MAO = sv('86c5d9a3-62f2-4f17-a970-e5ed9bfd371c', 'MÃO MASCULINO');
+  const SJ = sv('aaaaaaaa-0000-4000-8000-000000000001', 'Navalhado especial');
+  const so = { [UN.idServico]: [{ idProfissional: TESTE, apelido: 'ZZ TESTE INTEGRACAO - NAO AGENDAR' }], [MAO.idServico]: [{ idProfissional: TESTE, apelido: 'ZZ TESTE INTEGRACAO - NAO AGENDAR' }],
+    [SJ.idServico]: [{ idProfissional: JAY, apelido: 'jayme' }, { idProfissional: TESTE, apelido: 'ZZ' }] };
+  const prof = (q) => ok(so[q.qs.idServico] || [{ idProfissional: '0a327f00-021a-457e-a236-ce7c4aea4c25', apelido: 'Kiel' }, { idProfissional: JAY, apelido: 'jayme' }]);
+  const listar = (texto, catalogo, resposta = prof, cc = c) => {
+    const p0 = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto }), { opcoes: {}, pedido: {} }, cc);
+    const p1 = g.bvGPasso(p0.st, p0.reqs.map(() => ok(catalogo)), cc);
+    assert.ok(p1.reqs, 'a lista so sai depois de conferir quem faz cada servico');
+    assert.deepEqual(p1.reqs.map((q) => [q.m, q.path]), p1.reqs.map(() => ['GET', '/servicos/profissionais'])); // so leitura; o catalogo nao e lido de novo
+    return { reqs: p1.reqs, f: g.bvGPasso(p1.st, p1.reqs.map(resposta), cc).final };
+  };
+  // 8971: "corte" trazia o Corte de unha, que so o barbeiro de teste faz
+  let { reqs, f } = listar('corte', [CA, CM, UN]);
+  assert.deepEqual(reqs.map((q) => q.qs.idServico), [CA.idServico, CM.idServico, UN.idServico]);
+  assert.deepEqual(f.resultado.servicos.map((x) => x.nome), ['corte adulto', 'corte com maquina']);
+  assert.deepEqual(f.efeitos.opcoes.itens.map((x) => x.rotulo), ['corte adulto', 'corte com maquina']);
+  assert.ok(!JSON.stringify(f).includes(UN.idServico)); // nem no servicos_vistos
+  assert.equal(f.efeitos.falha, undefined);
+  // 426: "mão" achava so a MÃO MASCULINO, e o agente a incluia no pedido: agora nao ha servico, e a orientacao diz o que fazer
+  f = listar('mão', [MAO]).f;
+  assert.deepEqual([f.resultado.ok, f.resultado.total, f.resultado.servicos, f.efeitos.opcoes], [true, 0, [], undefined]);
+  assert.match(f.resultado.orientacao, /^MÃO MASCULINO: a loja tem na agenda, mas não é marcado pelo WhatsApp \(não diga que encontrou nem inclua no pedido\)/);
+  assert.match(f.resultado.orientacao, /falar com a equipe; se ele escolher a equipe, chame transferir_atendimento com motivo nao_resolvi/);
+  assert.ok(!('servico_consultado' in f.efeitos.pedido));
+  // servico que so o barbeiro da equipe faz: o agente nao o agenda nem expoe o nome dele (clausula do Jayme)
+  f = listar('navalhado', [SJ, CA]).f;
+  assert.deepEqual(f.resultado.servicos.map((x) => x.nome), ['corte adulto']);
+  f = listar('navalhado', [SJ]).f;
+  assert.match(f.resultado.orientacao, /não é marcado pelo WhatsApp/);
+  assert.doesNotMatch(JSON.stringify(f), /jay|jai/i);
+  // leitura de quem faz que falhou: o servico fica (fail-open; a busca de barbeiros ja diz que nao e marcado) e a falha e registrada
+  f = listar('corte', [CA, UN], (q) => (q.qs.idServico === UN.idServico ? resp(503, { code: 'INDISPONIVEL' }) : prof(q))).f;
+  assert.deepEqual([f.resultado.servicos.map((x) => x.nome), f.efeitos.falha.operacao], [['corte adulto', 'Corte de unha'], 'listar_servicos']);
+  // todas falharam: a lista do catalogo sai como antes, sem virar erro de infraestrutura
+  assert.equal(listar('corte', [CA, CM], () => resp(500, {})).f.resultado.ok, true);
+  // teto: no maximo graces.max_consultas_estagio consultas, num estagio so; o que passa do teto nao e conferido e fica fora
+  const muitos = Array.from({ length: 6 }, (_, k) => sv(`bbbbbbbb-0000-4000-8000-00000000000${k}`, `barba ${k}`));
+  ({ reqs, f } = listar('barba', muitos, prof, { ...c, graces: { max_consultas_estagio: 4 } }));
+  assert.equal(reqs.length, 4);
+  assert.deepEqual(f.resultado.servicos.map((x) => x.nome), ['barba 0', 'barba 1', 'barba 2', 'barba 3']);
+  // busca sem resultado nao consulta ninguem (nenhuma chamada a mais)
+  const pz = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'sobrancelha' }), { opcoes: {}, pedido: {} }, c);
+  assert.match(g.bvGPasso(pz.st, [ok([])], c).final.resultado.orientacao, /^nenhum serviço da loja com esse termo/);
+  // a lista de barbeiros e a busca de qualquer barbeiro de um servico assim (id de uma conversa antiga) dizem o mesmo
+  const ofU = { tipo: 'servico', itens: [{ id: 's1', rotulo: 'Corte de unha', valor: { idServico: UN.idServico, nome: 'Corte de unha', preco: 20, minutos: 40 } }] };
+  const pb = g.bvGPlano(entrada({ operacao: 'listar_barbeiros', id_opcao_servico: 's1' }), { opcoes: ofU, pedido: {} }, c);
+  const fb = g.bvGPasso(pb.st, [prof({ qs: { idServico: UN.idServico } })], c).final;
+  assert.deepEqual([fb.resultado.barbeiros, fb.resultado.orientacao.startsWith('Corte de unha: a loja tem na agenda, mas não é marcado pelo WhatsApp')], [[], true]);
+  const ph = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico: 's1', qualquer: true, data: '2026-12-17' }), { opcoes: ofU, pedido: {} }, c);
+  assert.deepEqual(ph.reqs.map((q) => q.path), ['/servicos/profissionais']);
+  assert.match(g.bvGPasso(ph.st, [prof(ph.reqs[0])], c).final.resultado.orientacao, /^Corte de unha: a loja tem na agenda, mas não é marcado pelo WhatsApp/);
+  console.log('graces.test.js servico sem barbeiro real ok');
 }

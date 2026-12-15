@@ -33,9 +33,9 @@ function bvFiltrarBarbeiros(lista, testeId, liberado, humanos) {
   });
 }
 
-// FR-013: servicos "2ª vez" nunca sao oferecidos.
-function bvFiltrarServicos(lista) {
-  return (Array.isArray(lista) ? lista : []).filter((s) => s && typeof s === 'object' && !bvSegundaVez(s.nome));
+// FR-013: servicos "2ª vez" nunca sao oferecidos. `com` (ids conferidos na Graces, listar_servicos): so os que tem barbeiro real agendavel.
+function bvFiltrarServicos(lista, com) {
+  return (Array.isArray(lista) ? lista : []).filter((s) => s && typeof s === 'object' && !bvSegundaVez(s.nome) && (!com || com.includes(s.idServico)));
 }
 
 // Recusa id_opcao fora da oferta corrente (contracts/ferramentas-graces.md regra 1).
