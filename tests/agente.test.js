@@ -832,8 +832,9 @@ console.log('agente.test.js retomada longa ok');
   const s1 = a.bvCompor('O Pedro Henrique não tem horário amanhã. O que você prefere?', dec, cfgO, true);
   assert.deepEqual([s1.length, s1[0].tipo, s1[0].opcoes.map((o) => o.rotulo)], [1, 'lista', ['Outro dia com ele', 'Ver outros barbeiros']]);
   const c1 = a.bvContextoOferta(dec);
-  assert.match(c1, /É a decisão depois de uma busca sem horário:.*"Ver outros barbeiros" = horarios_livres com qualquer=true e data 2026-11-20\. Não mande esta lista de novo depois da escolha\.$/);
-  assert.match(a.bvContextoOferta({ ...dec, itens: [dec.itens[0], { ...dec.itens[1], valor: { ...dec.itens[1].valor, ag: '2' } }] }), /data 2026-11-20 e id_opcao_agendamento 2\./);
+  // 14/12 (contato 1050): o item e resolvido pelo id, na ferramenta (o agendamento vai junto, no item); o modelo nao monta a busca
+  assert.match(c1, /É a decisão depois de uma busca sem horário:.*"Ver outros barbeiros" = chame horarios_livres com id_opcao 2 e data 2026-11-20: a ferramenta busca os outros barbeiros no mesmo dia e na mesma faixa de horário\. Não mande esta lista de novo depois da escolha\.$/);
+  assert.doesNotMatch(c1, /qualquer=true/);
   // "Outro dia com ele" com a busca guardada (graces.outro_dia_dias): o id e a data vao na regra e o modelo nao pergunta o dia
   const cd = a.bvContextoOferta({ ...dec, itens: [{ ...dec.itens[0], valor: { acao: 'outro_dia', data: '2026-11-20', ag: null, periodo: null, a_partir: null } }, dec.itens[1]] });
   assert.match(cd, /"Outro dia com ele" = chame horarios_livres com id_opcao 1 e data 2026-11-20: a ferramenta busca sozinha os próximos dias/);
@@ -1385,7 +1386,16 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(sinais({ itens: dois, hist: [], opcoes: null, fala: 'a b' }).recebida_min, '2026-12-07T15:11:02.000Z');
   assert.equal(sinais({ itens: [{ tipo: 'texto', conteudo: 'a' }], hist: [], opcoes: null, fala: 'a' }).recebida_min, null);
   // entradas vazias nao quebram
-  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null });
+  // escolha (14/12, contato 426): o horario tocado junto de outra mensagem no mesmo turno vai a busca (bvgEscolhaDoTurno); so na oferta
+  // de horarios carimbada e sem corrida; ultimo toque com id vale
+  const misto = [...toque('14:40', '2026-12-07T15:11:00.000Z'), ...toque('tudo na sequência, né?', '2026-12-07T15:11:14.000Z')];
+  assert.equal(sinais({ itens: misto, hist: hLista, opcoes: ofH, fala: '14:40 tudo na sequência, né?' }).escolha, '2@2026-12-07T15:10:20.000Z');
+  assert.equal(sinais({ itens: [...toque('14:00', '2026-12-07T15:11:00.000Z'), ...misto], hist: hLista, opcoes: ofH, fala: 'x' }).escolha, '2@2026-12-07T15:10:20.000Z');
+  assert.equal(sinais({ itens: misto, hist: hLista, opcoes: { ...ofH, em: undefined }, fala: 'x' }).escolha, null); // sem carimbo
+  assert.equal(sinais({ itens: misto, hist: hLista, opcoes: { ...ofH, tipo: 'barbeiro' }, fala: 'x' }).escolha, null); // nao e horario
+  assert.equal(sinais({ itens: toque('14:40', '2026-12-07T15:10:10.000Z'), hist: hLista, opcoes: ofH, fala: '14:40' }).escolha, null); // corrida
+  assert.equal(comLista('pode ser').escolha, null);
+  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null, escolha: null });
   console.log('agente.test.js sinais do turno ok');
 }
 

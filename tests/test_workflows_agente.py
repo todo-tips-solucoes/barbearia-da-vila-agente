@@ -355,7 +355,7 @@ class BvGraces(unittest.TestCase):
     def test_logica_pura_em_node(self):
         if not shutil.which("node"):
             self.skipTest("node ausente")
-        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js"):
+        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js", "decisao-repetida.test.js"):
             r = subprocess.run(["node", os.path.join(RAIZ, "tests", t)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
 
@@ -1616,8 +1616,13 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
     def test_sinais_vao_pelo_fluxo_e_o_modelo_nao_os_alcanca(self):
         com = {n: v["parameters"]["workflowInputs"]["value"]["sinais"] for n, v in self.nos.items()
                if "sinais" in (v["parameters"].get("workflowInputs") or {}).get("value", {})}
+        # horarios_livres le a escolha do turno (14/12, contato 426: o horario tocado junto de outra mensagem nao se perde na sequencia)
         self.assertEqual(com, {"Ferramenta transferir_atendimento": "={{ $('Preparar').first().json.sinais }}",
+                               "Ferramenta horarios_livres": "={{ $('Preparar').first().json.sinais }}",
                                "Transferir por limite": "={{ JSON.stringify({ ...JSON.parse($('Preparar').first().json.sinais || '{}'), origem: 'fluxo' }) }}"})
+        # o que o modelo preenche em horarios_livres nao muda (campo novo visivel travou a chamada ao modelo em 19/11)
+        self.assertEqual({k for k, v in self.nos["Ferramenta horarios_livres"]["parameters"]["workflowInputs"]["value"].items() if "$fromAI" in str(v)},
+                         {"id_opcao_servico", "id_opcao_barbeiro", "qualquer", "periodo", "hora", "id_opcoes_servicos", "id_opcao", "id_opcao_agendamento", "data"})
         for n in com:
             wi = self.nos[n]["parameters"]["workflowInputs"]
             self.assertIn("sinais", [s["id"] for s in wi["schema"]], n)
@@ -1662,5 +1667,41 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
         o, s = self.preparar(["Cabelo e barba"], self.UM_SERVICO, self.duas_listas("Qual horário fica melhor para vocês hoje?"))
         self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"]), (True, True, False))
         self.assertNotIn("Laço (dado)", o["system"])
-        self.assertEqual(set(s), {"corrida", "toque_com_id", "poupa", "oferta_equipe_aceita", "pediu_equipe", "laco_ativo", "recebida_min"})
+        self.assertEqual(set(s), {"corrida", "toque_com_id", "poupa", "oferta_equipe_aceita", "pediu_equipe", "laco_ativo", "recebida_min", "escolha"})
         self.assertEqual(s["recebida_min"], "2026-12-07T14:42:00.000Z")
+
+    def test_decisao_repetida_nao_sai_a_terceira_vez(self):  # 14/12, contatos 426 e 1050 (falas inventadas)
+        if not shutil.which("node"):
+            self.skipTest("node ausente")
+        self.assertIn("let saida = composta;\n// a mesma lista de decisao pela terceira vez, contada pelo conteudo (14/12), nao sai: o motivo e a oferta da equipe em pergunta\nsaida = bvSemDecisaoRepetida(saida, oferta, histC);\n", self.nos["Compor"]["parameters"]["jsCode"])
+        em = "2026-12-14T20:46:13.561Z"
+        dec = {"tipo": "decisao_sem_horario", "em": em, "itens": [{"id": "1", "rotulo": "Outro dia com ele", "valor": {"acao": "outro_dia", "data": "2026-12-14"}},
+                                                                   {"id": "2", "rotulo": "Ver outros barbeiros", "valor": {"acao": "outros_barbeiros", "data": "2026-12-14"}}]}
+        rot = [{"id": "1", "rotulo": "Outro dia com ele"}, {"id": "2", "rotulo": "Ver outros barbeiros"}]
+        lista = lambda c, q: {"direcao": "saida", "tipo": "lista", "conteudo": c, "criado_em": q, "equipe": False, "lista": rot}
+        toque = lambda q: {"direcao": "entrada", "tipo": "texto", "conteudo": "Ver outros barbeiros", "criado_em": q, "equipe": False}
+        hist = [lista("Ele não tem horário hoje a partir das 19h. O que você prefere?", "2026-12-14T20:46:15.000Z"), toque("2026-12-14T20:50:19.000Z"),
+                lista("Claro! O que você prefere?", "2026-12-14T20:50:39.000Z")]
+
+        def compor(out, antes, oferta, historico, escolheu):
+            refs = {"Agente": [{"output": out}], "Ler contexto": [{"opcoes": antes, "historico": historico}],
+                    "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": escolheu, "retorno": False, "toque": ""}],
+                    "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "Ver outros barbeiros", "recebida_em": "2026-12-14T20:54:45.000Z"}]}]}
+            r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True,
+                               input=json.dumps({"js": self.js["Compor"], "input": [{"opcoes": oferta, "proposta_nova": False}], "refs": refs}))
+            self.assertEqual(r.returncode, 0, r.stderr[:500])
+            return json.loads(r.stdout)[0]
+        # 1050: o toque poupou o laco e a mesma lista ia pela terceira vez; agora sai o texto com a oferta da equipe, sem lista e sem transferir
+        ops = "\nOPCOES:\n1 | Outro dia com ele\n2 | Ver outros barbeiros"  # o modelo mandou a lista de novo (bloco de opcoes)
+        r = compor("Você prefere uma destas opções?" + ops, dec, dec, hist, True)
+        self.assertEqual((r["laco"], r["saida"]), (False, [{"n": 1, "tipo": "texto", "texto": "Por aqui não consegui resolver essa escolha. Quer que eu passe para a equipe da loja resolver isso com você?"}]))
+        # segunda vez: a lista sai como antes
+        r = compor("Claro! Você prefere:" + ops, dec, dec, hist[:2], True)
+        self.assertEqual([(m["tipo"], m["texto"]) for m in r["saida"]], [("lista", "Claro! O que você prefere?")])
+        # 426: oferta nova a cada busca (outro `em`), a mesma decisao pela terceira vez tambem nao sai
+        modo = {"tipo": "modo_encadeamento", "em": "2026-12-14T13:24:01.767Z", "itens": [{"id": "1", "rotulo": "Barbeiros diferentes", "valor": "barbeiros_diferentes"}, {"id": "2", "rotulo": "Agendar separado", "valor": "separados"}]}
+        hm = [dict(h, lista=[{"id": "1", "rotulo": "Barbeiros diferentes"}, {"id": "2", "rotulo": "Agendar separado"}]) for h in (hist[0], hist[2])]
+        horario = {"tipo": "horario", "em": "2026-12-14T13:22:58.000Z", "itens": [{"id": "1", "rotulo": "16:00", "valor": {}}]}
+        r = compor("Não há um barbeiro único para todos os serviços na quinta. Você prefere barbeiros diferentes ou agendar separado?", horario, modo, hm, True)
+        self.assertEqual((r["laco"], [m["tipo"] for m in r["saida"]]), (False, ["texto"]))
+        self.assertTrue(r["saida"][0]["texto"].endswith("Quer que eu passe para a equipe da loja resolver isso com você?"))
