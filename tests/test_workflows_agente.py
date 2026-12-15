@@ -355,7 +355,7 @@ class BvGraces(unittest.TestCase):
     def test_logica_pura_em_node(self):
         if not shutil.which("node"):
             self.skipTest("node ausente")
-        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js", "decisao-repetida.test.js"):
+        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js", "decisao-repetida.test.js", "mais-tarde.test.js"):
             r = subprocess.run(["node", os.path.join(RAIZ, "tests", t)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
 
@@ -1619,7 +1619,7 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
                if "sinais" in (v["parameters"].get("workflowInputs") or {}).get("value", {})}
         # horarios_livres le a escolha do turno (14/12, contato 426: o horario tocado junto de outra mensagem nao se perde na sequencia)
         self.assertEqual(com, {"Ferramenta transferir_atendimento": "={{ $('Preparar').first().json.sinais }}",
-                               "Ferramenta horarios_livres": "={{ $('Preparar').first().json.sinais }}",
+                               "Ferramenta horarios_livres": "={{ $('Preparar').first().json.sinais }}",  # 14/12: escolha (F2) e idade_dita (F5)
                                "Transferir por limite": "={{ JSON.stringify({ ...JSON.parse($('Preparar').first().json.sinais || '{}'), origem: 'fluxo' }) }}"})
         # o que o modelo preenche em horarios_livres nao muda (campo novo visivel travou a chamada ao modelo em 19/11)
         self.assertEqual({k for k, v in self.nos["Ferramenta horarios_livres"]["parameters"]["workflowInputs"]["value"].items() if "$fromAI" in str(v)},
@@ -1668,7 +1668,7 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
         o, s = self.preparar(["Cabelo e barba"], self.UM_SERVICO, self.duas_listas("Qual horário fica melhor para vocês hoje?"))
         self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"]), (True, True, False))
         self.assertNotIn("Laço (dado)", o["system"])
-        self.assertEqual(set(s), {"corrida", "toque_com_id", "poupa", "oferta_equipe_aceita", "pediu_equipe", "laco_ativo", "recebida_min", "escolha"})
+        self.assertEqual(set(s), {"corrida", "toque_com_id", "poupa", "oferta_equipe_aceita", "pediu_equipe", "laco_ativo", "recebida_min", "escolha", "idade_dita"})
         self.assertEqual(s["recebida_min"], "2026-12-07T14:42:00.000Z")
 
     def test_decisao_repetida_nao_sai_a_terceira_vez(self):  # 14/12, contatos 426 e 1050 (falas inventadas)
@@ -1706,6 +1706,14 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
         r = compor("Não há um barbeiro único para todos os serviços na quinta. Você prefere barbeiros diferentes ou agendar separado?", horario, modo, hm, True)
         self.assertEqual((r["laco"], [m["tipo"] for m in r["saida"]]), (False, ["texto"]))
         self.assertTrue(r["saida"][0]["texto"].endswith("Quer que eu passe para a equipe da loja resolver isso com você?"))
+
+    def test_idade_dita_vem_da_sessao(self):  # PROD 14/12 (F5): a idade dita num turno vale na busca de um turno seguinte
+        pergunta = [{"direcao": "saida", "tipo": "texto", "conteudo": "Quantos anos ele tem?", "criado_em": "2026-12-07T14:40:05.000Z", "equipe": False}]
+        self.assertTrue(self.preparar(["14"], None, pergunta)[1]["idade_dita"])
+        dita = [{"direcao": "entrada", "tipo": "texto", "conteudo": "ele tem 14 anos", "criado_em": "2026-12-07T14:40:00.000Z", "equipe": False},
+                {"direcao": "saida", "tipo": "texto", "conteudo": "Qual dia fica melhor?", "criado_em": "2026-12-07T14:40:05.000Z", "equipe": False}]
+        self.assertTrue(self.preparar(["amanhã às 17h"], None, dita)[1]["idade_dita"])
+        self.assertFalse(self.preparar(["quero cortar o cabelo do Fulano amanhã"], None, [])[1]["idade_dita"])
 
 class AgendaRelida(unittest.TestCase):  # F3, PROD 14/12/2026: "continua mantido" sobre um horario que o balcao ja tinha trocado
     setUpClass = classmethod(AgendarNoToque.setUpClass.__func__)
