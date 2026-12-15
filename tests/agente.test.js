@@ -943,6 +943,10 @@ console.log('agente.test.js retomada longa ok');
   const pr = a.bvPrompt({ saida: { max_mensagens: 3 } });
   assert.match(pr, /Incluir um serviço no que ele já tem .* não é trocar nem remarcar: .*horarios_livres com o id_opcao_servico dele e a data do agendamento .*sem perguntar o horário preferido/);
   assert.match(pr, /Escolhido, agendar normal, sem substitui_id_opcao_agendamento\./);
+  // PROD, 14/12 (F1): "só cabelo" logo depois de marcar o combinado virou um corte a mais; "só X" e troca do servico, nunca os dois
+  assert.match(pr, /"Só X" logo depois de um agendamento feito nesta conversa \("só cabelo", "só o corte", "sem a barba", "era só cabelo"\), sem pedir outro horário, não é incluir: é trocar o serviço desse agendamento, e ele não fica com os dois\. .*agendar com id_opcao_horario e substitui_id_opcao_agendamento \(sai o resumo da troca/);
+  assert.match(a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', cliente_nome: 'Ana', futuros: [{ idAgenda: 'f', idServico: 's1', horaInicio: '2026-12-15T14:40:00', servico: 'Cabelo adulto + barba' }] }), a.bvNeutralizar, '2026-12-14 13:18:00'),
+    /Se ele falar de um horário que já tem \(mudar, trocar, adiantar, manter, cancelar, "o meu horário", "só cabelo", "só o corte"\), é um destes/);
   // os campos novos dos futuros (fim e id do barbeiro) nao vao ao modelo; a frase do servico a mais vai junto dos agendamentos
   const fut = [{ idAgenda: 'f', idServico: 's1', horaInicio: '2026-11-26T11:20:00', servico: 'BARBA EXPRESS', fim: '12:00', idProfissional: 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e' }];
   const t = a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', cliente_nome: 'Ana', futuros: fut }), a.bvNeutralizar, '2026-11-24 10:00:00');

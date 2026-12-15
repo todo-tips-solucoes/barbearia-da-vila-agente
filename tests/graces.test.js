@@ -4651,3 +4651,128 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.ok(Date.now() - t0 < 200);
   console.log('graces.test.js numero antigo ok');
 }
+
+// "Só X" logo depois de marcar (PROD, 14/12, F1): Cabelo adulto + barba das 14:40 as 16:00 gravado pelo toque; "só cabelo" virou um
+// corte adulto colado (14:00), com o mesmo barbeiro, e o "ok" da despedida confirmou: os dois ficaram na agenda. O servico contido nao
+// e servico a mais: a busca orienta a troca e o agendar nao propoe nem grava (servico_incluso). A troca, a outra pessoa (D1/D2), o
+// servico diferente, outro barbeiro e o horario separado seguem como antes.
+{
+  const JAY = 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e', D = '2026-12-15', R = 'bR', EM = '2026-12-14T16:20:12.000Z';
+  const cfgS = { ...cfg, ambiente: 'producao', redirecionar: false, escritaLiberada: true, testeLiberado: false, humanos: [{ id: JAY, nome: 'Jayme' }], agendamentosMaxDia: 3, confirmaAteDias: 3 };
+  const T = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+  const ent = (o) => { const n = g.bvGNormalizar({ ...base, ambiente: 'producao', ...o }, cfgS); assert.ok(n.ok, JSON.stringify(n)); return n.in; };
+  const combo = { idAgenda: 'a9', idServico: 'sCombo', horaInicio: `${D}T14:40:00`, servico: 'Cabelo adulto + barba', fim: '16:00', idProfissional: R };
+  const corte = { idAgenda: 'a8', idServico: 'sCorte', horaInicio: `${D}T14:00:00`, servico: 'corte adulto', fim: '14:40', idProfissional: R };
+  const ped = (fs = [combo], x = {}) => ({ idCliente: 'c1', futuros: fs, agendamentos: fs.map((f, k) => ({ opcao_id: String(k + 1), ...f, profissional: 'Rafa', recorrente: false })), ...x });
+  const of = (idServico, servico, hora, minutos = 40, idProfissional = R) => ({ tipo: 'horario', em: EM, itens: [{ id: '1', rotulo: hora, valor: { data: D, hora, idProfissional, apelido: 'Rafa', idServico, servico, preco: 90, minutos } }] });
+  const agendar = (o, pd, opcoes) => { const pl = g.bvGPlano(ent({ operacao: 'agendar', turno_id: T(3), id_opcao_horario: '1', ...o }), { pedido: pd, opcoes }, cfgS); return pl.reqs ? g.bvGPasso(pl.st, pl.reqs.map(() => ok([])), cfgS).final : pl.final; };
+  const barrado = (f, msg) => {
+    assert.deepEqual([f.resultado.code, f.efeitos.proposta_nova, f.efeitos.falha && f.efeitos.falha.motivo], ['servico_incluso', undefined, 'graces|servico_incluso'], msg);
+    assert.ok(!f.efeitos.mensagens && !f.efeitos.proposta_upd, msg); // nada gravado nem agendado para envio
+  };
+
+  // 1. o incidente: corte adulto colado antes (14:00), tocado; colado depois (16:00) e sobreposto (15:00) tambem
+  let f = agendar({ toque: `1@${EM}`, texto_cliente: '14:00' }, ped(), of('sCorte', 'corte adulto', '14:00'));
+  barrado(f, 'antes');
+  assert.match(f.resultado.orientacao, /^o cliente já tem Cabelo adulto \+ barba às 14:40 nesse dia com o mesmo barbeiro, junto deste horário, e Cabelo adulto \+ barba já inclui corte adulto: .*nada foi proposto nem marcado/);
+  assert.match(f.resultado.orientacao, /Se ele quer corte adulto no lugar de Cabelo adulto \+ barba, é trocar o serviço: chame agendar com o id_opcao_horario escolhido e substitui_id_opcao_agendamento .*mesmo horário \(14:40\) só a equipe faz; se o horário é para outra pessoa, pergunte para quem é/);
+  for (const hora of ['16:00', '15:00']) barrado(agendar({}, ped(), of('sCorte', 'corte adulto', hora)), hora);
+  barrado(agendar({}, ped(), of('sBarba', 'BARBA EXPRESS', '16:00')), 'barba avulsa'); // a barba tambem esta no combinado
+  // 2. o mesmo servico colado: duplicidade; a orientacao e remarcar
+  f = agendar({}, ped(), of('sCombo', 'Cabelo adulto + barba', '13:20', 80));
+  barrado(f, 'mesmo servico');
+  assert.match(f.resultado.orientacao, /e é o mesmo serviço: .*chame reagendar com o id_opcao_agendamento dele/);
+  // 3. o contrario: tem o corte e o combinado vem colado depois
+  barrado(agendar({}, ped([corte]), of('sCombo', 'Cabelo adulto + barba', '14:40', 80)), 'combinado depois do corte');
+
+  // 4. seguem como antes: horario separado, outro barbeiro, servico que nao esta no combinado (incluir de verdade, ou o infantil do
+  // filho), futuro sem o barbeiro (leitura antiga) e a troca pelo caminho dela
+  const segue = (f0, acao, msg) => assert.equal((f0.efeitos.proposta_nova || {}).acao, acao, `${msg}: ${JSON.stringify(f0.resultado)}`);
+  segue(agendar({}, ped(), of('sCorte', 'corte adulto', '18:40')), 'agendar', 'separado');
+  segue(agendar({}, ped(), of('sCorte', 'corte adulto', '14:00', 40, 'bO')), 'agendar', 'outro barbeiro');
+  segue(agendar({}, ped(), of('sInf', 'Corte Infantil ate 11 anos', '14:00')), 'agendar', 'infantil');
+  segue(agendar({}, ped([corte]), of('sBarba', 'BARBA EXPRESS', '14:40')), 'agendar', 'barba depois do corte');
+  const { idProfissional: _r, ...semBarb } = combo;
+  segue(agendar({}, ped([semBarb]), of('sCorte', 'corte adulto', '14:00')), 'agendar', 'futuro sem barbeiro');
+  f = agendar({ substitui_id_opcao_agendamento: '1' }, ped(), of('sCorte', 'corte adulto', '14:00'));
+  segue(f, 'trocar_servico', 'troca');
+  assert.match(f.resultado.resumo, /^Trocar serviço: corte adulto com Rafa em terça-feira, 15\/12 às 14:00 .*no lugar de Cabelo adulto \+ barba das 14:40$/);
+
+  // 5. outra pessoa (D1/D2, 08/12): citada na fala do turno do agendar ou na da busca, o horario colado segue como agendamento a mais
+  segue(agendar({ texto_cliente: 'esse é pro meu filho' }, ped(), of('sCorte', 'corte adulto', '14:00')), 'agendar', 'fala do turno');
+  segue(agendar({ texto_cliente: 'é para outra pessoa' }, ped(), of('sCorte', 'corte adulto', '14:00')), 'agendar', 'outra pessoa');
+  segue(agendar({}, ped([combo], { busca: { turno: T(2), n: 1, outra_pessoa: true } }), of('sCorte', 'corte adulto', '14:00')), 'agendar', 'fala da busca');
+  barrado(agendar({}, ped([combo], { busca: { turno: T(2), n: 1 } }), of('sCorte', 'corte adulto', '14:00')), 'busca sem outra pessoa');
+  // a prova vem so da fala: o modelo nao a manda; "só cabelo" e "corte adulto" nao citam ninguem
+  assert.equal(g.bvGNormalizar({ ...base, ambiente: 'producao', operacao: 'agendar', id_opcao_horario: '1', cita_outra_pessoa: true }, cfgS).resultado.code, 'campo_desconhecido');
+  for (const t of ['Só  cabelo', 'corte adulto', '14:00', 'ok', 'era só o corte, sem a barba']) assert.equal(ent({ operacao: 'agendar', id_opcao_horario: '1', texto_cliente: t }).cita_outra_pessoa, undefined, t);
+  for (const t of ['pro meu filho', 'é pra minha esposa', 'e o do meu amigo logo depois', 'eu e meu pai']) assert.equal(ent({ operacao: 'horarios_livres', data: D, texto_cliente: t }).cita_outra_pessoa, true, t);
+  const t0 = Date.now(); // a prova roda em todo agendar e toda busca: fala adversa de 600 caracteres sem custo
+  for (const x of ['meu ', 'pra ', 'nos dois ', 'filho e ', 'a']) ent({ operacao: 'agendar', id_opcao_horario: '1', texto_cliente: x.repeat(Math.ceil(600 / x.length)) });
+  assert.ok(Date.now() - t0 < 200);
+
+  // 6. a busca do servico contido diz que e troca, nao servico a mais (a lista segue a mesma); com outra pessoa na fala, servico a mais
+  const vistos = [{ id: 's1', idServico: 'sCorte', nome: 'corte adulto', preco: 90, minutos: 40 }];
+  const grade = ok({ minutos: 40, funcionamento: { horaInicio: '08:00', horaFim: '21:00' }, horarios: ['11:20', '14:00', '16:00', '18:40'] });
+  const ocupR = ok({ horarios: [{ horaInicio: '14:40', horaFim: '16:00', tipo: 1 }] });
+  const busca = (texto_cliente) => {
+    const pl = g.bvGPlano(ent({ operacao: 'horarios_livres', turno_id: T(2), data: D, id_opcao_servico: 's1', texto_cliente }), { pedido: ped([combo], { barbeiro: { idProfissional: R, apelido: 'Rafa' }, servicos_vistos: vistos }), opcoes: {} }, cfgS);
+    return g.bvGPasso(pl.st, [grade, ocupR], cfgS).final;
+  };
+  let ri = busca('corte adulto');
+  assert.deepEqual(ri.resultado.opcoes.map((x) => x.hora), ['11:20', '14:00', '16:00', '18:40']);
+  assert.match(ri.resultado.ja_tem_no_dia, /^Cabelo adulto \+ barba às 14:40, que o cliente já tem nesse dia, já inclui corte adulto: não é um serviço a mais, e não ofereça marcar os dois para ele\. Se ele quer corte adulto no lugar de Cabelo adulto \+ barba, é trocar o serviço/);
+  assert.match(ri.resultado.orientacao, /^siga ja_tem_no_dia antes de qualquer outra coisa/);
+  assert.ok(!/um serviço a mais:|para ficar junto do que ele já tem/.test(JSON.stringify(ri.resultado)));
+  assert.equal(ri.efeitos.pedido.busca.outra_pessoa, undefined);
+  ri = busca('e o corte do meu filho logo antes');
+  assert.match(ri.resultado.ja_tem_no_dia, /um serviço a mais: o que já está marcado não muda/);
+  assert.match(ri.resultado.orientacao, /^para ficar junto do que ele já tem, sem intervalo: 14:00 \(logo antes de Cabelo adulto \+ barba\) ou 16:00 \(logo depois de Cabelo adulto \+ barba\)/);
+  assert.equal(ri.efeitos.pedido.busca.outra_pessoa, true);
+
+  // 7. revisao (14/12): vocativo nao e outra pessoa; o parente adulto so conta com "pra/do/e" antes
+  for (const t of ['valeu meu amigo', 'obrigado meu irmão', 'só cabelo meu amigo', 'beleza meu primo', 'show minha amiga', 'obrigado meu tio', 'pode ser 14h meu irmão']) {
+    assert.equal(ent({ operacao: 'agendar', id_opcao_horario: '1', texto_cliente: t }).cita_outra_pessoa, undefined, t);
+  }
+  barrado(agendar({ texto_cliente: 'pode ser 14h meu irmão' }, ped(), of('sCorte', 'corte adulto', '14:00')), 'vocativo no agendar');
+  ri = busca('corte adulto meu amigo');
+  assert.match(ri.resultado.ja_tem_no_dia, /não é um serviço a mais, e não ofereça marcar os dois/);
+  assert.equal(ri.efeitos.pedido.busca.outra_pessoa, undefined);
+  for (const t of ['e meu irmão também', 'o do meu primo logo depois', 'não é pra mim']) assert.equal(ent({ operacao: 'agendar', id_opcao_horario: '1', texto_cliente: t }).cita_outra_pessoa, true, t);
+
+  // 8. resposta a "para quem é?" (D1/D2): a recusa marca o turno; num turno seguinte, a resposta que nao e do titular libera a proposta
+  f = agendar({ texto_cliente: 'e o Pedro também, logo depois' }, ped(), of('sCorte', 'corte adulto', '16:00'));
+  barrado(f, 'nome sem parentesco');
+  assert.equal(f.efeitos.pedido.incluso_avisado, T(3));
+  assert.match(f.resultado.orientacao, /pergunte para quem é \(pergunta aberta, não de sim ou não\)/);
+  const marcado = (x = {}) => ped([combo], { incluso_avisado: T(3), ...x });
+  const resp = (texto_cliente, o = {}) => agendar({ turno_id: T(4), texto_cliente, ...o }, marcado(), of('sCorte', 'corte adulto', '16:00'));
+  for (const t of ['é pro Lucas', 'pro Lucas', 'o Pedro', 'pra ele', 'não é pra mim', 'é pro outro', 'irmão', 'é do meu sócio', 'meu parceiro', 'pode marcar pro Lucas', 'sim, pro Pedro']) {
+    f = resp(t);
+    segue(f, 'agendar', t);
+    assert.equal(f.resultado.aguardando_confirmacao, true, t); // sai o resumo, nunca a escrita direta
+  }
+  // corte + corte colado de dois adultos: o mesmo caminho
+  barrado(agendar({ texto_cliente: 'o mesmo pro Lucas, logo depois' }, ped([corte]), of('sCorte', 'corte adulto', '14:40')), 'corte e corte');
+  segue(agendar({ turno_id: T(4), texto_cliente: 'Lucas' }, ped([corte], { incluso_avisado: T(3) }), of('sCorte', 'corte adulto', '14:40')), 'agendar', 'corte e corte, resposta');
+  // o titular: sim, despedida com ok, troca, "pra mim", sem fala, o toque na lista e o mesmo turno da recusa seguem barrados
+  for (const t of ['ok', 'sim', 'até amanhã, obrigado Ok', 'pode', 'só cabelo', 'só cabelo, obrigado', 'quero trocar', 'tira a barba', 'é pra mim mesmo', 'sem a barba', '(sem texto)']) barrado(resp(t), t);
+  barrado(resp('16:00', { toque: `1@${EM}` }), 'toque');
+  barrado(agendar({ texto_cliente: 'é pro Lucas' }, marcado(), of('sCorte', 'corte adulto', '16:00')), 'mesmo turno');
+  // a busca depois da recusa tambem ouve a resposta: servico a mais, e o toque seguinte (bu.outra_pessoa) libera
+  const buscaMarcada = (texto_cliente) => {
+    const pl = g.bvGPlano(ent({ operacao: 'horarios_livres', turno_id: T(4), data: D, id_opcao_servico: 's1', texto_cliente }), { pedido: ped([combo], { incluso_avisado: T(3), barbeiro: { idProfissional: R, apelido: 'Rafa' }, servicos_vistos: vistos }), opcoes: {} }, cfgS);
+    return g.bvGPasso(pl.st, [grade, ocupR], cfgS).final;
+  };
+  ri = buscaMarcada('pro Lucas');
+  assert.match(ri.resultado.ja_tem_no_dia, /um serviço a mais: o que já está marcado não muda/);
+  assert.equal(ri.efeitos.pedido.busca.outra_pessoa, true);
+  assert.match(buscaMarcada('só o corte').resultado.ja_tem_no_dia, /não é um serviço a mais/);
+  // a marca nao entra de fora e some com a escrita
+  assert.equal(g.bvGNormalizar({ ...base, ambiente: 'producao', operacao: 'agendar', id_opcao_horario: '1', fala_titular: true }, cfgS).resultado.code, 'campo_desconhecido');
+  assert.equal(g.BVG_PEDIDO_FEITO.incluso_avisado, null);
+  const t1 = Date.now(); // a fala do titular roda em todo agendar e toda busca: fala adversa de 600 caracteres sem custo
+  for (const x of ['pra ', 'nao ', 'so o ', 'nao e pra mim ', 'sem a ']) ent({ operacao: 'agendar', id_opcao_horario: '1', texto_cliente: x.repeat(Math.ceil(600 / x.length)) });
+  assert.ok(Date.now() - t1 < 200);
+  console.log('graces.test.js servico contido ok');
+}
