@@ -832,8 +832,9 @@ console.log('agente.test.js retomada longa ok');
   const s1 = a.bvCompor('O Pedro Henrique não tem horário amanhã. O que você prefere?', dec, cfgO, true);
   assert.deepEqual([s1.length, s1[0].tipo, s1[0].opcoes.map((o) => o.rotulo)], [1, 'lista', ['Outro dia com ele', 'Ver outros barbeiros']]);
   const c1 = a.bvContextoOferta(dec);
-  assert.match(c1, /É a decisão depois de uma busca sem horário:.*"Ver outros barbeiros" = horarios_livres com qualquer=true e data 2026-11-20\. Não mande esta lista de novo depois da escolha\.$/);
-  assert.match(a.bvContextoOferta({ ...dec, itens: [dec.itens[0], { ...dec.itens[1], valor: { ...dec.itens[1].valor, ag: '2' } }] }), /data 2026-11-20 e id_opcao_agendamento 2\./);
+  // 14/12 (contato 1050): o item e resolvido pelo id, na ferramenta (o agendamento vai junto, no item); o modelo nao monta a busca
+  assert.match(c1, /É a decisão depois de uma busca sem horário:.*"Ver outros barbeiros" = chame horarios_livres com id_opcao 2 e data 2026-11-20: a ferramenta busca os outros barbeiros no mesmo dia e na mesma faixa de horário\. Não mande esta lista de novo depois da escolha\.$/);
+  assert.doesNotMatch(c1, /qualquer=true/);
   // "Outro dia com ele" com a busca guardada (graces.outro_dia_dias): o id e a data vao na regra e o modelo nao pergunta o dia
   const cd = a.bvContextoOferta({ ...dec, itens: [{ ...dec.itens[0], valor: { acao: 'outro_dia', data: '2026-11-20', ag: null, periodo: null, a_partir: null } }, dec.itens[1]] });
   assert.match(cd, /"Outro dia com ele" = chame horarios_livres com id_opcao 1 e data 2026-11-20: a ferramenta busca sozinha os próximos dias/);
@@ -943,6 +944,10 @@ console.log('agente.test.js retomada longa ok');
   const pr = a.bvPrompt({ saida: { max_mensagens: 3 } });
   assert.match(pr, /Incluir um serviço no que ele já tem .* não é trocar nem remarcar: .*horarios_livres com o id_opcao_servico dele e a data do agendamento .*sem perguntar o horário preferido/);
   assert.match(pr, /Escolhido, agendar normal, sem substitui_id_opcao_agendamento\./);
+  // PROD, 14/12 (F1): "só cabelo" logo depois de marcar o combinado virou um corte a mais; "só X" e troca do servico, nunca os dois
+  assert.match(pr, /"Só X" logo depois de um agendamento feito nesta conversa \("só cabelo", "só o corte", "sem a barba", "era só cabelo"\), sem pedir outro horário, não é incluir: é trocar o serviço desse agendamento, e ele não fica com os dois\. .*agendar com id_opcao_horario e substitui_id_opcao_agendamento \(sai o resumo da troca/);
+  assert.match(a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', cliente_nome: 'Ana', futuros: [{ idAgenda: 'f', idServico: 's1', horaInicio: '2026-12-15T14:40:00', servico: 'Cabelo adulto + barba' }] }), a.bvNeutralizar, '2026-12-14 13:18:00'),
+    /Se ele falar de um horário que já tem \(mudar, trocar, adiantar, manter, cancelar, "o meu horário", "só cabelo", "só o corte"\), é um destes/);
   // os campos novos dos futuros (fim e id do barbeiro) nao vao ao modelo; a frase do servico a mais vai junto dos agendamentos
   const fut = [{ idAgenda: 'f', idServico: 's1', horaInicio: '2026-11-26T11:20:00', servico: 'BARBA EXPRESS', fim: '12:00', idProfissional: 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e' }];
   const t = a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', cliente_nome: 'Ana', futuros: fut }), a.bvNeutralizar, '2026-11-24 10:00:00');
@@ -1381,7 +1386,16 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(sinais({ itens: dois, hist: [], opcoes: null, fala: 'a b' }).recebida_min, '2026-12-07T15:11:02.000Z');
   assert.equal(sinais({ itens: [{ tipo: 'texto', conteudo: 'a' }], hist: [], opcoes: null, fala: 'a' }).recebida_min, null);
   // entradas vazias nao quebram
-  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null });
+  // escolha (14/12, contato 426): o horario tocado junto de outra mensagem no mesmo turno vai a busca (bvgEscolhaDoTurno); so na oferta
+  // de horarios carimbada e sem corrida; ultimo toque com id vale
+  const misto = [...toque('14:40', '2026-12-07T15:11:00.000Z'), ...toque('tudo na sequência, né?', '2026-12-07T15:11:14.000Z')];
+  assert.equal(sinais({ itens: misto, hist: hLista, opcoes: ofH, fala: '14:40 tudo na sequência, né?' }).escolha, '2@2026-12-07T15:10:20.000Z');
+  assert.equal(sinais({ itens: [...toque('14:00', '2026-12-07T15:11:00.000Z'), ...misto], hist: hLista, opcoes: ofH, fala: 'x' }).escolha, '2@2026-12-07T15:10:20.000Z');
+  assert.equal(sinais({ itens: misto, hist: hLista, opcoes: { ...ofH, em: undefined }, fala: 'x' }).escolha, null); // sem carimbo
+  assert.equal(sinais({ itens: misto, hist: hLista, opcoes: { ...ofH, tipo: 'barbeiro' }, fala: 'x' }).escolha, null); // nao e horario
+  assert.equal(sinais({ itens: toque('14:40', '2026-12-07T15:10:10.000Z'), hist: hLista, opcoes: ofH, fala: '14:40' }).escolha, null); // corrida
+  assert.equal(comLista('pode ser').escolha, null);
+  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null, escolha: null });
   console.log('agente.test.js sinais do turno ok');
 }
 
@@ -1508,6 +1522,9 @@ console.log('agente.test.js o primeiro como escolha ok');
   }
   const feito = bvCompor('Seu agendamento está feito: corte adulto, R$ 85.', null, cfg);
   assert.equal(feito[feito.length - 1].texto, 'Seu agendamento está feito: corte adulto, R$ 85.'); // sem convite depois
+  for (const x of ['Prontinho! Ficou trocado para corte adulto com o Kiel às 11:20, por R$ 90,00. Até amanhã!', 'Pronto, troquei para corte adulto às 11:20, R$ 90.'])
+    assert.equal(bvCompor(x, null, cfg).at(-1).texto, x); // troca feita: sem convite
+  assert.match(bvCompor('Vou trocar para corte adulto, R$ 90.', null, cfg).at(-1).texto, /Quer que eu já veja um horário/); // "trocar" nao e feito
   const sem = bvCompor('O corte adulto custa R$ 85.', null, cfg);
   assert.ok(sem[sem.length - 1].texto.length > 'O corte adulto custa R$ 85.'.length); // sem escrita, o convite entra
   const t = require('../workflows/shared/texto.js');
@@ -1518,4 +1535,60 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.equal(t.bvSemSegundaVez('Corte 20 vezes'), 'Corte 20 vezes');
   assert.equal(t.bvSemSegundaVez('corte adulto 2° vez'), 'corte adulto');
   console.log('agente.test.js textos em codigo ok');
+}
+
+// F3 (PROD 14/12): duas horas depois de ler a agenda, o agente disse que o horario de 21/12 as 12h "continua mantido", e o balcao ja
+// o tinha trocado por 21/12 as 20:20. Depois de uma pausa o fluxo rele a agenda; o que sumiu dela nao sai como marcado.
+{
+  const { bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvContextoCliente, bvNeutralizar, bvCompor } = a;
+  const agora = '2026-12-14 15:05:48';
+  const ped = { identificado: true, idCliente: 'c1', cliente_nome: 'Joca', ultimo: { servicos: ['corte adulto', 'barba design'] },
+    futuros: [{ servico: 'Cabelo adulto + barba', horaInicio: '2026-12-21T12:00:00', idAgenda: 'A' }, { servico: 'corte adulto', horaInicio: '2026-12-10T10:00:00', idAgenda: 'P' }],
+    agendamentos: [{ opcao_id: '1', idAgenda: 'A', horaInicio: '2026-12-21T12:00:00', servico: 'Cabelo adulto + barba' }] };
+  const r = { ok: true, futuros: [{ servico: 'corte adulto', horaInicio: '2026-12-21T20:20:00' }] };
+  const c = bvClienteRelido(ped, r, agora);
+  assert.deepEqual(c.sumiram, ['21/12 12:00']); // o de 10/12 ja passou: nao sumiu
+  assert.deepEqual([c.futuros, c.nome, c.ultimo], [r.futuros, 'Joca', { servicos: ['corte adulto', 'barba design'] }]); // o resto vem do pedido
+  const t = bvContextoCliente(c, bvNeutralizar, agora);
+  assert.match(t, /Agendamentos futuros do cliente \(dado\): corte adulto em segunda-feira, 21\/12 às 20:20/);
+  assert.match(t, /21\/12 12:00 não está mais na agenda dele/);
+  assert.doesNotMatch(t, /Cabelo adulto \+ barba em/); // o velho nao vai ao modelo como dado
+  // nada mudou: sem a linha; a Graces falhou: nenhum futuro vai ao modelo (ele confere com meus_agendamentos) e nada e dado como sumido
+  assert.deepEqual(bvClienteRelido(ped, { ok: true, futuros: ped.futuros }, agora).sumiram, []);
+  const f = bvClienteRelido(ped, { ok: false, code: 'erro' }, agora);
+  assert.deepEqual([f.futuros, f.sumiram], [[], []]);
+  assert.doesNotMatch(bvContextoCliente(f, bvNeutralizar, agora), /Agendamentos futuros|não está mais/);
+  assert.deepEqual(bvClienteRelido({ identificado: true, idCliente: 'c1', futuros: 'x', agendamentos: [null, 3] }, r, agora).sumiram, []); // dado estranho nao derruba
+  // barreira: o texto do caso real cai, com pergunta ou sem; o que so cita a agenda de agora passa
+  const real = 'Tudo bem, Joca! Seu agendamento de segunda-feira, 21/12, às 12h, com Pedro Henrique, continua mantido.';
+  assert.equal(bvCitaSumido([real], c.sumiram), '21/12 12:00');
+  assert.equal(bvCitaSumido(['Oi!', 'Seu horário de 21/12 às 12:00 segue de pé, quer mudar algo?'], c.sumiram), '21/12 12:00');
+  assert.equal(bvCitaSumido(['Seu corte adulto está marcado para segunda-feira, 21/12, às 20:20.'], c.sumiram), null);
+  assert.equal(bvCitaSumido([real], []), null);
+  // o texto fixo da agenda lida: so o que ainda vem, sem "2a vez"
+  assert.equal(bvTextoAgenda(r.futuros, 'Agora: {lista}.', 'Nada.', agora), 'Agora: corte adulto, segunda-feira, 21/12, às 20:20.');
+  assert.equal(bvTextoAgenda([{ servico: 'barba 2ª vez', horaInicio: '2026-12-22T09:00:00' }, ...r.futuros], 'Agora: {lista}.', 'Nada.', agora), 'Agora: barba, terça-feira, 22/12, às 09:00; corte adulto, segunda-feira, 21/12, às 20:20.');
+  assert.equal(bvTextoAgenda([{ servico: 'corte adulto', horaInicio: '2026-12-10T10:00:00' }], 'Agora: {lista}.', 'Nada.', agora), 'Nada.');
+  // reconfirmar o proprio horario (12:55 do caso): um agendamento so nao vira lista nem ganha "Qual fica melhor pra você?"
+  const um = { tipo: 'agendamento', itens: [{ id: '1', rotulo: '21/12 12:00 Cabelo adult', valor: { idAgenda: 'A', horaInicio: '2026-12-21T12:00:00', servico: 'Cabelo adulto + barba 2ª vez' } }] };
+  const s1 = bvCompor('Seu próximo agendamento está para segunda-feira, 21/12, às 12h, com Pedro Henrique.', um, cfg, true);
+  assert.deepEqual(s1, [{ n: 1, tipo: 'texto', texto: 'Seu próximo agendamento está para segunda-feira, 21/12, às 12h, com Pedro Henrique.' }]);
+  // o texto que nao cita o agendamento e nao pergunta leva a frase dele no lugar da lista (nunca "é este." sem a lista)
+  const frase = 'Cabelo adulto + barba, segunda-feira, 21/12, às 12:00.';
+  assert.deepEqual(bvCompor('Seu próximo agendamento é:\nOPCOES:\n1 | 21/12 12:00 Cabelo adult', um, cfg, true), [{ n: 1, tipo: 'texto', texto: `Seu próximo agendamento é: ${frase}` }]);
+  assert.deepEqual(bvCompor('Encontrei este agendamento seu:', um, cfg, true), [{ n: 1, tipo: 'texto', texto: `Encontrei este agendamento seu: ${frase}` }]);
+  // o que pergunta segue com a lista de um item (a resposta tem o horario), sem o fecho de escolha
+  const s3 = bvCompor('Qual agendamento você quer remarcar?\nOPCOES:\n1 | 21/12 12:00 Cabelo adult', um, cfg, true);
+  assert.deepEqual(s3, [{ n: 1, tipo: 'lista', texto: 'Qual agendamento você quer remarcar?', opcoes: [{ id: '1', rotulo: '21/12 12:00 Cabelo adult' }] }]);
+  const dois = { tipo: 'agendamento', itens: [...um.itens, { id: '2', rotulo: '28/12 12:00 Cabelo adult', valor: { idAgenda: 'B', horaInicio: '2026-12-28T12:00:00', servico: 'Cabelo adulto' } }] };
+  const s2 = bvCompor('Você tem dois agendamentos.', dois, cfg, true);
+  assert.equal(s2[s2.length - 1].tipo, 'lista'); // com dois, a escolha segue em lista
+  // leitura cortada no teto (r.ate): o que vem depois do ultimo inicio lido nao foi conferido e nao sumiu
+  const longo = { ...ped, futuros: [...ped.futuros, { servico: 'corte adulto', horaInicio: '2027-02-20T10:00:00', idAgenda: 'Z' }] };
+  assert.deepEqual(bvClienteRelido(longo, { ...r, ate: '2026-12-21T20:20:00' }, agora).sumiram, ['21/12 12:00']);
+  assert.deepEqual(bvClienteRelido(longo, r, agora).sumiram, ['21/12 12:00', '20/02 10:00']);
+  // releitura que falhou: a linha manda conferir antes de afirmar
+  assert.match(bvContextoCliente(f, bvNeutralizar, agora), /não pôde ser conferida agora \(dado\): antes de dizer que um horário dele segue marcado, mantido, confirmado ou cancelado, chame meus_agendamentos/);
+  assert.doesNotMatch(t, /não pôde ser conferida/);
+  console.log('agente.test.js agenda relida ok');
 }
