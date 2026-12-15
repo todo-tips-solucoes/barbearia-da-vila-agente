@@ -1902,9 +1902,12 @@ function bvgPassoUm(st, resps0, cfg) {
     }
     case 'reler_agenda': { // F3 (PROD 14/12): os futuros de agora; dos agendamentos ja listados ficam so os que seguem na agenda (o id
       // que sumiu nao resolve mais e o modelo lista de novo). A oferta guardada (a lista que o cliente ve) nao muda.
-      const fut = bvgFutLidos(lista, cfg);
-      const vivo = (a) => !!a && fut.some((f) => f.idAgenda === a.idAgenda && f.horaInicio === String(a.horaInicio));
-      return bvgFim({ ok: true, futuros: bvgAoModelo(fut) }, { pedido: { futuros: fut, agendamentos: (Array.isArray(ctx.pedido.agendamentos) ? ctx.pedido.agendamentos : []).filter(vivo) } });
+      // Os futuros ficam no teto de bvgFutLidos; o vivo confere toda a leitura, e `ate` (o ultimo inicio guardado, so quando a leitura
+      // passou do teto) diz ao fluxo ate onde a agenda foi conferida: o que vem depois nao e dado como sumido (bvClienteRelido).
+      const vis = bvgAgsVisiveis(lista, cfg), fut = bvgFutLidos(lista, cfg);
+      const vivo = (a) => !!a && vis.some((f) => f.idAgenda === a.idAgenda && String(f.horaInicio) === String(a.horaInicio));
+      const ate = vis.length > fut.length && fut.length ? fut[fut.length - 1].horaInicio : null;
+      return bvgFim({ ok: true, futuros: bvgAoModelo(fut), ...(ate ? { ate } : {}) }, { pedido: { futuros: fut, agendamentos: (Array.isArray(ctx.pedido.agendamentos) ? ctx.pedido.agendamentos : []).filter(vivo) } });
     }
     default:
       return falha(op, { status: 500 });

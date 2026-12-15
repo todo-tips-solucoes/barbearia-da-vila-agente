@@ -4671,5 +4671,10 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.equal(g.bvGPlano(entrada({ operacao: 'reler_agenda' }), ctxOp({}, {}), cfg).final.resultado.code, 'cliente_nao_identificado');
   const ko = g.bvGPasso(pl.st, [resp(500, {})], cfg).final;
   assert.deepEqual([ko.resultado.ok, ko.efeitos.pedido, ko.efeitos.falha.operacao], [false, undefined, 'reler_agenda']);
+  // serie com mais de 10 futuros: o modelo recebe os 10 primeiros e `ate` (o ultimo deles); o agendamento listado depois do teto segue vivo
+  const serie = Array.from({ length: 12 }, (_, k) => ({ idAgenda: `S${k}`, idServico: 'S', horaInicio: `2027-01-${String(k + 2).padStart(2, '0')}T10:00:00`, descricaoServico: 'corte adulto', idProfissional: 'P' }));
+  const pl2 = g.bvGPlano(entrada({ operacao: 'reler_agenda' }), ctxOp({}, { ...ped, agendamentos: [{ opcao_id: '9', idAgenda: 'S11', horaInicio: '2027-01-13T10:00:00' }] }), cfg);
+  const fim2 = g.bvGPasso(pl2.st, [ok(serie)], cfg).final;
+  assert.deepEqual([fim2.resultado.futuros.length, fim2.resultado.ate, fim2.efeitos.pedido.agendamentos.map((x) => x.opcao_id)], [10, '2027-01-11T10:00:00', ['9']]);
   console.log('graces.test.js agenda relida ok');
 }

@@ -137,10 +137,13 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   // Nem a lista de agendamentos (PROD, 27/11: meus_agendamentos e reagendar no mesmo turno; o resumo da remarcacao saiu com os dez
   // horarios marcados do cliente, ele tocou no que queria mudar e ouviu "voce quer manter?").
   // Um agendamento so nao e escolha (PROD 14/12: "reconfirmar meu próximo agendamento" recebeu a lista de um item e "Qual fica melhor
-  // pra você?"): a resposta diz qual e, sem lista.
-  const semLista = (aguardaConfirmacao && !!oferta && ['horario', 'sequencia', 'agendamento'].includes(oferta.tipo))
-    || (!!oferta && oferta.tipo === 'agendamento' && Array.isArray(oferta.itens) && oferta.itens.length === 1);
-  const frases0 = bvFrases(corpo).map((f, i, todas) => { const g = semSoltas(f); return completar(semId(g), g !== f, todas[i + 1]); }).filter((f) => f && !(testeId && f.includes(testeId)) && (liberado || !BV_NOME_TESTE.test(f)) && !solta(f));
+  // pra você?"). O texto que cita o dia e a hora dele vai sem lista; o que nao cita e nao pergunta ("Seu próximo agendamento é:") leva a
+  // frase do agendamento (servico, dia e hora) no lugar da lista; o que pergunta ("Qual você quer remarcar?") segue com a lista.
+  const um = !aguardaConfirmacao && !!oferta && oferta.tipo === 'agendamento' && Array.isArray(oferta.itens) && oferta.itens.length === 1 && oferta.itens[0].valor && oferta.itens[0].valor.horaInicio ? oferta.itens[0].valor : null;
+  const umCitado = !!um && bvCitados(corpo).includes(bvParDe(um.horaInicio));
+  const umFrase = um && !umCitado && !corpo.includes('?') ? `${bvItemAgenda(um)}.` : '';
+  const semLista = (aguardaConfirmacao && !!oferta && ['horario', 'sequencia', 'agendamento'].includes(oferta.tipo)) || umCitado || !!umFrase;
+  const frases0 = bvFrases(umFrase ? `${corpo.trimEnd()} ${umFrase}` : corpo).map((f, i, todas) => { const g = semSoltas(f); return completar(semId(g), g !== f, todas[i + 1]); }).filter((f) => f && !(testeId && f.includes(testeId)) && (liberado || !BV_NOME_TESTE.test(f)) && !solta(f));
   // Promessa sem entrega: so quando a resposta INTEIRA e a promessa ("Oi, Paulo! Vou consultar os horários... Só um momento."): tiradas as
   // frases que so prometem, sobra no maximo uma interjeicao. Resposta com conteudo (preco, horario, pedido de dado) fica como veio.
   const soPromete = (f) => bvPromete(f) && !/\d/.test(f);
@@ -262,14 +265,16 @@ function bvClienteDoPedido(p) {
 // Agendamentos ainda por vir (agora: "AAAA-MM-DD HH:mm:ss" de Sao Paulo; sem ele, todos): o contexto, a agenda relida e o texto dela.
 const bvFuturosDe = (fs, agora) => (Array.isArray(fs) ? fs : []).filter((a) => a && a.horaInicio && (!agora || String(a.horaInicio).replace('T', ' ') > String(agora)));
 // Agenda relida antes do modelo (F3, PROD 14/12: duas horas depois de ler a agenda, o agente disse que o horario de 21/12 as 12h
-// "continua mantido", e o balcao ja o tinha trocado). r: o resultado de reler_agenda ({ ok, futuros }); sem ele (a Graces falhou),
-// nenhum futuro vai ao modelo, que confere com meus_agendamentos. sumiram: os pares "DD/MM HH:MM" que a conversa tinha como marcados
-// (futuros e agendamentos listados do pedido) e a leitura de agora nao traz; o que ja passou nao sumiu.
+// "continua mantido", e o balcao ja o tinha trocado). r: o resultado de reler_agenda ({ ok, futuros, ate }); sem ele (a Graces falhou),
+// nenhum futuro vai ao modelo e a linha sem_agenda manda conferir com meus_agendamentos. sumiram: os pares "DD/MM HH:MM" que a conversa
+// tinha como marcados (futuros e agendamentos listados do pedido) e a leitura de agora nao traz; o que ja passou nao sumiu, e o que vem
+// depois de r.ate (a leitura cortada no teto: o ultimo inicio lido) nao foi conferido.
 function bvClienteRelido(pedido, r, agora) {
   const p = pedido || {}, novos = r && r.ok === true && Array.isArray(r.futuros) ? r.futuros : null;
   const tem = new Set(bvFuturosDe(novos, agora).map((a) => bvParDe(a.horaInicio)));
-  const sumiram = novos ? [...new Set(bvFuturosDe([].concat(p.futuros || [], p.agendamentos || []), agora).map((a) => bvParDe(a.horaInicio)))].filter((x) => x && !tem.has(x)) : [];
-  return { ...bvClienteDoPedido(p), futuros: novos || [], sumiram };
+  const lido = (a) => !r.ate || String(a.horaInicio).replace('T', ' ') <= String(r.ate).replace('T', ' ');
+  const sumiram = novos ? [...new Set(bvFuturosDe([].concat(p.futuros || [], p.agendamentos || []), agora).filter(lido).map((a) => bvParDe(a.horaInicio)))].filter((x) => x && !tem.has(x)) : [];
+  return { ...bvClienteDoPedido(p), futuros: novos || [], sumiram, ...(novos ? {} : { sem_agenda: true }) };
 }
 function bvContextoCliente(c, neutralizar, agora) {
   const n = (x) => neutralizar(String(x));
@@ -297,6 +302,9 @@ function bvContextoCliente(c, neutralizar, agora) {
   }
   if (Array.isArray(c.sumiram) && c.sumiram.length) { // agenda relida neste turno (bvClienteRelido)
     t += '\nA agenda do cliente foi lida de novo agora (dado): ' + c.sumiram.map(n).join('; ') + ' não está mais na agenda dele. O que a conversa disse antes sobre esse horário não vale mais: não o cite nem diga que segue marcado, mantido ou confirmado; fale só dos agendamentos futuros deste contexto (sem a linha deles, ele não tem nenhum).';
+  }
+  if (c.sem_agenda) { // a releitura falhou (bvClienteRelido): o que a conversa disse antes da pausa pode estar velho
+    t += '\nA agenda do cliente não pôde ser conferida agora (dado): antes de dizer que um horário dele segue marcado, mantido, confirmado ou cancelado, chame meus_agendamentos neste turno.';
   }
   if (c.ultimo && c.ultimo.humano) {
     t += '\nO último atendimento do cliente foi com ' + n(c.ultimo.humano) + ', que só a equipe agenda (dado). Num pedido de agendamento (inclusive quando ele aceita um convite da barbearia, como o toque em uma opção para agendar), chame transferir_atendimento (a resposta é só o texto que ela devolve); não ofereça horários nem pergunte serviço, barbeiro ou dia antes: para ele, a oferta depois de uma dúvida é passar para a equipe marcar.';
@@ -477,10 +485,12 @@ function bvSemLastro(textos, lastro, comProposta = false) {
 // ("continua mantido") e o caso. -> o primeiro par citado que sumiu, ou null.
 // shortcut: so o par com DD/MM (bvCitados); "segunda às 12h" sem a data passa; medir em PROD (registro agente|sem_lastro, code agenda).
 const bvCitaSumido = (textos, sumidos) => (Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvCitados(t)).find((p) => Array.isArray(sumidos) && sumidos.includes(p)) || null;
+// Um agendamento em texto ("corte adulto, segunda-feira, 21/12, às 20:20"): a agenda lida (bvTextoAgenda) e o agendamento unico (bvCompor)
+const bvItemAgenda = (a) => `${bvSemSegundaVez(a.servico) || 'agendamento'}, ${bvDiaSemana(a.horaInicio)}, às ${String(a.horaInicio).slice(11, 16)}`;
 // A agenda lida, em texto fixo: comLista leva {lista} (servico, dia da semana, data e hora de cada futuro); sem futuro, o texto sem.
 const bvTextoAgenda = (fs, comLista, sem, agora) => {
   const v = bvFuturosDe(fs, agora);
-  return v.length ? String(comLista).replace('{lista}', v.map((a) => `${bvSemSegundaVez(a.servico) || 'agendamento'}, ${bvDiaSemana(a.horaInicio)}, às ${String(a.horaInicio).slice(11, 16)}`).join('; ')) : String(sem);
+  return v.length ? String(comLista).replace('{lista}', v.map(bvItemAgenda).join('; ')) : String(sem);
 };
 // Saida do turno do toque (owner, 04/12): a escrita sai dentro da chamada de `agendar` e o texto e do modelo, que oscila. Barreira
 // em codigo, chamada pelo Compor. textos: o que sairia para o cliente; direta: a proposta gravada neste turno ({ estado, dados }, do
