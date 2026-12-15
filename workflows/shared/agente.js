@@ -332,7 +332,8 @@ function bvContextoCliente(c, neutralizar, agora) {
 
 // Resposta que fecha uma escrita (agendou, remarcou, cancelou): nao leva convite para agendar.
 // "seu agendamento esta feito" tambem fecha a escrita para o convite do K5; fora de BV_ESCRITA_FEITA de proposito (ela vale para outras barreiras)
-const BV_ESTA_FEITO = /\b(?:esta|ta|ficou|foi|tudo|agendamento|remarcacao|cancelamento|reserva) feit[oa]\b|^feit[oa]\b/i;
+// a troca confirmada ("Ficou trocado para corte adulto ... R$ 90") tambem fecha: ganhava o convite logo depois (TESTE, 15/12)
+const BV_ESTA_FEITO = /\b(?:esta|ta|ficou|foi|tudo|agendamento|remarcacao|cancelamento|reserva) feit[oa]\b|^feit[oa]\b|\btrocad[oa]\b|\btroquei\b/i;
 const BV_ESCRITA_FEITA = /\b(confirmad[oa]s?|agendad[oa]s?|marcad[oa]s?|remarcad[oa]s?|cancelad[oa]s?|reservad[oa]s?|te esperamos)\b/i;
 
 // Datas por extenso no contexto (suite R11, 2026-11-16): logo depois da meia-noite o modelo tratava "amanha" como o proprio dia.

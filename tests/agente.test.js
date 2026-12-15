@@ -1522,6 +1522,9 @@ console.log('agente.test.js o primeiro como escolha ok');
   }
   const feito = bvCompor('Seu agendamento está feito: corte adulto, R$ 85.', null, cfg);
   assert.equal(feito[feito.length - 1].texto, 'Seu agendamento está feito: corte adulto, R$ 85.'); // sem convite depois
+  for (const x of ['Prontinho! Ficou trocado para corte adulto com o Kiel às 11:20, por R$ 90,00. Até amanhã!', 'Pronto, troquei para corte adulto às 11:20, R$ 90.'])
+    assert.equal(bvCompor(x, null, cfg).at(-1).texto, x); // troca feita: sem convite
+  assert.match(bvCompor('Vou trocar para corte adulto, R$ 90.', null, cfg).at(-1).texto, /Quer que eu já veja um horário/); // "trocar" nao e feito
   const sem = bvCompor('O corte adulto custa R$ 85.', null, cfg);
   assert.ok(sem[sem.length - 1].texto.length > 'O corte adulto custa R$ 85.'.length); // sem escrita, o convite entra
   const t = require('../workflows/shared/texto.js');
