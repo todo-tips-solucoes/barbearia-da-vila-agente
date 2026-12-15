@@ -493,7 +493,8 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertEqual(self._destinos("Cliente"), {0: ["Agente"]})
         idf = self.nos["Identificar"]
         self.assertEqual((idf["type"], idf["onError"]), ("n8n-nodes-base.executeWorkflow", "continueRegularOutput"))  # falha nao derruba o turno
-        self.assertEqual(idf["parameters"]["workflowInputs"]["value"]["operacao"], "identificar_cliente")
+        # F3 (14/12): o mesmo no rele a agenda depois de uma pausa (reler_agenda); a operacao vem do fluxo, nunca do modelo
+        self.assertEqual(idf["parameters"]["workflowInputs"]["value"]["operacao"], "={{ $('Preparar').first().json.reler_agenda ? 'reler_agenda' : 'identificar_cliente' }}")
         self.assertEqual(idf["parameters"]["workflowInputs"]["value"]["telefone"], "={{ String($('Gatilho').first().json.telefone) }}")  # nunca do modelo
         self.assertIn("identificar: rec.sessaoNova || !(ctx.pedido || {}).identificado", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertEqual(self.nos["Agente"]["parameters"]["options"]["systemMessage"], "={{ $('Cliente').first().json.system }}")
@@ -668,7 +669,7 @@ class EntregarRajadaAgente(unittest.TestCase):
                          "c AS (INSERT INTO conversas (contato_id, ultima_entrada_em) VALUES ($2::bigint, now()) ON CONFLICT (contato_id) DO UPDATE SET ultima_entrada_em = now(), atualizado_em = now(), "
                          "pedido = CASE WHEN $5::text = '' THEN conversas.pedido ELSE COALESCE(conversas.pedido, '{}'::jsonb) || jsonb_build_object('toque_cadastro', $5::text) END RETURNING 1), "  # 07/12: toque do cliente sem cadastro
                          "f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) SELECT 'agente', 'agente|sem_lastro', CASE WHEN $4::text = 'true' THEN 'com_proposta' END, $3::text, $2::bigint FROM t "
-                         "WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1), "  # 04/12: `toque` = afirmou a escrita no turno do toque sem nada gravado
+                         "WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque|agenda)$' RETURNING 1), "  # 04/12: `toque` = afirmou a escrita no turno do toque sem nada gravado; 14/12: `agenda` = citou horario que sumiu da agenda relida
                          "r AS (INSERT INTO falhas_agente (tipo, motivo, operacao, contato_id) SELECT 'agente', 'agente|modelo_reserva', $6::text, $2::bigint "  # 10/12: a reserva atendeu o turno
                          "FROM t WHERE $6::text IN ('respondeu', 'contingencia') RETURNING 1) "
                          "SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c")
@@ -1592,7 +1593,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         # a marca segue pelo Saidas ate o Concluir turno, que a registra em falhas_agente (motivo agente|sem_lastro, code toque)
         s = self.rodar("Saidas", [r], {"Gatilho": [{"telefone": "+5500000000500"}]})
         self.assertEqual((s["sem_lastro"], s["com_proposta"], s["reqs"][0]["tipo"]), ("toque", False, "lista"))
-        self.assertIn("WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque)$' RETURNING 1)", self.nos["Concluir turno"]["parameters"]["query"])
+        self.assertIn("WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque|agenda)$' RETURNING 1)", self.nos["Concluir turno"]["parameters"]["query"])
         self.assertNotIn("bvGPlano", self.nos["Compor"]["parameters"]["jsCode"])  # a escrita nunca e chamada do Compor
         self.assertNotIn("shared/graces.js", self.nos["Compor"]["parameters"]["jsCode"])
 
@@ -1705,3 +1706,78 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
         r = compor("Não há um barbeiro único para todos os serviços na quinta. Você prefere barbeiros diferentes ou agendar separado?", horario, modo, hm, True)
         self.assertEqual((r["laco"], [m["tipo"] for m in r["saida"]]), (False, ["texto"]))
         self.assertTrue(r["saida"][0]["texto"].endswith("Quer que eu passe para a equipe da loja resolver isso com você?"))
+
+class AgendaRelida(unittest.TestCase):  # F3, PROD 14/12/2026: "continua mantido" sobre um horario que o balcao ja tinha trocado
+    setUpClass = classmethod(AgendarNoToque.setUpClass.__func__)
+    rodar = AgendarNoToque.rodar
+    PED = {"identificado": True, "idCliente": "c1", "cliente_nome": "Joca", "futuros": [{"servico": "Cabelo adulto + barba", "horaInicio": "2026-12-21T12:00:00", "idAgenda": "A"}],
+           "agendamentos": [{"opcao_id": "1", "idAgenda": "A", "horaInicio": "2026-12-21T12:00:00", "servico": "Cabelo adulto + barba"}]}
+    REAL = "Tudo bem, Joca! Seu agendamento de segunda-feira, 21/12, às 12h, com Pedro Henrique, continua mantido."
+
+    def preparar(self, pausa_min, pedido=None, sessao_nova=False, retomada_min=None):
+        import time
+        pedido = self.PED if pedido is None else pedido
+        ms = lambda m: int(time.time() * 1000 - m * 60000)
+        refs = {"Gatilho": [{"telefone": "+5500000000500", "turno_id": "33333333-3333-4333-8333-333333333333", "itens": [{"tipo": "texto", "conteudo": "Não", "recebida_em": "2026-12-14T18:05:48.000Z"}]}],
+                "Ler contexto": [{"pedido": pedido, "opcoes": None, "historico": [], "ultima_ms": ms(pausa_min), "retomada_ms": None if retomada_min is None else ms(retomada_min)}], "Registrar turno": [{}],
+                "Decidir silencio": [{"rec": {"sessaoNova": sessao_nova, "pedido": {} if sessao_nova else pedido, "opcoes": None}, "transferido": False, "limpar": False}]}
+        return self.rodar("Preparar", [{}], refs)
+
+    def test_pausa_rele_a_agenda_no_no_que_ja_existia(self):
+        # sem no nem ligacao nova: o Identificar (antes do Agente) troca so a operacao, que vem do fluxo
+        self.assertEqual(self.nos["Identificar"]["parameters"]["workflowInputs"]["value"]["operacao"], "={{ $('Preparar').first().json.reler_agenda ? 'reler_agenda' : 'identificar_cliente' }}")
+        self.assertNotIn("reler_agenda", {t["parameters"].get("name") for t in self.rajada["nodes"] if t["type"].endswith("toolWorkflow")})  # o modelo nao a chama
+        self.assertEqual(self.cfgs["producao"]["conversa"]["reler_agenda_min"], 30)
+        o = self.preparar(31)
+        self.assertEqual((o["reler_agenda"], o["identificar"]), (True, True))
+        self.assertNotIn("Agendamentos do cliente já listados nesta conversa (dado)", o["system"])  # a lista velha (ids que podem ter sumido) nao vai ao contexto
+        for pausa, ped, nova in ((5, None, False), (31, {"identificado": True, "cliente_sem_cadastro": True}, False), (31, {"identificado": True}, False), (200, None, True)):
+            o = self.preparar(pausa, ped, nova)
+            self.assertFalse(o["reler_agenda"], (pausa, ped, nova))  # pausa curta, sem cadastro escolhido ou sessao nova (esta ja identifica)
+        self.assertIn("Agendamentos do cliente já listados nesta conversa (dado): id 1 = 21/12 12:00", self.preparar(5)["system"])
+        # resposta a uma retomada (a urgente sai aos 20 min): rele mesmo com a pausa curta; cliente nao identificado passa pelo identificar_cliente
+        self.assertTrue(self.preparar(21, retomada_min=1)["reler_agenda"])
+        self.assertFalse(self.preparar(21, retomada_min=30)["reler_agenda"])  # retomada antes do ultimo turno: ja respondida
+        o = self.preparar(31, {**self.PED, "identificado": False})
+        self.assertEqual((o["reler_agenda"], o["identificar"]), (False, True))
+
+    def test_cliente_e_compor_com_a_agenda_relida(self):
+        refs = {"Preparar": [{"reler_agenda": True, "system": "S", "agora": "2026-12-14 15:05:48", "sessao_nova": False}], "Ler contexto": [{"pedido": self.PED}],
+                "Identificar": [{"ok": True, "futuros": [{"servico": "corte adulto", "horaInicio": "2026-12-21T20:20:00"}]}]}
+        c = self.rodar("Cliente", [{}], refs)
+        self.assertEqual(c["sumiram"], ["21/12 12:00"])
+        self.assertIn("corte adulto em segunda-feira, 21/12 às 20:20", c["system"])
+        self.assertIn("21/12 12:00 não está mais na agenda dele", c["system"])
+        self.assertNotIn("Cabelo adulto + barba em", c["system"])
+        falhou = self.rodar("Cliente", [{}], {**refs, "Identificar": [{"ok": False, "code": "erro"}]})
+        self.assertEqual(falhou["sumiram"], [])
+        self.assertNotIn("Agendamentos futuros", falhou["system"])  # sem a leitura nova, nenhum futuro (o modelo confere com meus_agendamentos)
+        self.assertIn("A agenda do cliente não pôde ser conferida agora (dado)", falhou["system"])  # e a linha manda conferir antes de afirmar
+        normal = self.rodar("Cliente", [{}], {**refs, "Preparar": [{**refs["Preparar"][0], "reler_agenda": False}], "Identificar": []})
+        self.assertIn("Cabelo adulto + barba em", normal["system"])  # sem pausa, o pedido de sempre
+
+        def compor(texto, sumiram, futuros, opcoes=None, proposta_nova=False):
+            r = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": None, "historico": []}], "Cliente": [{"sumiram": sumiram}],
+                 "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": False, "agora": "2026-12-14 15:05:48"}],
+                 "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "Não", "recebida_em": "2026-12-14T18:05:48.000Z"}]}]}
+            return self.rodar("Compor", [{"opcoes": opcoes, "proposta_nova": proposta_nova, "futuros": futuros}], r)
+        novo = [{"servico": "corte adulto", "horaInicio": "2026-12-21T20:20:00", "idAgenda": "N"}]
+        fixo = "Conferi a sua agenda agora e ela mudou. O que está marcado no seu cadastro: corte adulto, segunda-feira, 21/12, às 20:20. Se quiser mudar alguma coisa, é só me falar."
+        self.assertEqual(compor(self.REAL, ["21/12 12:00"], novo), {"saida": [{"n": 1, "tipo": "texto", "texto": fixo}], "laco": False, "sem_lastro": "agenda", "com_proposta": False})
+        sem = compor(self.REAL, ["21/12 12:00"], [])
+        self.assertEqual(sem["saida"][0]["texto"], "Conferi a sua agenda agora e não encontrei horário marcado no seu cadastro. Quer que eu veja um horário pra você?")
+        bom = "Tudo bem, Joca! Seu corte adulto segue para segunda-feira, 21/12, às 20:20."
+        self.assertEqual(compor(bom, ["21/12 12:00"], novo), {"saida": [{"n": 1, "tipo": "texto", "texto": bom}], "laco": False})  # o texto certo fica, byte a byte
+        self.assertEqual(compor(self.REAL, [], [])["saida"][0]["texto"], self.REAL)  # turno sem agenda relida: nada muda (so o registro de sempre)
+        regravou = compor(self.REAL.replace("continua mantido", "ficou agendado de novo"), ["21/12 12:00"], [{"servico": "Cabelo adulto + barba", "horaInicio": "2026-12-21T12:00:00"}])
+        self.assertNotEqual(regravou["saida"][0]["texto"], fixo)  # gravado de novo neste turno: os futuros depois do turno o trazem
+        self.assertIn("|toque|agenda)$'", self.nos["Concluir turno"]["parameters"]["query"])  # o registro agente|sem_lastro aceita o codigo novo
+        # o turno que criou proposta ou oferta nova sai como veio: o resumo que pede o horario que sumiu de volta (a proposta pendente so vale
+        # com o resumo visto) e a lista que o oferece de novo, livre (revisao de 14/12)
+        resumo = "Remarcar o seu corte adulto de segunda-feira, 21/12, às 20:20 para segunda-feira, 21/12, às 12:00 com o Pedro Henrique. Posso confirmar?"
+        o = compor(resumo, ["21/12 12:00"], novo, proposta_nova=True)
+        self.assertEqual((o["saida"], "sem_lastro" in o), ([{"n": 1, "tipo": "texto", "texto": resumo}], False))
+        livres = {"tipo": "horario", "em": "2026-12-14T18:05:50.000Z", "itens": [{"id": "1", "rotulo": "12:00 Pedro", "valor": {"data": "2026-12-21", "hora": "12:00"}}, {"id": "2", "rotulo": "12:40 Pedro", "valor": {"data": "2026-12-21", "hora": "12:40"}}]}
+        o = compor("Para segunda-feira, 21/12, tenho às 12:00 e às 12:40 com o Pedro Henrique.", ["21/12 12:00"], novo, livres)
+        self.assertEqual((o["saida"][0]["tipo"], [x["id"] for x in o["saida"][0]["opcoes"]], "sem_lastro" in o), ("lista", ["1", "2"], False))
+        self.assertTrue(o["saida"][0]["texto"].startswith("Para segunda-feira, 21/12, tenho às 12:00"))

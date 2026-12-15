@@ -4779,3 +4779,30 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.ok(Date.now() - t1 < 200);
   console.log('graces.test.js servico contido ok');
 }
+
+// F3 (PROD 14/12): reler_agenda, chamada so pelo fluxo (no Identificar do entregar-rajada) depois de uma pausa na conversa. Uma leitura
+// da agenda do cliente ja identificado; os futuros de agora, so os agendamentos ja listados que seguem nela, e a oferta guardada intacta.
+{
+  const ped = { idCliente: 'c1', identificado: true, agendamentos: [{ opcao_id: '1', idAgenda: 'A', horaInicio: '2026-12-21T12:00:00' }, { opcao_id: '2', idAgenda: 'B', horaInicio: '2026-12-28T12:00:00' }] };
+  const pl = g.bvGPlano(entrada({ operacao: 'reler_agenda' }), ctxOp({ tipo: 'decisao_sem_horario', itens: [] }, ped), cfg);
+  assert.deepEqual(pl.reqs, [{ m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: 'c1', proximos: true, pageSize: 200 } }]);
+  const ags = [{ idAgenda: 'N', idServico: 'S', horaInicio: '2026-12-21T20:20:00', horaFim: '2026-12-21T21:20:00', descricaoServico: 'corte adulto', idProfissional: 'P', profissional: 'Pedro' },
+    { idAgenda: 'B', idServico: 'S2', horaInicio: '2026-12-28T12:00:00', descricaoServico: 'barba', idProfissional: 'P', profissional: 'Pedro' },
+    { idAgenda: 'T', idServico: 'S', horaInicio: '2026-12-29T12:00:00', descricaoServico: 'corte adulto', idProfissional: TESTE, profissional: 'ZZ TESTE INTEGRACAO - NAO AGENDAR' }];
+  const fim = g.bvGPasso(pl.st, [ok(ags)], { ...cfg, ambiente: 'producao' }).final;
+  assert.deepEqual(fim.resultado, { ok: true, futuros: [{ servico: 'corte adulto', horaInicio: '2026-12-21T20:20:00' }, { servico: 'barba', horaInicio: '2026-12-28T12:00:00' }] }); // o de teste nunca, em PROD
+  assert.deepEqual(fim.efeitos.pedido.futuros.map((x) => [x.idAgenda, x.fim]), [['N', '21:20'], ['B', undefined]]);
+  assert.deepEqual(fim.efeitos.pedido.agendamentos.map((x) => x.opcao_id), ['2']); // o id do que sumiu nao resolve mais
+  assert.deepEqual(Object.keys(fim.efeitos), ['pedido']); // a lista que o cliente ve, a proposta e a transferencia nao mudam
+  assert.ok(!JSON.stringify(fim.resultado).includes('Pedro')); // barbeiro nao vai ao modelo por aqui
+  // sem cliente identificado nao ha o que reler; Graces fora: falha registrada e nada no pedido (o Cliente nao manda futuro ao modelo)
+  assert.equal(g.bvGPlano(entrada({ operacao: 'reler_agenda' }), ctxOp({}, {}), cfg).final.resultado.code, 'cliente_nao_identificado');
+  const ko = g.bvGPasso(pl.st, [resp(500, {})], cfg).final;
+  assert.deepEqual([ko.resultado.ok, ko.efeitos.pedido, ko.efeitos.falha.operacao], [false, undefined, 'reler_agenda']);
+  // serie com mais de 10 futuros: o modelo recebe os 10 primeiros e `ate` (o ultimo deles); o agendamento listado depois do teto segue vivo
+  const serie = Array.from({ length: 12 }, (_, k) => ({ idAgenda: `S${k}`, idServico: 'S', horaInicio: `2027-01-${String(k + 2).padStart(2, '0')}T10:00:00`, descricaoServico: 'corte adulto', idProfissional: 'P' }));
+  const pl2 = g.bvGPlano(entrada({ operacao: 'reler_agenda' }), ctxOp({}, { ...ped, agendamentos: [{ opcao_id: '9', idAgenda: 'S11', horaInicio: '2027-01-13T10:00:00' }] }), cfg);
+  const fim2 = g.bvGPasso(pl2.st, [ok(serie)], cfg).final;
+  assert.deepEqual([fim2.resultado.futuros.length, fim2.resultado.ate, fim2.efeitos.pedido.agendamentos.map((x) => x.opcao_id)], [10, '2027-01-11T10:00:00', ['9']]);
+  console.log('graces.test.js agenda relida ok');
+}

@@ -139,8 +139,14 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   // "Posso confirmar?" de novo (16/11, 3 conversas). A resposta ao resumo e texto (sim / nao / outro horario).
   // Nem a lista de agendamentos (PROD, 27/11: meus_agendamentos e reagendar no mesmo turno; o resumo da remarcacao saiu com os dez
   // horarios marcados do cliente, ele tocou no que queria mudar e ouviu "voce quer manter?").
-  const semLista = aguardaConfirmacao && !!oferta && ['horario', 'sequencia', 'agendamento'].includes(oferta.tipo);
-  const frases0 = bvFrases(corpo).map((f, i, todas) => { const g = semSoltas(f); return completar(semId(g), g !== f, todas[i + 1]); }).filter((f) => f && !(testeId && f.includes(testeId)) && (liberado || !BV_NOME_TESTE.test(f)) && !solta(f));
+  // Um agendamento so nao e escolha (PROD 14/12: "reconfirmar meu próximo agendamento" recebeu a lista de um item e "Qual fica melhor
+  // pra você?"). O texto que cita o dia e a hora dele vai sem lista; o que nao cita e nao pergunta ("Seu próximo agendamento é:") leva a
+  // frase do agendamento (servico, dia e hora) no lugar da lista; o que pergunta ("Qual você quer remarcar?") segue com a lista.
+  const um = !aguardaConfirmacao && !!oferta && oferta.tipo === 'agendamento' && Array.isArray(oferta.itens) && oferta.itens.length === 1 && oferta.itens[0].valor && oferta.itens[0].valor.horaInicio ? oferta.itens[0].valor : null;
+  const umCitado = !!um && bvCitados(corpo).includes(bvParDe(um.horaInicio));
+  const umFrase = um && !umCitado && !corpo.includes('?') ? `${bvItemAgenda(um)}.` : '';
+  const semLista = (aguardaConfirmacao && !!oferta && ['horario', 'sequencia', 'agendamento'].includes(oferta.tipo)) || umCitado || !!umFrase;
+  const frases0 = bvFrases(umFrase ? `${corpo.trimEnd()} ${umFrase}` : corpo).map((f, i, todas) => { const g = semSoltas(f); return completar(semId(g), g !== f, todas[i + 1]); }).filter((f) => f && !(testeId && f.includes(testeId)) && (liberado || !BV_NOME_TESTE.test(f)) && !solta(f));
   // Promessa sem entrega: so quando a resposta INTEIRA e a promessa ("Oi, Paulo! Vou consultar os horários... Só um momento."): tiradas as
   // frases que so prometem, sobra no maximo uma interjeicao. Resposta com conteudo (preco, horario, pedido de dado) fica como veio.
   const soPromete = (f) => bvPromete(f) && !/\d/.test(f);
@@ -263,6 +269,20 @@ function bvClienteDoPedido(p) {
   return { nome: p.cliente_nome || '', sem_cadastro: !!p.cliente_sem_cadastro, varios: !p.idCliente && !p.cliente_sem_cadastro, opcoes: [], futuros: Array.isArray(p.futuros) ? p.futuros : [],
     ultimo: u && u.humano ? { humano: u.humano } : u && Array.isArray(u.servicos) ? { servicos: u.servicos } : u && u.servico ? { servico: u.servico.nome, barbeiro: u.barbeiro ? u.barbeiro.apelido : null } : null };
 }
+// Agendamentos ainda por vir (agora: "AAAA-MM-DD HH:mm:ss" de Sao Paulo; sem ele, todos): o contexto, a agenda relida e o texto dela.
+const bvFuturosDe = (fs, agora) => (Array.isArray(fs) ? fs : []).filter((a) => a && a.horaInicio && (!agora || String(a.horaInicio).replace('T', ' ') > String(agora)));
+// Agenda relida antes do modelo (F3, PROD 14/12: duas horas depois de ler a agenda, o agente disse que o horario de 21/12 as 12h
+// "continua mantido", e o balcao ja o tinha trocado). r: o resultado de reler_agenda ({ ok, futuros, ate }); sem ele (a Graces falhou),
+// nenhum futuro vai ao modelo e a linha sem_agenda manda conferir com meus_agendamentos. sumiram: os pares "DD/MM HH:MM" que a conversa
+// tinha como marcados (futuros e agendamentos listados do pedido) e a leitura de agora nao traz; o que ja passou nao sumiu, e o que vem
+// depois de r.ate (a leitura cortada no teto: o ultimo inicio lido) nao foi conferido.
+function bvClienteRelido(pedido, r, agora) {
+  const p = pedido || {}, novos = r && r.ok === true && Array.isArray(r.futuros) ? r.futuros : null;
+  const tem = new Set(bvFuturosDe(novos, agora).map((a) => bvParDe(a.horaInicio)));
+  const lido = (a) => !r.ate || String(a.horaInicio).replace('T', ' ') <= String(r.ate).replace('T', ' ');
+  const sumiram = novos ? [...new Set(bvFuturosDe([].concat(p.futuros || [], p.agendamentos || []), agora).filter(lido).map((a) => bvParDe(a.horaInicio)))].filter((x) => x && !tem.has(x)) : [];
+  return { ...bvClienteDoPedido(p), futuros: novos || [], sumiram, ...(novos ? {} : { sem_agenda: true }) };
+}
 function bvContextoCliente(c, neutralizar, agora) {
   const n = (x) => neutralizar(String(x));
   let t = '\nNome do cliente (dado): ' + (c.nome ? n(c.nome) + '. Cliente já identificado pelo telefone: não chame identificar_cliente.' : 'desconhecido; não chame o cliente por nome.');
@@ -282,10 +302,16 @@ function bvContextoCliente(c, neutralizar, agora) {
       + ' A escolha do cadastro só é necessária para agendar por aqui; ela não segura a transferência nem a resposta a uma confirmação de presença. Se ele pedir um barbeiro que só a equipe agenda, pedir para falar com uma pessoa ou avisar atraso, chame transferir_atendimento na hora, sem perguntar de novo qual é o cadastro. Se há confirmação de presença aberta e a mensagem responde a ela (sim, não, vou, não vou poder), chame confirmar_presenca na hora, sem perguntar qual é o cadastro.';
   }
   // Agendamentos futuros (revisao de 17/11): sem eles "muda pra quarta" virava um segundo agendamento
-  const fut = (c.futuros || []).filter((a) => a && a.horaInicio && (!agora || String(a.horaInicio).replace('T', ' ') > String(agora)));
+  const fut = bvFuturosDe(c.futuros, agora);
   if (fut.length) {
     t += '\nAgendamentos futuros do cliente (dado): ' + fut.map((a) => `${n(a.servico || 'agendamento')} em ${bvDiaSemana(a.horaInicio)} às ${String(a.horaInicio).slice(11, 16)}`).join('; ')
       + '. Se ele falar de um horário que já tem (mudar, trocar, adiantar, manter, cancelar, "o meu horário", "só cabelo", "só o corte"), é um destes: vale a regra "Agendamento que já existe" (o barbeiro do agendamento é o que a ferramenta devolver, não o do último atendimento); nunca crie outro no lugar. Novo agendamento só se ele pedir mais um ou um serviço a mais; serviço a mais é agendar normal, sem substitui_id_opcao_agendamento: o que ele já tem fica.';
+  }
+  if (Array.isArray(c.sumiram) && c.sumiram.length) { // agenda relida neste turno (bvClienteRelido)
+    t += '\nA agenda do cliente foi lida de novo agora (dado): ' + c.sumiram.map(n).join('; ') + ' não está mais na agenda dele. O que a conversa disse antes sobre esse horário não vale mais: não o cite nem diga que segue marcado, mantido ou confirmado; fale só dos agendamentos futuros deste contexto (sem a linha deles, ele não tem nenhum).';
+  }
+  if (c.sem_agenda) { // a releitura falhou (bvClienteRelido): o que a conversa disse antes da pausa pode estar velho
+    t += '\nA agenda do cliente não pôde ser conferida agora (dado): antes de dizer que um horário dele segue marcado, mantido, confirmado ou cancelado, chame meus_agendamentos neste turno.';
   }
   if (c.ultimo && c.ultimo.humano) {
     t += '\nO último atendimento do cliente foi com ' + n(c.ultimo.humano) + ', que só a equipe agenda (dado). Num pedido de agendamento (inclusive quando ele aceita um convite da barbearia, como o toque em uma opção para agendar), chame transferir_atendimento (a resposta é só o texto que ela devolve); não ofereça horários nem pergunte serviço, barbeiro ou dia antes: para ele, a oferta depois de uma dúvida é passar para a equipe marcar.';
@@ -461,6 +487,18 @@ function bvSemLastro(textos, lastro, comProposta = false) {
   }
   return null;
 }
+// Barreira da agenda relida (F3, PROD 14/12): o texto que cita um par que sumiu da agenda neste turno (bvClienteRelido) nao sai, com
+// pergunta ou sem: a frase certa sobre ele ("não está mais na agenda") vale o mesmo que o texto fixo da agenda lida, e a errada
+// ("continua mantido") e o caso. -> o primeiro par citado que sumiu, ou null.
+// shortcut: so o par com DD/MM (bvCitados); "segunda às 12h" sem a data passa; medir em PROD (registro agente|sem_lastro, code agenda).
+const bvCitaSumido = (textos, sumidos) => (Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvCitados(t)).find((p) => Array.isArray(sumidos) && sumidos.includes(p)) || null;
+// Um agendamento em texto ("corte adulto, segunda-feira, 21/12, às 20:20"): a agenda lida (bvTextoAgenda) e o agendamento unico (bvCompor)
+const bvItemAgenda = (a) => `${bvSemSegundaVez(a.servico) || 'agendamento'}, ${bvDiaSemana(a.horaInicio)}, às ${String(a.horaInicio).slice(11, 16)}`;
+// A agenda lida, em texto fixo: comLista leva {lista} (servico, dia da semana, data e hora de cada futuro); sem futuro, o texto sem.
+const bvTextoAgenda = (fs, comLista, sem, agora) => {
+  const v = bvFuturosDe(fs, agora);
+  return v.length ? String(comLista).replace('{lista}', v.map(bvItemAgenda).join('; ')) : String(sem);
+};
 // Saida do turno do toque (owner, 04/12): a escrita sai dentro da chamada de `agendar` e o texto e do modelo, que oscila. Barreira
 // em codigo, chamada pelo Compor. textos: o que sairia para o cliente; direta: a proposta gravada neste turno ({ estado, dados }, do
 // Reler opcoes; so `executada`, `parcial` e `incerta`); toque: a prova do fluxo; resumo: a ferramenta devolveu resumo neste turno;
@@ -927,3 +965,4 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 if (typeof module !== 'undefined') {
   module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM };
 }
+if (typeof module !== 'undefined') Object.assign(module.exports, { bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda });
