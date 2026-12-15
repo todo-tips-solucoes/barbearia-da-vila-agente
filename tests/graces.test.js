@@ -8,6 +8,7 @@ const entrada = (o) => { const n = g.bvGNormalizar({ ...base, ...o }, cfg); asse
 const resp = (status, body) => ({ status, body });
 const ok = (arr) => resp(200, arr);
 // Proposta de agendar (item 12): antes do resumo ha um estagio de leitura do pacote; aqui a agenda responde "nenhum pacote".
+const IDADE = '{"idade_dita":true}'; // sinais do fluxo (bvIdadeDita): o cliente disse a idade ou escolheu o servico de faixa de idade (14/12)
 const semPacote = (p) => (p.reqs && p.reqs.every((q) => q.path === '/agenda/pacotes') ? g.bvGPasso(p.st, p.reqs.map(() => ok([])), cfg) : p);
 // listar_servicos confere quem faz cada servico (14/12): aqui o estagio responde um barbeiro real por servico, salvo os ids de `so` (so o de teste)
 const conferidos = (r, c = cfg, so = []) => (r.reqs && r.st.meta.etapa === 'servico_prof' ? g.bvGPasso(r.st, r.reqs.map((q) => ok(so.includes(q.qs.idServico) ? [{ idProfissional: TESTE, apelido: 'ZZ TESTE INTEGRACAO' }] : [{ idProfissional: 'b9', apelido: 'Kiel' }])), c) : r);
@@ -1137,7 +1138,7 @@ console.log('graces.test.js nome normal ok');
   assert.deepEqual(conferidos(g.bvGPasso(pc.st, [ok([{ idServico: 'c1', descricaoAgenda: 'corte adulto' }, { idServico: 'u1', descricaoAgenda: 'Corte de unha' }])], cfg)).final.resultado.servicos.map((x) => x.nome), ['corte adulto', 'Corte de unha']);
   // servico vindo da oferta guarda o id da opcao: a consulta seguinte com o mesmo id resolve (suite R18)
   const ofS = { tipo: 'servico', itens: [{ id: '1', rotulo: 'Corte Infantil', valor: { idServico: S, nome: 'Corte Infantil ate 11 anos', preco: 70, minutos: 40 } }] };
-  let pq = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico: '1', qualquer: true, data: '2026-10-27' }), { opcoes: ofS, pedido: {} }, cfg);
+  let pq = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico: '1', qualquer: true, data: '2026-10-27', sinais: IDADE }), { opcoes: ofS, pedido: {} }, cfg);
   pq = g.bvGPasso(pq.st, [ok([{ idProfissional: 'b1', apelido: 'Pedro' }])], cfg);
   const fq = g.bvGPasso(pq.st, [ok({ minutos: 40, horarios: ['10:00'] }), resp(500, {})], cfg).final;
   assert.equal(fq.efeitos.pedido.servico.opcao_id, '1');
@@ -1253,7 +1254,7 @@ console.log('graces.test.js servico pelo nome ok');
   const S = '046519b1-e111-44b4-8779-3e64366f9d8f';
   const bs = [{ opcao_id: '1', idProfissional: 'bk', apelido: 'Kiel' }, { opcao_id: '2', idProfissional: 'br', apelido: 'Rodrigo' }, { opcao_id: '3', idProfissional: 'bp', apelido: 'Pedro' }, { opcao_id: '4', idProfissional: 'bb', apelido: 'Black' }];
   const ped = { servico: { idServico: S, nome: 'Corte Infantil', opcao_id: '1' }, barbeiros: bs };
-  const p = g.bvGPlano(entrada({ operacao: 'horarios_livres', qualquer: true, data: '2026-10-27' }), { opcoes: {}, pedido: ped }, cfg);
+  const p = g.bvGPlano(entrada({ operacao: 'horarios_livres', qualquer: true, data: '2026-10-27', sinais: IDADE }), { opcoes: {}, pedido: ped }, cfg);
   const grade = (hs) => ok({ minutos: 40, horarios: hs });
   const r = g.bvGPasso(p.st, [grade(['09:20', '12:00']), grade(['11:20', '12:00', '12:40']), grade(['16:00']), grade([]), resp(500, {}), resp(500, {}), resp(500, {}), resp(500, {})], cfg).final.resultado;
   assert.equal(r.quem_tem_horario, 'Kiel a partir de 09:20; Rodrigo a partir de 11:20; Pedro a partir de 16:00 (só esse horário); Black sem horário');
@@ -1555,7 +1556,7 @@ console.log('graces.test.js motivos de transferencia ok');
   {
     const ofJ = { tipo: 'servico', itens: [{ id: '1', rotulo: 'juvenil', valor: { idServico: 's1', nome: 'corte juvenil', preco: 60, minutos: 30 } }, { id: '2', rotulo: 'adulto', valor: { idServico: 's2', nome: 'corte adulto', preco: 85, minutos: 40 } }] };
     for (const ids of [['1', '1'], ['1', '2']]) {
-      const pl = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcoes_servicos: ids, data: '2026-12-09' }), { opcoes: ofJ, pedido: { idCliente: 'c1' } }, cfg);
+      const pl = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcoes_servicos: ids, data: '2026-12-09', sinais: IDADE }), { opcoes: ofJ, pedido: { idCliente: 'c1' } }, cfg);
       assert.equal(pl.reqs && pl.reqs.length, 2, ids.join());
     }
   }
@@ -4059,7 +4060,7 @@ console.log('graces.test.js segunda analise ok');
   // ferramenta dizia "um serviço a mais" e a lista saia sem a hora dele. Agora diz que trocar mantendo o horario so a equipe faz
   const infSv = { idServico: 'sv-infantil', nome: 'Corte Infantil', preco: 70, minutos: 40 };
   const pedE = { idCliente: 'c2', agendamentos: [sexta], servicos_vistos: [{ id: 's2', ...infSv }], futuros: [{ idAgenda: 'agsex', idServico: 'sv-adulto', horaInicio: '2026-11-27T18:40:00', servico: 'corte adulto', idProfissional: 'ph', fim: '19:20' }] };
-  const buscaE = (extra, grades, pedido = pedE) => { const pl = g.bvGPlano(ent({ operacao: 'horarios_livres', id_opcao_servico: 's2', data: '2026-11-27', ...extra }), { opcoes: {}, pedido }, c); return g.bvGPasso(pl.st, grades, c).final; };
+  const buscaE = (extra, grades, pedido = pedE) => { const pl = g.bvGPlano(ent({ operacao: 'horarios_livres', id_opcao_servico: 's2', data: '2026-11-27', sinais: IDADE, ...extra }), { opcoes: {}, pedido }, c); return g.bvGPasso(pl.st, grades, c).final; };
   const gr = (hs) => ok({ horarios: hs, minutos: 40, funcionamento: { horaFim: '21:00' } }), semOcup = ok({ horarios: [] });
   const me = buscaE({ id_opcao_agendamento: '1', hora: '18:40' }, [gr(['12:40', '13:20', '19:20']), semOcup]);
   assert.match(me.resultado.mesmo_horario, /^18:40 é o horário de corte adulto que o cliente já tem nesse dia, e a busca é de outro serviço \(Corte Infantil\)\. Trocar o serviço mantendo esse mesmo horário só a equipe faz: .*passe para a equipe ou outro horário \(os da lista vão junto\).*transferir_atendimento com motivo nao_resolvi.*substitui_id_opcao_agendamento/);
@@ -4449,7 +4450,7 @@ console.log('graces.test.js segunda analise ok');
   // a conversa segue: horarios_livres resolve o servico pelo id e pelo nome, sem a oferta dele
   const ctx2 = { opcoes: persistir(combos, f.efeitos), pedido: { ...ctx1.pedido, ...f.efeitos.pedido } };
   for (const id_opcao_servico of ['s3', 'Corte Infantil ate 11 anos']) {
-    const h = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico, qualquer: true, data: '2026-12-20' }), ctx2, c);
+    const h = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_servico, qualquer: true, data: '2026-12-20', sinais: IDADE }), ctx2, c);
     assert.deepEqual(h.reqs.map((q) => [q.path, q.qs.idServico]), [['/servicos/profissionais', INF.idServico]], id_opcao_servico);
   }
   // o combo do pai segue resolvendo pela oferta que ficou
@@ -4874,4 +4875,88 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual(ph.reqs.map((q) => q.path), ['/servicos/profissionais']);
   assert.match(g.bvGPasso(ph.st, [prof(ph.reqs[0])], c).final.resultado.orientacao, /^Corte de unha: a loja tem na agenda, mas não é marcado pelo WhatsApp/);
   console.log('graces.test.js servico sem barbeiro real ok');
+}
+
+// ---- Servico de faixa de idade sem a idade dita (F5, PROD 14/12, contato 9000) ----
+// "agendar com o Pedro pra cortar o cabelo do <nome>": listar_servicos("infantil") achou um servico so, o modelo disse que ia
+// "considerar o Corte Infantil ate 11 anos" sem perguntar a idade, buscou e ofereceu horario; era o juvenil. A busca de servico de faixa
+// de idade so sai com a prova do fluxo (sinais.idade_dita, bvIdadeDita); falas inventadas, equivalentes as do caso.
+{
+  const a = require('../workflows/shared/agente.js');
+  const INF = { idServico: 'e11a4ebe-3564-4846-9ede-f1de686db806', descricaoAgenda: 'Corte Infantil ate 11 anos', tempoPadrao: 40, valorPadrao: 65, ativo: true };
+  const JUV = { idServico: '9abc6d08-3d86-43cf-a4b6-fb180132af44', descricaoAgenda: 'corte juvenil 12 a 17 anos', tempoPadrao: 40, valorPadrao: 75, ativo: true };
+  const ADU = { idServico: '046519b1-e111-44b4-8779-3e64366f9d8f', descricaoAgenda: 'corte adulto', tempoPadrao: 40, valorPadrao: 85, ativo: true };
+  const vis = (s, id) => ({ id, idServico: s.idServico, nome: s.descricaoAgenda, preco: s.valorPadrao, minutos: s.tempoPadrao });
+  const sinais = (fala, hist = []) => JSON.stringify(a.bvSinaisTurno({ itens: [], hist, opcoes: null, fala, retorno: false }));
+  const msg = (direcao, conteudo, tipo = 'texto') => ({ direcao, tipo, conteudo, equipe: false });
+  const PEDIDO = 'Quero agendar com o Pedro pra cortar o cabelo do Fulano por favor';
+  // 1) listar_servicos("infantil"): um servico so, sem lista; a orientacao avisa da faixa de idade (o caso seguiu "siga o atendimento com ele")
+  const p0 = g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'infantil' }), { opcoes: {}, pedido: { cliente_sem_cadastro: true } }, cfg);
+  const l0 = conferidos(g.bvGPasso(p0.st, p0.reqs.map(() => ok([INF])), cfg)).final;
+  assert.deepEqual([l0.resultado.total, l0.efeitos.opcoes, l0.efeitos.pedido.servico_consultado], [1, undefined, 's1']);
+  // o corte pedido pelo nome dispensa a pergunta (R61/R66: "corte juvenil pra ele" virava pergunta da idade)
+  assert.match(l0.resultado.orientacao, /faixa de idade: se o cliente não disse a idade de quem vai ser atendido nem pediu este corte pelo nome, não suponha/);
+  const lA = conferidos(g.bvGPasso(g.bvGPlano(entrada({ operacao: 'listar_servicos', texto: 'adulto' }), { opcoes: {}, pedido: {} }, cfg).st, [ok([ADU])], cfg)).final;
+  assert.doesNotMatch(lA.resultado.orientacao, /faixa de idade/); // servico adulto: a orientacao de sempre
+  // 2) horarios_livres com o servico consultado e o pedido do caso: nada e consultado, a recusa orienta perguntar e fica o registro
+  const ped = { cliente_sem_cadastro: true, servicos_vistos: [vis(INF, 's1'), vis(JUV, 's2'), vis(ADU, 's3')], servico_consultado: 's1' };
+  const hl = (o, pedido = ped, opcoes = {}) => g.bvGPlano(entrada({ operacao: 'horarios_livres', qualquer: true, data: '2026-12-15', hora: '17:00', ...o }), { opcoes, pedido }, cfg);
+  const recusou = (p) => !p.reqs && p.final.resultado.code === 'idade_nao_dita';
+  const r1 = hl({ id_opcao_servico: 's1', sinais: sinais(PEDIDO) });
+  assert.ok(recusou(r1));
+  assert.match(r1.final.resultado.orientacao, /^nada foi buscado: .*Não suponha a faixa: chame listar_servicos com o texto "corte" e pergunte, com a lista, qual é o corte de quem vai ser atendido pela idade \(ou pergunte a idade\)/);
+  assert.deepEqual(r1.final.efeitos.falha, { motivo: 'graces|idade_nao_dita', operacao: 'horarios_livres', code: 'idade_nao_dita', status: 0, trace: null });
+  assert.equal(r1.final.efeitos.opcoes, undefined); // a oferta do cliente nao muda
+  // sem sinais (fluxo antigo), pelo nome e pelo servico ja escolhido (listar_barbeiros guarda o servico sem passar aqui): recusa igual
+  assert.ok(recusou(hl({ id_opcao_servico: 's1' })));
+  assert.ok(recusou(hl({ id_opcao_servico: 'Corte Infantil ate 11 anos', sinais: sinais('amanhã à tarde') })));
+  assert.ok(recusou(hl({ id_opcao_servico: 's2', sinais: sinais('pode ser amanhã', [msg('entrada', PEDIDO), msg('saida', 'Qual dia fica melhor?')]) })));
+  assert.ok(recusou(hl({ sinais: sinais('às 17h') }, { ...ped, servico: { ...vis(INF, 's1'), opcao_id: 's1' } })));
+  // a prova vem do modelo? nunca: campo desconhecido
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', data: '2026-12-15', idade_dita: true }, cfg).resultado.code, 'campo_desconhecido');
+  // 3) com a idade dita na sessao (agora ou antes), a faixa escolhida pelo toque na lista, ou o numero em resposta a pergunta da idade: busca
+  for (const [fala, hist] of [['ele tem 14 anos', []], ['amanhã às 17h', [msg('entrada', PEDIDO), msg('saida', 'Quantos anos ele tem?'), msg('entrada', 'tem 9 aninhos')]],
+    ['14', [msg('saida', 'Qual a idade dele?')]], ['corte juvenil 12 a 17 an', []], ['corte infantil pro meu filho', []], ['ele tem dezesseis anos', []], ['é adolescente', []]]) {
+    assert.ok(hl({ id_opcao_servico: 's2', sinais: sinais(fala, hist) }).reqs, fala);
+  }
+  // numero solto sem a pergunta da idade (a hora "15"), imagem descrita e idade so na fala do agente nao provam
+  for (const [fala, hist] of [['15', [msg('saida', 'Qual horário fica melhor pra você?')]], ['amanhã', [msg('entrada', 'foto do corte infantil que ele quer', 'imagem')]],
+    ['amanhã', [msg('saida', 'Temos Corte Infantil ate 11 anos e corte juvenil 12 a 17 anos')]], ['tem 2 cadeiras?', [msg('saida', 'Qual a idade dele?')]]]) {
+    assert.ok(recusou(hl({ id_opcao_servico: 's1', sinais: sinais(fala, hist) })), fala);
+  }
+  // 4) servico adulto nao passa pela barreira; sequencia com faixa de idade tambem e recusada sem a idade (duas pessoas, D1/D2)
+  assert.ok(hl({ id_opcao_servico: 's3', sinais: sinais(PEDIDO) }).reqs);
+  const seq = (s) => g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcoes_servicos: ['s2', 's3'], data: '2026-12-15', ...(s ? { sinais: s } : {}) }), { opcoes: {}, pedido: ped }, cfg);
+  assert.ok(recusou(seq(sinais('eu e meu filho amanhã'))));
+  assert.equal(seq(sinais('eu e meu filho de 13 anos amanhã')).reqs.length, 2);
+  // 5) remarcacao: o servico e o do agendamento, nada a perguntar
+  const agInf = { opcao_id: '1', idAgenda: 'ai', horaInicio: '2026-12-16T10:00:00', idServico: INF.idServico, servico: INF.descricaoAgenda, idProfissional: 'bp', profissional: 'Pedro' };
+  assert.ok(hl({ id_opcao_agendamento: '1', qualquer: false, sinais: sinais('dá pra passar pra amanhã?') }, { ...ped, agendamentos: [agInf] }).reqs);
+  // 5b) revisao F5. "criança" prova o infantil (R18 do owner: "atendem criança?" e depois "o Pedro tem?"); duracao nao e idade
+  assert.ok(hl({ id_opcao_servico: 's1', sinais: sinais('O Pedro tem?', [msg('entrada', 'Bom dia, vocês atendem criança?'), msg('saida', 'Temos o Corte Infantil')]) }).reqs);
+  assert.ok(recusou(hl({ id_opcao_servico: 's1', sinais: sinais(`${PEDIDO}, faz uns 2 meses que ele não corta`) })));
+  // servico renomeado pela loja: o que e barrado e o toque que prova a escolha leem o mesmo vocabulario (bvServicoDeIdade)
+  const pedK = { ...ped, servicos_vistos: [...ped.servicos_vistos, { id: 's4', idServico: 'k1d5', nome: 'Corte Kids', preco: 60, minutos: 30 }] };
+  assert.ok(recusou(hl({ id_opcao_servico: 's4', sinais: sinais(PEDIDO) }, pedK)));
+  assert.ok(hl({ id_opcao_servico: 's4', sinais: sinais('Corte Kids', [msg('entrada', PEDIDO)]) }, pedK).reqs);
+  // ultimo atendimento de faixa de idade (repetir e o toque do convite de volta): a busca sem servico usa o dele, sem a pergunta
+  const pedU = { idCliente: 'c1', identificado: true, servicos_vistos: ped.servicos_vistos, ultimo: { servico: { ...vis(INF, 'ult'), opcao_id: 'ult' }, barbeiro: { idProfissional: 'bp', apelido: 'Pedro' } } };
+  for (const fala of ['quero marcar o corte do meu filho amanhã às 10h', 'Agendar horário']) assert.ok(hl({ qualquer: false, hora: '10:00', sinais: sinais(fala) }, pedU).reqs, fala);
+  assert.ok(recusou(hl({ id_opcao_servico: 's2', sinais: sinais('e o do mais velho?') }, pedU))); // outra faixa segue barrada
+  // lista de horarios em aberto do mesmo servico (ja passou pela barreira): outro dia numa conversa longa nao pergunta a idade de novo
+  const ofJ = { tipo: 'horario', itens: [{ id: '1', rotulo: '14:40', valor: { data: '2026-12-15', hora: '14:40', idProfissional: 'bp', apelido: 'Pedro', idServico: JUV.idServico } }] };
+  assert.ok(hl({ id_opcao_servico: 's2', sinais: sinais('tem no sábado?') }, ped, ofJ).reqs);
+  assert.ok(recusou(hl({ id_opcao_servico: 's1', sinais: sinais('tem no sábado?') }, ped, ofJ))); // outro servico de faixa: barrado
+  // sequencia com o barbeiro so da equipe: vai para a equipe antes da pergunta da idade (clausula petrea primeiro)
+  const cJ = { ...cfg, humanos: [{ id: 'bj', nome: 'Jayme' }] };
+  const seqJ = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcoes_servicos: ['s2', 's3'], data: '2026-12-15', sinais: sinais('eu e meu filho com ele amanhã') }), { opcoes: {}, pedido: { ...ped, barbeiro: { idProfissional: 'bj', apelido: 'Jayme' } } }, cJ);
+  assert.equal(seqJ.final.resultado.code, 'encaminhar_equipe');
+  // 6) o cadastro pedido e o de quem escreve, nas duas orientacoes da ferramenta (o texto mora em BV_DADOS_CADASTRO)
+  const ident = g.bvGPasso(g.bvGPlano(entrada({ operacao: 'identificar_cliente' }), null, cfg).st, [ok([])], cfg).final;
+  const ofH = { tipo: 'horario', itens: [{ id: '1', rotulo: '14:40', valor: { data: '2026-12-15', hora: '14:40', idProfissional: 'bp', apelido: 'Pedro', idServico: JUV.idServico, servico: JUV.descricaoAgenda, preco: 75, minutos: 40 } }] };
+  const cad = g.bvGPlano(entrada({ operacao: 'agendar', id_opcao_horario: '1' }), { opcoes: ofH, pedido: { cliente_sem_cadastro: true } }, cfg).final;
+  assert.equal(cad.resultado.code, 'cadastre_primeiro');
+  for (const o of [ident.resultado.orientacao, cad.resultado.orientacao]) assert.ok(o.includes(a.BV_DADOS_CADASTRO), o);
+  assert.match(a.BV_DADOS_CADASTRO, /todos de quem está escrevendo \(o cadastro é do titular deste número, mesmo quando o atendimento é de outra pessoa/);
+  console.log('graces.test.js servico de faixa de idade sem a idade dita ok');
 }

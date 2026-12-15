@@ -92,11 +92,11 @@ assert.ok(/não informado/.test(p)); // sem loja na config nao inventa endereco
   // cliente novo: cadastro antes de atender
   const t2 = ctx(bvClienteDoResultado({ ok: true, encontrado: false, cadastro_necessario: true }));
   assert.match(t2, /Cliente sem cadastro neste número/);
-  assert.match(t2, /numa mensagem só .*peça o nome completo, a data de nascimento e como ele conheceu/); // revisao de 17/11: eram tres mensagens
+  assert.match(t2, /numa mensagem só .*peça o nome completo, a data de nascimento e como conheceu a barbearia, todos de quem está escrevendo \(o cadastro é do titular deste número, mesmo quando o atendimento é de outra pessoa/); // revisao de 17/11: eram tres mensagens; 14/12: os dados sao de quem escreve
   assert.doesNotMatch(t2, /uma pergunta em cada/);
   // etapa 4: a primeira mensagem nao volta mais como pendencia depois do cadastro (o cadastro so vem na hora de marcar)
   assert.doesNotMatch(ctx({ sem_cadastro: true, pedido_inicial: 'Vocês aceitam pix?' }), /Primeira mensagem dele|aceitam pix/);
-  assert.match(t2, /como ele conheceu a barbearia/);
+  assert.match(t2, /como conheceu a barbearia/);
   assert.match(t2, /chame cadastrar_cliente/);
   assert.match(t2, /logo depois do cadastro, chame agendar com ele/);
   assert.equal(ctx(bvClienteDoPedido({ identificado: true, idCliente: null, cliente_sem_cadastro: true })), t2);
@@ -1395,7 +1395,7 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(sinais({ itens: misto, hist: hLista, opcoes: { ...ofH, tipo: 'barbeiro' }, fala: 'x' }).escolha, null); // nao e horario
   assert.equal(sinais({ itens: toque('14:40', '2026-12-07T15:10:10.000Z'), hist: hLista, opcoes: ofH, fala: '14:40' }).escolha, null); // corrida
   assert.equal(comLista('pode ser').escolha, null);
-  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null, escolha: null });
+  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null, escolha: null, idade_dita: false });
   console.log('agente.test.js sinais do turno ok');
 }
 
@@ -1414,7 +1414,7 @@ console.log('agente.test.js retomada longa ok');
   // D1 e D2 (owner, 08/12): duas pessoas ou mais no mesmo pedido sao marcadas por aqui, todas no cadastro de quem escreve, sem transferir e
   // sem pedir o numero de ninguem; a regra vem antes da "Outra pessoa", que fica para o pedido de uma pessoa so, com cadastro em outro numero
   for (const re of [/Duas pessoas ou mais no mesmo pedido \(owner, 08\/12; vale antes de "Outra pessoa"\): quando o cliente quer marcar, no mesmo pedido, para duas ou mais pessoas \(ele e um dependente, dois filhos, marido e filho, "para os 3", "2 cadeiras"\), você marca todas, no cadastro deste número, sem transferir e sem pedir o número de outra pessoa\./,
-    /Pergunte numa mensagem só o que faltar \(o serviço de cada um e o barbeiro; para criança, listar_servicos com "infantil"\)\./,
+    /Pergunte numa mensagem só o que faltar \(o serviço de cada um, pela regra "Idade de quem vai cortar", e o barbeiro\)\./,
     /Mesmo barbeiro: horarios_livres com id_opcoes_servicos, os serviços em sequência \(um por pessoa; o mesmo serviço duas vezes vale\), e um resumo só\./,
     /Barbeiros diferentes ou horários separados: um agendamento de cada vez; no segundo, o aviso de que já tem horário no dia é esperado e não muda nada\./,
     /Dia ou período já dito: busque os horários, sem perguntar o horário em texto\./,
@@ -1591,4 +1591,44 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.match(bvContextoCliente(f, bvNeutralizar, agora), /não pôde ser conferida agora \(dado\): antes de dizer que um horário dele segue marcado, mantido, confirmado ou cancelado, chame meus_agendamentos/);
   assert.doesNotMatch(t, /não pôde ser conferida/);
   console.log('agente.test.js agenda relida ok');
+}
+
+// F5 (PROD 14/12, contato 9000): servico de faixa de idade, idade dita na sessao e a regra do prompt
+{
+  const a = require('../workflows/shared/agente.js');
+  // uma regra so para "servico de faixa de idade" (a linha do ultimo atendimento e a barreira da busca)
+  for (const n of ['Corte Infantil ate 11 anos', 'corte juvenil 12 a 17 anos', 'Corte Infantil 2º vez', 'Corte Kids', 'corte de criança', 'Corte Adolescente', 'corte crianças']) assert.equal(a.bvServicoDeIdade(n), true, n);
+  for (const n of ['corte adulto', 'Cabelo adulto + barba', 'CORTE MAQUINA SIMPLES (1 PENTE)', 'Pezinho', '', undefined]) assert.equal(a.bvServicoDeIdade(n), false, String(n));
+  assert.match(a.bvContextoCliente({ nome: 'Rui', ultimo: { servico: 'corte juvenil 12 a 17 anos', barbeiro: 'Kiel' } }, String), /não presuma/);
+  // idade dita: idade, faixa ou numero em resposta a pergunta da idade, so na fala do cliente; imagem descrita nao conta
+  const e = (conteudo, tipo = 'texto') => ({ direcao: 'entrada', tipo, conteudo }), s = (conteudo) => ({ direcao: 'saida', tipo: 'texto', conteudo });
+  for (const [hist, fala] of [[[], 'meu filho de 8 anos'], [[], 'ele tem 1 ano e meio'], [[], 'ela tem onze anos'], [[s('Quantos anos ele tem?')], '13'], [[s('Qual a idade dela?')], 'ela tem 7'],
+    [[e('é pro meu filho de 10 anos'), s('Qual dia?')], 'amanhã'], [[], 'Corte Infantil ate 11 an'], [[], 'corte juvenil 12 a 17 an'], [[], 'adolescente'],
+    // revisao F5: "criança" prova o infantil (ate 11 anos; R18 do owner), e o toque no servico renomeado prova pelo mesmo vocabulario da barreira
+    [[], 'Bom dia, vocês atendem criança?'], [[], 'é pra criança'], [[], 'Corte Kids'], [[], 'corte de criança'],
+    // resposta curta a pergunta da idade, nas formas comuns (antes a busca era recusada de novo e a pergunta se repetia)
+    ...['doze', 'treze', 'uns 12', '12 já', 'vai fazer 12', 'ele tá com 12', 'fez 12 mês passado', 'ela tem 7 anos já'].map((f) => [[s('Quantos anos ele tem?')], f]),
+    // a idade dita ao lado de uma duracao segue valendo
+    [[], 'meu filho de 12 anos, faz 2 meses que ele não corta']]) {
+    assert.equal(a.bvIdadeDita(hist, fala), true, fala);
+  }
+  for (const [hist, fala] of [[[], 'quero cortar o cabelo do Fulano'], [[], 'pro meu filho'], [[s('Qual horário fica melhor?')], '15'], [[s('Quantos anos ele tem?')], 'amanhã às 15'],
+    // tempo decorrido nao e idade (revisao F5: desligava a barreira pela sessao inteira); "meses" nao prova
+    [[], 'quero marcar pro Lucas com o Pedro, faz uns 2 meses que ele nao corta'], [[], 'faz 3 meses que nao corto'], [[], 'sou cliente há 5 anos, quero marcar pro meu filho'],
+    [[], 'corto com o Pedro faz dois anos'], [[], 'ele corta com o Pedro faz 1 ano'], [[], 'faz mais de 2 anos que venho aí'], [[], 'ele tem 8 meses'],
+    [[s('Quantos anos ele tem?')], 'pode ser às 10'], [[s('Quantos anos ele tem?')], 'tem 2 cadeiras?'],
+    [[e('corte infantil igual da foto', 'imagem')], 'amanhã'], [[s('Corte Infantil ate 11 anos ou corte juvenil 12 a 17 anos?')], 'amanhã'], [null, undefined], [[null], ''], [[], 'tem horario as 14:40?'], [[], 'tenho 2026 anos']]) {
+    assert.equal(a.bvIdadeDita(hist, fala), false, String(fala));
+  }
+  // fala adversa de 600 caracteres: sem custo
+  const t0 = Date.now();
+  for (const x of ['1 ', 'anos ', 'um ', '9', 'faz uns ', 'ele ta com ', '12 ja ']) a.bvIdadeDita([s('Quantos anos ele tem?'), e(x.repeat(300))], x.repeat(300));
+  assert.ok(Date.now() - t0 < 200);
+  // o prompt: a regra da idade substitui o "para criança, infantil" (a suposicao do caso)
+  const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} });
+  assert.match(p, /Idade de quem vai cortar \(PROD, 14\/12\): .*No pedido para outra pessoa \(filho, filha, alguém citado só pelo nome\), se nem a idade dela nem o corte da faixa foram ditos na conversa, não suponha a faixa.*chame listar_servicos com "corte".*"criança", dita pelo cliente, é o corte infantil\. O serviço do último atendimento, quando o contexto mandar propor repetir, segue sem a pergunta\..*\(idade_nao_dita\)/);
+  assert.doesNotMatch(p, /listar_servicos com "infantil"|ex\.: infantil/);
+  // R61/R66 (TESTE 14/12): "corte juvenil pra ele" ja e a escolha; o modelo perguntava a idade em laco
+  assert.match(p, /O corte da faixa pedido pelo cliente \("juvenil pra ele"\) ou escolhido na lista é a escolha: siga com ele, sem perguntar a idade;/);
+  console.log('agente.test.js servico de faixa de idade ok');
 }
