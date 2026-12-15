@@ -9,7 +9,7 @@ Frente P9 do plano de correções pós-deploy de 08/12 (F8; D13 do owner: sim, a
 3. Trava de 5 s, só para o aparelho fora da fila humana: fala que chega até 5 s depois da mensagem do cliente não segura e não entra no histórico; registra `falhas_recepcao` `gravacao|ausencia_por_tempo` (sem texto). Sem `bvMAusencia` nem lista de textos: o aparelho está sem ausência automática.
 4. Segurar só no banco, sem nó novo: o `Upsert contato` mantém a fila humana quando o evento do cliente vem na fila do agente (renova a interação, `fila_ultima_de` mantida em `fala`).
 5. `Gravar encerramento` (`bv-vigia`) só devolve o turno de retorno quando fechou um handoff aberto.
-6. Vazão do vigia: `Filas paradas` conta como "retorno" (1 por rodada) só o cliente por último com handoff aberto; os segurados saem até 5 por rodada.
+6. Vazão do vigia: só o cliente por último com handoff aberto conta como "retorno", 1 por rodada; os segurados saem até 5 por rodada. Desde 14/12, a vaga do retorno é contada no `Classificar parados` (`bvMRodadaParados`), depois da classificação do M14; a consulta traz todos os retornos.
 
 7. Rodada 2 (recomendações da sessão principal, aguardam confirmação do owner): a marca da fala é `fila_ultima_de = 'fala'` (sem coluna nova); só ela é mantida pelo `Upsert contato`. A devolução explícita da fila humana real libera na hora (R28). O toque no título de uma lista do sistema (`bvMToqueSistema`, conferido contra a última lista do contato) passa ao agente e solta a marca.
 

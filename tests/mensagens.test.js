@@ -688,6 +688,19 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.deepEqual(P(linha('barbeiro_humano', '["?"]', { retorna: 'true' })), linha('barbeiro_humano', '["?"]', { retorna: 'true' })); // so o booleano do banco
   assert.equal(P(null), null);
   console.log('mensagens.test.js barbeiro da equipe com a equipe que respondeu e parou ok');
+
+  // A rodada do vigia (14/12, PROD): a reavisada que so fica era a mais antiga e tomava a unica vaga de devolucao; nenhuma outra voltava
+  const { bvMRodadaParados: R } = require('../workflows/shared/mensagens.js');
+  const fica = linha('barbeiro_humano_reavisado', '["?"]');
+  const outra = linha('pediu_pessoa', '["?"]', { contato_id: 10 });
+  assert.deepEqual(R([fica, outra]), [{ l: outra, k: 1 }]); // o caso de PROD: a de pediu_pessoa volta, com o indice de entrada
+  assert.deepEqual(R([fica, fica, outra, linha('nao_resolvi', '["?"]')]).map((x) => x.k), [2]); // so 1 volta por rodada, como antes
+  const segurado = linha(null, '[]', { retorna: false, contato_id: 11 }); // segurados e reavisos nao contam na vaga: passam todos
+  const vira = linha('barbeiro_humano', '["?"]', { contato_id: 12 }); // pediu de novo: vira reaviso e nao gasta a vaga
+  assert.deepEqual(R([segurado, vira, segurado, outra]).map((x) => [x.k, x.l.retorna, x.l.reavisa]), [[0, false, false], [1, false, true], [2, false, false], [3, true, false]]);
+  assert.deepEqual(R([]), []);
+  assert.deepEqual(R(null), []);
+  console.log('mensagens.test.js rodada do vigia ok');
 }
 
 { // Agendamento por pacote: o servico vem em servicoPacote; sobe para o formato do avulso num lugar so (agente e lembretes)
