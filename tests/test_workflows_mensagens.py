@@ -836,7 +836,7 @@ class FilaHumana(unittest.TestCase):
         # M14 estendido (13/12): a equipe que respondeu e parou tambem segura o barbeiro da equipe (decisao em shared/mensagens.js, nao no SQL)
         cl = nos["Classificar parados"]["parameters"]["jsCode"]
         self.assertTrue(cl.startswith("{{BV:INCLUDE:shared/mensagens.js}}"))
-        self.assertIn("bvMParadoDaEquipe(x.json)", cl)
+        self.assertIn("bvMRodadaParados($input.all().map((x) => x.json))", cl)  # 14/12: a vaga de 1 devolucao por rodada e contada depois da classificacao
         self.assertIn("pairedItem: x.k", cl)  # o Gravar encerramento le $('Filas paradas').item pelo par
         p = nos["Filas paradas"]["parameters"]
         self.assertIn("(NOT $4::boolean OR c.fila_ultima_de IN ('equipe', 'fala'))", p["query"])  # a chave so_respondido restringe a quem a equipe respondeu
@@ -875,7 +875,7 @@ class FilaHumana(unittest.TestCase):
         self.assertGreater(nos["Marcar reaviso"]["position"][1], nos["Encerrar atendimento"]["position"][1])
         self.assertIn("bvMAvisoEquipe(", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertIn("{{BV:textos.aviso_equipe}}", nos["Montar aviso"]["parameters"]["jsCode"])
-        self.assertTrue(p["query"].endswith(") z WHERE z.ordem <= CASE WHEN z.retorna THEN 1 ELSE 5 END ORDER BY z.ordem"))
+        self.assertTrue(p["query"].endswith(") z WHERE z.retorna OR z.ordem <= 5 ORDER BY z.ordem"))  # os que voltam vem todos; a vaga fica no Classificar parados
         self.assertIn("m.mensagem_id_canal LIKE 'equipe-%' AND m.criado_em > now() - interval '24 hours' ORDER BY m.criado_em DESC LIMIT 1) e ON true", p["query"])
         self.assertIn("m.direcao = 'entrada' AND m.criado_em > e.em ORDER BY m.criado_em DESC LIMIT 7", p["query"])
         self.assertIn("length(coalesce(m.conteudo, '')) <= 80 AND coalesce(m.conteudo, '') !~ '[?0-9@]'", p["query"])  # texto longo, pergunta, numero, e-mail e midia viram "?": nao viajam pela execucao
@@ -954,8 +954,11 @@ class FilaHumana(unittest.TestCase):
                dict(base, contato_id=6, motivo="barbeiro_humano", depois="[]", retorna=False, reavisa=True)]  # reaviso da consulta
         for cfg in (CFG, PCFG):
             out = rodar("workflows/bv-vigia.json", "Classificar parados", ent, cfg=cfg)
-            self.assertEqual([(o["contato_id"], o["retorna"], o["reavisa"]) for o in out],
-                             [(1, False, True), (3, True, False), (4, True, False), (5, False, False), (6, False, True)])
+            self.assertEqual([(o["contato_id"], o["retorna"], o["reavisa"]) for o in out],  # 1 volta por rodada: o 4 fica para a proxima
+                             [(1, False, True), (3, True, False), (5, False, False), (6, False, True)])
+            # 14/12 (PROD): a ja reavisada que so fica vinha primeiro (a mais antiga) e tomava a vaga da rodada; a de outro motivo agora volta
+            out = rodar("workflows/bv-vigia.json", "Classificar parados", [ent[1], dict(base, contato_id=7, motivo="pediu_pessoa", depois='["?"]'), ent[3]], cfg=cfg)
+            self.assertEqual([(o["contato_id"], o["retorna"]) for o in out], [(7, True)])
 
     def test_config(self):
         for amb, ativo in (("integracao", False), ("producao", True)):

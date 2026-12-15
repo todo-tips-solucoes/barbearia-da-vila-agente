@@ -770,6 +770,14 @@ function bvMParadoDaEquipe(l) {
   if (!l || l.retorna !== true || !['barbeiro_humano', 'barbeiro_humano_reavisado'].includes(l.motivo) || !bvMRetomaFila(l)) return l;
   return l.motivo === 'barbeiro_humano' ? { ...l, retorna: false, reavisa: true } : null;
 }
+// A rodada do vigia (14/12, PROD): a consulta traz todos os candidatos a voltar ao agente e a vaga de 1 por rodada e contada aqui,
+// depois do bvMParadoDaEquipe. Com o corte na consulta, a ja reavisada que so fica (a mais antiga) ocupava a vaga a cada rodada e
+// nenhuma outra conversa voltava. Devolve { l, k } (k = indice de entrada, para o pairedItem); os outros itens passam todos, como antes.
+function bvMRodadaParados(linhas) {
+  let vaga = 1;
+  return (Array.isArray(linhas) ? linhas : []).map((x, k) => ({ l: bvMParadoDaEquipe(x), k }))
+    .filter((x) => x.l && (x.l.retorna !== true || vaga-- > 0));
+}
 
 // Reenvio conferido da resposta que falhou (P10, owner D14; I4: o Chat Master enfileira com a conexao fora e NAO tem chave contra
 // duplicada, entao "confere antes de reenviar"). saida: { texto, desde } (desde = inicio do turno); resp: corpo do GET
@@ -802,4 +810,4 @@ function bvMReenvioNota(rows) {
     + x.partes.sort((a, b) => a.n - b.n).map((p) => '- ' + p.texto).join('\n') }));
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMParadoDaEquipe, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMLojaAberta, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };
+if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMParadoDaEquipe, bvMRodadaParados, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMLojaAberta, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };

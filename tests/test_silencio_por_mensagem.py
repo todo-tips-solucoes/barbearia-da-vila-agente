@@ -154,10 +154,12 @@ class SilencioPorMensagem(PgDescartavel):
         def rodada(flag):
             out = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]"])
             return [l.split("|")[1] for l in out.splitlines()]
-        com = rodada(True)  # os 5 segurados sem transferencia saem juntos; so 1 dos 2 com transferencia aberta (vira turno do agente)
-        self.assertEqual(len(com), 6)
-        self.assertEqual(len({"566", "567"} & set(self.sql(f"SELECT telefone FROM contatos WHERE ticket_id IN ({','.join(com)})").split())), 1)
-        self.assertEqual(len(rodada(False)), 1)  # chave desligada: 1 por rodada para quem tem o cliente por ultimo, como antes
+        # os 5 segurados sem transferencia saem juntos; os 2 com transferencia aberta (viram turno do agente) vem os dois desde 14/12: a vaga
+        # de 1 por rodada e contada no Classificar parados (bvMRodadaParados), depois da classificacao, para a reavisada que so fica nao a tomar
+        com = rodada(True)
+        self.assertEqual(len(com), 7)
+        self.assertEqual(len({"566", "567"} & set(self.sql(f"SELECT telefone FROM contatos WHERE ticket_id IN ({','.join(com)})").split())), 2)
+        self.assertEqual(len(rodada(False)), 7)  # chave desligada: todos com o cliente por ultimo voltam da consulta; a vaga e do no seguinte
 
     def test_retorna_so_com_transferencia_aberta_ou_equipe_que_nunca_falou(self):
         for t, hf, fala, retorna in (("571", False, True, False), ("572", True, True, True), ("573", False, False, True)):

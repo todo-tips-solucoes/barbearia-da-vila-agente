@@ -2189,6 +2189,11 @@ Com isso, `handoff.silencio_por_mensagem` e `reenvio.ativo` passam a `true` em P
 - **Correção:** um nó de código, `Classificar parados`, entre o `Filas paradas` e o `Reavisa?`. A regra está em `bvMParadoDaEquipe` (`shared/mensagens.js`). Na transferência `barbeiro_humano` com a equipe que respondeu e o cliente pedindo de novo (o mesmo critério do encerramento, `bvMRetomaFila`), a conversa fica na fila humana e a equipe recebe o segundo aviso, uma vez só, como no M14. Se já foi reavisada, fica. Quando o cliente só agradeceu ou confirmou, segue o encerramento calado de antes, e os outros motivos não mudam. O `Filas paradas` passa a devolver o `motivo` da transferência. Isso responde à pergunta do M14 "estender a regra à equipe que respondeu e parou".
 - **Prova:** o TESTE tem `handoff.encerrar_ativo` desligado, então o ramo não roda lá. A prova são as consultas no Postgres descartável (`test_silencio_por_mensagem.py`, com o `motivo` na saída) e o nó renderizado nos dois ambientes (`test_workflows_mensagens.py`), com a linha do caso real: os dois textos do cliente chegam como "?", e a linha vira reaviso. `tests/mensagens.test.js` cobre a regra: reaviso, já reavisada, só agradeceu ou confirmou, outros motivos e as linhas que a consulta já decidiu.
 - **Fora:** o teto de permanência na fila humana e o texto próprio do segundo aviso continuam como perguntas do M14.
+- **Defeito achado na leitura de 14/12 (promoção 8), corrigido no mesmo dia:**
+  - **O que aconteceu:** a consulta `Filas paradas` cortava em 1 por rodada os candidatos a voltar ao agente, antes do `Classificar parados`. A conversa já reavisada que só fica (cliente 3911, desde 17:45) era a mais antiga e saía em primeiro lugar a cada rodada. A classificação a descartava, e nenhuma outra conversa voltava ao agente, nem as que só agradeceram.
+  - **Correção:** a consulta traz todos os que voltam (`z.retorna OR z.ordem <= 5`), e a vaga de 1 por rodada é contada depois da classificação, em `bvMRodadaParados` (`shared/mensagens.js`).
+  - **Prova:** testes da função e do nó renderizado, mais a consulta no Postgres descartável (os 2 com transferência aberta vêm juntos).
+  - **Até o deploy:** destrava quando a equipe responde à conversa presa.
 
 ## 13/12: remarcação de várias pessoas perdida em silêncio (leitura pós-deploy de 13/12)
 
