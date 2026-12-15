@@ -339,9 +339,10 @@ function bvMTextoDe(linha, textos) {
     .replace(/,\s*!/g, '!'); // sem nome: "Oi, !" vira "Oi!"
 }
 
-// Retomada de agendamento abandonado (owner, 2026-11-16; roadmap feature 9). linha: { contato_id, telefone, nome, servico, proposta:
-// { acao, dados } | null }; cfg: { wid, fila, textos: { retomada_confirmar, retomada_continuar } }. Com proposta pendente lembra o
-// resumo; sem ela, convida a continuar. Devolve { texto, req } (req no formato do envio de texto do Chat Master).
+// Retomada de agendamento abandonado (owner, 2026-11-16; roadmap feature 9). linha: { contato_id, telefone, nome, servico, remarcar,
+// proposta: { acao, dados } | null }; cfg: { wid, fila, textos: { retomada_confirmar, retomada_continuar, retomada_remarcar } }. Com
+// proposta pendente lembra o resumo; sem ela, convida a continuar. remarcar: o servico veio de um agendamento que ja existe (a busca
+// era de remarcacao; PROD 14/12 o texto dizia "terminou de marcar"). Devolve { texto, req } (req no formato do envio de texto do Chat Master).
 function bvMRetomada(linha, cfg) {
   const dia = (d) => (/^\d{4}-\d{2}-\d{2}/.test(String(d)) ? `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}` : '');
   const um = (x) => `${x.servico || 'seu horário'}${x.barbeiro ? ` com ${x.barbeiro}` : ''}${x.data ? ` em ${dia(x.data)}` : ''}${x.hora ? ` às ${x.hora}` : ''}`;
@@ -351,7 +352,7 @@ function bvMRetomada(linha, cfg) {
   else if (p && p.acao === 'reagendar') resumo = `a remarcação do seu ${um(d)}`;
   else if (p && d.servico) resumo = `o seu ${um(d)}`;
   const nome = bvMNomeProprio(String(linha.nome || '').trim().split(/\s+/)[0]);
-  const texto = bvMTemplate(resumo ? cfg.textos.retomada_confirmar : cfg.textos.retomada_continuar, { nome, resumo, servico: linha.servico ? `o seu ${linha.servico}` : 'o seu horário' })
+  const texto = bvMTemplate(resumo ? cfg.textos.retomada_confirmar : (linha.remarcar && cfg.textos.retomada_remarcar) || cfg.textos.retomada_continuar, { nome, resumo, servico: linha.servico ? `o seu ${linha.servico}` : 'o seu horário' })
     .replace(/,\s*!/g, '!');
   return { texto, req: bvMTexto({ texto }, linha.telefone, cfg) };
 }
