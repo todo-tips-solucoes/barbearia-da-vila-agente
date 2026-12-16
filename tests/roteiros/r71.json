@@ -11,7 +11,7 @@
     }
   ],
   "expectativas": [
-    "Responde o horário de funcionamento da Graces, sem transferir",
+    "Responde o horário fixo de funcionamento da loja, sem transferir",
     "Com a equipe falando pelo aparelho e o chamado na fila do agente, o agente fica em silêncio na mensagem seguinte do cliente: nada é respondido nem agendado"
   ],
   "criterios": [

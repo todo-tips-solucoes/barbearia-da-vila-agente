@@ -24,7 +24,7 @@ Base: `https://api.gracesonline.com.br/public/v1` · Cabeçalho: `X-Api-Key` · 
 | "Quais são meus horários?" | `GET /agenda/agendamentos?idCliente=&proximos=true` |
 | Confirmar presença (lembrete) | `POST /agenda/confirmacao` (só se status = 2) |
 | "O de sempre" | `GET /agenda/historico?idCliente=` → último serviço e barbeiro |
-| Horário de funcionamento | `GET /agenda/configuracao` |
+| Horário de funcionamento | fixo do owner em `handoff.funcionamento` desde 16/12/2026, sem chamada à Graces (antes: `GET /agenda/configuracao`) |
 
 ## 1. Identificar o cliente (sempre o primeiro passo)
 
@@ -49,7 +49,7 @@ GET /agenda/clientes?celular=5511999998888      # número do remetente no WhatsA
 
 1. **Serviço** — `GET /agenda/servicos`. Ligue a fala do cliente ("corte e barba") a `descricaoAgenda` ("Cabelo adulto + barba"). Os nomes no cadastro são inconsistentes (maiúsculas, "Ttratamento"): compare sem diferenciar maiúsculas e acentos. Na dúvida, mostre as opções.
 2. **Barbeiro** — `GET /servicos/profissionais?idServico=…`, sem o `ZZ TESTE…`. Se o cliente não tiver preferência, considere todos.
-3. **Data** — interprete "amanhã", "sábado" etc. no fuso de São Paulo e confira com o funcionamento (`/agenda/configuracao`).
+3. **Data** — interprete "amanhã", "sábado" etc. no fuso de São Paulo ; a grade de `horarios-livres` decide o que se marca (desde 16/12/2026 o horário da loja é o fixo de `handoff.funcionamento`, só informativo).
 4. **Horários** — `GET /agenda/horarios-livres` para cada barbeiro elegível. Ofereça poucas opções (ex.: 3 a 5) perto do que o cliente pediu. `horarios: []` = dia lotado: sugira o dia seguinte. `400` = loja fechada ou fora do prazo: explique e sugira outra data.
 5. **Pacote** — `GET /agenda/pacotes?idCliente=…&idServico=…`. Se vier seção, use a **primeira** (`secoes[0].idClienteItemPacote`) e avise o cliente que vai abater do pacote.
 6. **Confirmação explícita** — resuma serviço, barbeiro, dia, hora e valor (ou "abatido do pacote") e espere o "sim". Desde 2026-12-04 o toque do cliente em um horário da lista dispensa este passo (o agendamento sai na mesma resposta, com esses dados na mensagem de agendado); escolha digitada e cliente que já tem agendamento no mesmo dia ou nos 3 dias seguintes seguem com o resumo. Cliente sem cadastro (2026-12-07): o toque vale depois do cadastro, sem resumo.

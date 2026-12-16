@@ -2135,7 +2135,7 @@ Decisões do owner de 10/12 à noite ("sigo as recomendações": itens 11 a 17 e
 - **"Outro dia com ele" busca sozinho** (item 13, `outro-dia-busca-proximos`): no toque, `horarios_livres` procura em código, num estágio só, os próximos dias de funcionamento do mesmo barbeiro (`graces.outro_dia_dias`, 6; `bvgProximosDias`) e mostra o primeiro com horário.
 - **Cadastro em número antigo transfere no primeiro turno** (item 14, `ja-cliente-transfere-com-numero`): `ja_cliente` com a prova da fala (`numero_antigo`, derivada de `texto_cliente` no `bvGNormalizar`: telefone com DDD diferente deste WhatsApp, ou "não uso mais o número do cadastro" / "só uso este") transfere na primeira chamada (registro `encaminhar_equipe|ja_cliente|numero_antigo`); sem a prova, segue o pedido do número (R80).
 - **Janela de 30 s só para o cumprimento sozinho** (item 15, `janela-maior-so-cumprimento`): a rajada que abre a espera só com um cumprimento (`bvSoSaudacao`) espera `buffer.janela_saudacao_s` (30); o resto segue em 15 s, com o teto de 60 s; `execucao.timeout_s` passou a 335.
-- **Transferência com a loja fechada** (item 16, `transferencia-loja-fechada`): o texto é `textos.encaminhar_equipe` mais `encaminhar_aberta` ou `encaminhar_fechada` ("A equipe te responde assim que a loja abrir."), por `handoff.funcionamento` e pelos feriados de `convite.dias_sem_envio` (`bvMLojaAberta`); o eco das duas variantes é reconhecido como do agente (`bvEquipe`). O vigia só encerra ou reavisa com a loja aberta agora e no início do prazo. `handoff.funcionamento` é a segunda fonte do horário: mudou na Graces, mude aqui.
+- **Transferência com a loja fechada** (item 16, `transferencia-loja-fechada`): o texto é `textos.encaminhar_equipe` mais `encaminhar_aberta` ou `encaminhar_fechada` ("A equipe te responde assim que a loja abrir."), por `handoff.funcionamento` e pelos feriados de `convite.dias_sem_envio` (`bvMLojaAberta`); o eco das duas variantes é reconhecido como do agente (`bvEquipe`). O vigia só encerra ou reavisa com a loja aberta agora e no início do prazo. Desde 16/12, `handoff.funcionamento` é a fonte única do horário da loja, fixado pelo owner (seção de 16/12).
 - **Lembrete da série do balcão e convite sem o 9** (item 17, `conciliacao-serie-e-telefone`): a migração 0022 troca a chave das pendentes para `(graces_agendamento_id, tipo, inicio)`; cada ocorrência da série ganha lembrete, e o convite acha o contato de 12 dígitos por `bvMCelular`. Aplicar a 0022 antes do deploy, fora do horário de atendimento (o código anterior falha com o índice novo; ver `docs/infra.md`).
 - **Observabilidade** (item 19, `observabilidade-1012`): o `bv-vigia` apaga `falhas_agente` com mais de 90 dias; o `bv-alerta` avisa o lembrete de 1 h que não saiu (`lembrete_hora`); o vigia externo do n8n (`config/vps/barbearia-vigia-n8n.sh` e `.cron`) é instalado pelo owner no servidor.
 - **"Nós dois" e "o amigo dele" são duas pessoas** (D9, `duas-pessoas-nos-dois`): a prova `cita_duas_pessoas` passa a contar "nós N" e o par com amigo, primo, irmão ou colega "dele"; "nós dois vamos pensar" liga a prova, que só orienta, sem escrita (R83).
@@ -2386,6 +2386,20 @@ A liberação sai com o resumo e o aviso de que ele já tem horário no dia, nun
 **Deploy.** Não há migração. O script publica o `bv-graces` antes do `entregar-rajada`, a ordem que a F2 e a F3 pedem. Nos segundos entre os dois, o `bv-graces` novo ainda não recebe `idade_dita` nos `sinais`: uma busca de serviço de faixa de idade sai como `idade_nao_dita` e o agente pergunta a idade, sem escrita nem outro efeito.
 
 **Medição (TESTE, 15/12).** Harness da F5 (caso e variante com duração): 6/6 antes e 6/6 depois do ajuste da faixa dita, sem a barreira precisar segurar busca. Depois do ajuste, os roteiros de idade passaram: R18, R61, R63–R66 e R83 em duas rodadas, R6 em uma.
+
+## 16/12: horário de funcionamento fixo, fora da Graces (decisão do owner)
+
+Na resposta à análise de transferências de 16/12, o owner fixou o horário da loja: "esse valor de funcionamento não deve vir da Graces [...]. Para efeito de agendamento, considerar os horários da Graces."
+
+- **Horário fixo**, em `handoff.funcionamento` ("1" = segunda … "7" = domingo), nos dois ambientes:
+  - segunda: 12:00–21:00;
+  - terça a sexta: 09:20–21:00;
+  - sábado: 09:20–19:00;
+  - domingo: 09:20–15:00.
+- **Uma fonte só.** A ferramenta `funcionamento` responde direto dessa config, sem `GET /agenda/configuracao`. A mesma config decide o texto da transferência com a loja fechada (`bvMLojaAberta`) e quando o vigia encerra. A avaliadora da suíte (K4) também lê o horário dela.
+- **Para agendar, nada muda.** `horarios_livres` e `bvgLivre` seguem a grade da Graces.
+- **Risco conhecido:** um horário da grade fora do horário fixo é oferecido mesmo assim. Em 16/12, só lendo, a Graces oferecia no domingo 20/12 o Pedro Henrique às 08:40 e o Rodrigo até 16:40, para corte adulto. A correção é na jornada do barbeiro na Graces.
+- **Deploy:** sem migração. Mudam a config e o código do `bv-graces` e do `entregar-rajada`.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 

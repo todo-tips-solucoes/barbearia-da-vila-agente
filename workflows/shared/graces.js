@@ -1122,8 +1122,12 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // o pedido resumido vai na resposta ao cliente (a equipe le a conversa), nunca no registro
       if (mot === 'duas_pessoas') enc.final.resultado.orientacao = 'a conversa foi transferida para a equipe, que continua por aqui: responda com uma frase que resume o pedido (o serviço de cada pessoa e o dia e o horário que o cliente disse, sem nome de barbeiro e sem perguntar o que falta) e depois o texto de encaminhamento (texto), sem outro contato';
       return enc;
-    case 'funcionamento': // horario da loja por dia da semana (graces-api/03 GET /agenda/configuracao), so leitura
-      return chamar([{ m: 'GET', path: '/agenda/configuracao' }]);
+    case 'funcionamento': { // owner, 16/12: o horario da loja e o fixo de handoff.funcionamento ('1' = segunda), sem chamada a Graces
+      const f = (cfg.handoff && cfg.handoff.funcionamento) || {};
+      const hs = ['1', '2', '3', '4', '5', '6', '7'].filter((d) => Array.isArray(f[d]) && f[d].length === 2)
+        .map((d) => { const s = BV_SEMANA[Number(d) % 7]; return { dia: s[0].toUpperCase() + s.slice(1), abre: String(f[d][0]), fecha: String(f[d][1]) }; });
+      return bvgFim({ ok: true, horarios: hs, orientacao: hs.length ? 'este é o horário de funcionamento da loja; os horários para marcar vêm de horarios_livres: não use este horário para recusar nem comentar um horário pedido, chame horarios_livres e ofereça o que ele devolver. Dia fora da lista: diga que não tem essa informação e ofereça passar para a equipe' : 'sem horário de funcionamento; ofereça passar para a equipe' });
+    }
     case 'meus_agendamentos':
       // Sem cliente na sessao: identifica pelo telefone neste passo (poupa uma rodada do modelo, R8)
       if (!idCliente && !ctx.pedido.cliente_sem_cadastro) return chamar([bvgReqCelular(i.telefone)], { etapa: 'ident' });
@@ -1978,11 +1982,6 @@ function bvgPassoUm(st, resps0, cfg) {
       const um = soUm && !meta.habitual ? { barbeiro: { idProfissional: soUm.idProfissional, apelido: soUm.apelido }, barbeiro_ag: meta.agId || null } : {};
       if (decisao) res.opcoes = decisao.itens.map((x) => ({ id: x.id, rotulo: x.rotulo }));
       return bvgFim(res, { opcoes: decisao || of, pedido: { servico: s, ...um, busca: bvgBusca(i, of.itens.length, { livre: exato ? String(exato.id) : null, hora: !!(meta.hora || meta.aPartir), outros: !!meta.sem || horas.length > perto.itens.length }) } }); // colado de fora do pedido: o cliente escolhe (nao vai ao resumo no turno)
-    }
-    case 'funcionamento': {
-      const hs = (r0.body && Array.isArray(r0.body.horarios) ? r0.body.horarios : []).filter((h) => h && h.dia)
-        .map((h) => ({ dia: String(h.dia), abre: String(h.horaInicio || ''), fecha: String(h.horaFim || '') }));
-      return bvgFim({ ok: true, horarios: hs, orientacao: hs.length ? 'dia fora da lista: diga que não tem essa informação e ofereça passar para a equipe' : 'sem horário de funcionamento; ofereça passar para a equipe' });
     }
     case 'meus_agendamentos': {
       if (meta.etapa === 'ident') { // 0 ou varios cadastros: devolve a propria identificacao (pedir nome | escolher_cliente)

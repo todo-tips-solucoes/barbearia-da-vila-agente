@@ -2861,7 +2861,7 @@
     {
       "parameters": {
         "name": "funcionamento",
-        "description": "Horário de funcionamento da loja por dia da semana, vindo da agenda.",
+        "description": "Horário de funcionamento da loja por dia da semana (para marcar, use horarios_livres).",
         "source": "database",
         "workflowId": {
           "__rl": true,
