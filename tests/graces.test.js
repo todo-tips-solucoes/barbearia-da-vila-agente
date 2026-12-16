@@ -232,13 +232,24 @@ assert.equal(g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_barbeiro
   assert.match(fala([{ idProfissional: 'b1', apelido: 'Rodrigo' }]), /Kiel, que o cliente escolheu, não faz/);
 }
 
-// funcionamento (suite-validacao R3): so leitura de /agenda/configuracao, sem cliente identificado; dia fora da lista vira contato da loja.
-p = g.bvGPlano(entrada({ operacao: 'funcionamento' }), ctxOp({}, {}), cfg);
-assert.deepEqual(p.reqs, [{ m: 'GET', path: '/agenda/configuracao' }]);
-r = g.bvGPasso(p.st, [ok({ prazoMinimoAntecedencia: 0, horarios: [{ dia: 'Domingo', horaInicio: '08:00', horaFim: '16:00' }, null] })], cfg).final;
-assert.deepEqual(r.resultado.horarios, [{ dia: 'Domingo', abre: '08:00', fecha: '16:00' }]);
-assert.match(g.bvGPasso(p.st, [ok({})], cfg).final.resultado.orientacao, /ofereça passar para a equipe/);
-assert.equal(g.bvGPasso(p.st, [resp(500, {})], cfg).final.resultado.ok, false);
+// funcionamento (suite-validacao R3; owner, 16/12): o horario fixo da loja, de handoff.funcionamento, sem chamada a Graces (para marcar
+// vale a grade de horarios_livres); config vazia ou malformada: oferecer a equipe.
+{
+  const dono = [['Segunda-feira', '12:00', '21:00'], ['Terça-feira', '09:20', '21:00'], ['Quarta-feira', '09:20', '21:00'], ['Quinta-feira', '09:20', '21:00'],
+    ['Sexta-feira', '09:20', '21:00'], ['Sábado', '09:20', '19:00'], ['Domingo', '09:20', '15:00']].map(([dia, abre, fecha]) => ({ dia, abre, fecha }));
+  for (const amb of ['producao', 'integracao']) {
+    const f = g.bvGPlano(entrada({ operacao: 'funcionamento' }), ctxOp({}, {}), { ...cfg, handoff: { funcionamento: require(`../config/ambientes/${amb}.json`).handoff.funcionamento } });
+    assert.equal(f.reqs, undefined, amb); // nenhum request
+    assert.deepEqual(f.final.resultado.horarios, dono, amb);
+    assert.match(f.final.resultado.orientacao, /horário de funcionamento da loja; os horários para marcar vêm de horarios_livres/);
+  }
+  for (const c of [cfg, { ...cfg, handoff: { funcionamento: {} } }, { ...cfg, handoff: { funcionamento: { 1: ['12:00'], 2: 'x' } } }]) {
+    const v = g.bvGPlano(entrada({ operacao: 'funcionamento' }), ctxOp({}, {}), c);
+    assert.equal(v.reqs, undefined);
+    assert.deepEqual(v.final.resultado.horarios, []);
+    assert.equal(v.final.resultado.orientacao, 'sem horário de funcionamento; ofereça passar para a equipe');
+  }
+}
 
 // meus_agendamentos: usa so pedido.idCliente (FR-020); nunca /agenda/completa.
 assert.equal(g.bvGPlano(entrada({ operacao: 'meus_agendamentos' }), ctxOp({}, { cliente_sem_cadastro: true }), cfg).final.resultado.code, 'cliente_nao_identificado');

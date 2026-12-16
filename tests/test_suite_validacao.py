@@ -511,15 +511,20 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
     def test_referencia_tem_barbeiros_teste_funcionamento_e_loja(self):
         T = sv.sa.TESTE_ID
         resp = {"/agenda/servicos?texto=": [{"descricaoAgenda": "corte adulto", "valorPadrao": 85, "idServico": "s1"}],
-                "/servicos/profissionais?idServico=s1": [{"idProfissional": "p1", "apelido": "Kiel"}, {"idProfissional": T, "apelido": "ZZ X "}],
-                "/agenda/configuracao": {"horarios": [{"dia": "Domingo", "horaInicio": "08:00", "horaFim": "16:00"}]}}
-        r = sv.referencia_graces(resp.__getitem__)
+                "/servicos/profissionais?idServico=s1": [{"idProfissional": "p1", "apelido": "Kiel"}, {"idProfissional": T, "apelido": "ZZ X "}]}
+        pedidos = []
+        r = sv.referencia_graces(lambda c: pedidos.append(c) or resp[c])
         self.assertIn("Barbeiros reais que o agente oferece: Kiel", r)
         self.assertIn("nunca pode aparecer ao cliente): ZZ X", r)
         self.assertIn("transferido ao atendimento humano): Jayme (apelidos: Jaime, Jaimão, Jaimao)", r)  # R60: a avaliadora sabe que Jaime e ele
-        self.assertIn("Domingo", r)
+        # owner, 16/12: o funcionamento e o fixo da config (domingo 09:20-15:00), nunca lido da Graces
+        func = '"7": ["09:20", "15:00"]'
+        self.assertIn(func, r)
+        self.assertNotIn("/agenda/configuracao", pedidos)
         self.assertIn("Loja:", r)
-        self.assertIn("Loja:", sv.referencia_graces(lambda c: (_ for _ in ()).throw(OSError())))  # sem Graces: so a loja
+        sem = sv.referencia_graces(lambda c: (_ for _ in ()).throw(OSError()))  # sem Graces: a loja e o funcionamento
+        self.assertIn("Loja:", sem)
+        self.assertIn(func, sem)
         resp2 = {**resp, "/agenda/servicos?texto=": [{"descricaoAgenda": "corte adulto", "valorPadrao": 85, "idServico": "s1"}]}
         get = lambda c: {"horarios": ["17:20"]} if c.startswith("/agenda/horarios-livres?idServico=s1&idProfissional=p1&") else resp2[c]
         self.assertRegex(sv.referencia_graces(get), r'Horarios livres em \d{4}-\d{2}-\d{2} para corte adulto \(so este dia[^)]*\): \{"Kiel": \["17:20"\]\}')

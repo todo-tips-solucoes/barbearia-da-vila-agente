@@ -897,7 +897,7 @@ def inicios_livres(grade, ocup):
 
 
 def referencia_graces(get=None):
-    """Fonte do K4/K6 da avaliadora (so leitura na Graces): servicos e precos, barbeiros reais, o nome do barbeiro de teste, funcionamento e a config loja."""
+    """Fonte do K4/K6 da avaliadora (so leitura na Graces): servicos e precos, barbeiros reais, o nome do barbeiro de teste; da config, funcionamento e loja."""
     get = get or sa.graces_get
     partes = []
     try:
@@ -951,10 +951,9 @@ def referencia_graces(get=None):
     except Exception:  # noqa: BLE001
         pass
     partes.append("Cliente sem cadastro (roteiros sem agenda, contato simulado): duvidas e horarios livres saem sem cadastro; o cadastro (nome completo, data de nascimento e como conheceu) so e pedido na hora de marcar um horario (quem pede um barbeiro que so a equipe agenda e transferido sem cadastro, a equipe cadastra; quem diz que ja e cliente segue a regra do numero do cadastro antes); o cadastro no TESTE nao vai a Graces")
-    try:
-        partes.append("Funcionamento: " + json.dumps(get("/agenda/configuracao").get("horarios"), ensure_ascii=False))
-    except Exception:  # noqa: BLE001
-        pass
+    # owner, 16/12: o horario da loja e o fixo da config, nao o da Graces; para marcar vale a grade de horarios-livres
+    partes.append("Funcionamento da loja (fixo; 1 = segunda ... 7 = domingo, [abre, fecha]; os horarios para marcar sao os da grade da Graces): "
+                  + json.dumps(sa.CFG["handoff"]["funcionamento"], ensure_ascii=False))
     partes.append("A lista de servicos vem com os mais pedidos primeiro (config, medido na agenda): " + ", ".join(sa.CFG["graces"].get("servicos_destaque", [])) + ". Dizer que sao os mais pedidos e correto.")
     partes.append("Loja: " + json.dumps(sa.CFG["loja"], ensure_ascii=False))
     return "\n".join(partes)[:8000]
