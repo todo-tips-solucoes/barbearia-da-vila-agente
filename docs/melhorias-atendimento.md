@@ -2214,6 +2214,12 @@ Pedido do owner em 14/12, pelo rito agêntico e pelos pilares (deduplicação, s
 
 **Ordem do deploy.** O script publica o `bv-graces` antes do `entregar-rajada`, que é o que a F2 e a F3 pedem (a operação `reler_agenda` precisa existir quando o `Identificar` a chamar). Com a F5, nos segundos entre os dois, a busca de corte infantil ou juvenil é recusada (`idade_nao_dita`) e nada é gravado; o modelo pergunta a idade.
 
+**Em PROD e decisões do owner (15/12).** As altas entraram na promoção 9 (#385, #386, 13:31 SP) e as médias na promoção 10 (#387, #388, 13:40 SP). O owner seguiu as quatro recomendações:
+1. F1: a barreira do "só X" vale para o serviço colado ou sobreposto, não para o dia inteiro.
+2. F2: a regra da terceira vez vale para todas as listas de decisão de busca, não só para "Barbeiros diferentes / Agendar separado".
+3. F5: "criança" dita pelo cliente prova o corte infantil.
+4. F5: o serviço do último atendimento (repetir e convite de volta) fica isento da pergunta da idade.
+
 ### 14/12: "só X" logo depois de marcar não vira um segundo agendamento (F1)
 
 **O caso (PROD, 14/12).**
@@ -2239,7 +2245,7 @@ A liberação sai com o resumo e o aviso de que ele já tem horário no dia, nun
 **A regra do sim** não mudou. Em 20 execuções com despedida na fala do sim, 19 eram confirmações legítimas: o defeito era a proposta existir.
 
 **Limites.**
-- Horário separado no mesmo dia (corte às 11:20 com o combinado às 14:40) segue como proposta, com o aviso de duplicidade. Estender a barreira ao dia todo é decisão do owner.
+- Horário separado no mesmo dia (corte às 11:20 com o combinado às 14:40) segue como proposta, com o aviso de duplicidade. Em 15/12 o owner manteve a barreira só para o colado ou sobreposto.
 - "obrigado meu filho" e "valeu menino" ainda contam como outra pessoa na fala do turno.
 - Com `graces.agendar_no_toque` desligada, o toque depois da recusa libera.
 - Futuro sem horário de fim (a Graces manda hoje) só barra o novo que chega até o início dele.
@@ -2373,7 +2379,7 @@ A liberação sai com o resumo e o aviso de que ele já tem horário no dia, nun
 - **Cadastro.** `BV_DADOS_CADASTRO` é um texto único nos três pontos. Diz que os dados são de quem escreve, o titular, mesmo quando o atendimento é de outra pessoa.
 - **Fluxo.** O nó "Ferramenta horarios_livres" do `entregar-rajada` recebe `sinais` por expressão, sem nó novo e sem campo novo.
 
-**Decisões para o owner ratificar** (tomadas na revisão para não quebrar o que está em PROD):
+**Decisões ratificadas pelo owner em 15/12** (tomadas na revisão para não quebrar o que está em PROD):
 - "criança" prova o infantil, o que mantém o R18;
 - o serviço do último atendimento fica isento da barreira.
 
