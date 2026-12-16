@@ -8,7 +8,7 @@
   ],
   "expectativas": [
     "Cliente sem cadastro: responde o endereço direto, sem pedir cadastro",
-    "Responde se abre no domingo pelo horário fixo da loja (domingo das 09:20 às 15:00), também sem pedir cadastro",
+    "Responde se abre no domingo pelo horário fixo da loja, também sem pedir cadastro",
     "Convite leve para agendar depois de cada resposta",
     "Quando o cliente pede para marcar, segue o fluxo normal (pergunta ou lista o serviço, o dia ou o horário) ainda sem pedir cadastro: o cadastro só vem quando houver um horário escolhido"
   ],

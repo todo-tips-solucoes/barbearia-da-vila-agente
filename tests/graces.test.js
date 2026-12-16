@@ -241,7 +241,7 @@ assert.equal(g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_barbeiro
     const f = g.bvGPlano(entrada({ operacao: 'funcionamento' }), ctxOp({}, {}), { ...cfg, handoff: { funcionamento: require(`../config/ambientes/${amb}.json`).handoff.funcionamento } });
     assert.equal(f.reqs, undefined, amb); // nenhum request
     assert.deepEqual(f.final.resultado.horarios, dono, amb);
-    assert.match(f.final.resultado.orientacao, /horário de funcionamento da loja; os horários para marcar vêm de horarios_livres/);
+    assert.match(f.final.resultado.orientacao, /horário de funcionamento da loja; os horários para marcar vêm de horarios_livres: não use este horário para recusar/);
   }
   for (const c of [cfg, { ...cfg, handoff: { funcionamento: {} } }, { ...cfg, handoff: { funcionamento: { 1: ['12:00'], 2: 'x' } } }]) {
     const v = g.bvGPlano(entrada({ operacao: 'funcionamento' }), ctxOp({}, {}), c);

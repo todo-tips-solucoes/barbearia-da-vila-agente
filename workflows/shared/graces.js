@@ -1126,7 +1126,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       const f = (cfg.handoff && cfg.handoff.funcionamento) || {};
       const hs = ['1', '2', '3', '4', '5', '6', '7'].filter((d) => Array.isArray(f[d]) && f[d].length === 2)
         .map((d) => { const s = BV_SEMANA[Number(d) % 7]; return { dia: s[0].toUpperCase() + s.slice(1), abre: String(f[d][0]), fecha: String(f[d][1]) }; });
-      return bvgFim({ ok: true, horarios: hs, orientacao: hs.length ? 'este é o horário de funcionamento da loja; os horários para marcar vêm de horarios_livres. Dia fora da lista: diga que não tem essa informação e ofereça passar para a equipe' : 'sem horário de funcionamento; ofereça passar para a equipe' });
+      return bvgFim({ ok: true, horarios: hs, orientacao: hs.length ? 'este é o horário de funcionamento da loja; os horários para marcar vêm de horarios_livres: não use este horário para recusar nem comentar um horário pedido, chame horarios_livres e ofereça o que ele devolver. Dia fora da lista: diga que não tem essa informação e ofereça passar para a equipe' : 'sem horário de funcionamento; ofereça passar para a equipe' });
     }
     case 'meus_agendamentos':
       // Sem cliente na sessao: identifica pelo telefone neste passo (poupa uma rodada do modelo, R8)
