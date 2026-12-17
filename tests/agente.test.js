@@ -352,7 +352,8 @@ console.log('agente.test.js jayme ok');
   assert.match(p, /também quando ele não tem cadastro: não peça o cadastro nem dado nenhum/);
   assert.match(p, /Nunca prometa verificar, buscar ou consultar horário com eles\./);
   assert.doesNotMatch(p, /faça o cadastro antes|para a equipe atender/);
-  assert.match(p, /O nome dito só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário com ele\./);
+  assert.match(p, /O nome dito só para chamar alguém, como no cumprimento de quem confirma presença ou pergunta do horário que já tem, não é pedido de horário com ele\./); // 289 (16/12)
+  assert.match(p, /\(um serviço em reais ao lado de outro abatido é avulso: não transfira, salvo se o cliente disser que esse serviço também é do pacote\)/); // 296 (16/12)
   assert.doesNotMatch(a.bvBarbeiroHumano.toString() + a.bvRegraBarbeiros.toString(), /jaim|jaym/i);
   // 175066: o chamamento de quem confirma presenca nao e pedido de equipe nem de pessoa (nenhum atalho pela fala do cliente)
   const voc = 'Jaimão, bom dia, confirma meu horário';
