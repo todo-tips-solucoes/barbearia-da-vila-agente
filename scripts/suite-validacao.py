@@ -442,43 +442,59 @@ def cliente_equipe(ex, n, modo, parar):
           [sa.CFG["textos"]["convite"].replace("{nome}", "Teste").replace("{pacote}", "")])
 
 
-SEM_HORARIO = "$sem_horario"  # R90 (D5): o barbeiro de costume da semente e escolhido na hora (sem_horario_de_manha)
+SEM_HORARIO = "$sem_horario"  # R90 (D5): o barbeiro de costume da semente e escolhido na hora (sem_horario_a_tarde)
 
 
-def semente_ultimo(lit):
+def servico_ult(s):
+    """O servico do catalogo da Graces como o identificar_cliente o grava em pedido.ultimo."""
+    return {"idServico": s["idServico"], "nome": s["descricaoAgenda"], "preco": s.get("valorPadrao"), "minutos": s.get("tempoPadrao"), "opcao_id": "ult"}
+
+
+def semente_ultimo(lit, sem_costume=None):
     """17/12: o pedido.ultimo literal do roteiro ({rank, servico | servicos, barbeiro, idade}, como o graces.js grava) completado pela Graces,
-    so com leitura: o servico com o preco e os minutos dela, os apelidos e o SEM_HORARIO. -> (ultimo, {idProfissional: apelido})."""
+    so com leitura: o servico com o preco e os minutos dela, os apelidos e o SEM_HORARIO. sem_costume = idServico que ninguem do ranking
+    faz e outro barbeiro real faz (R92), conferido aqui. -> (ultimo, {idProfissional: apelido})."""
     cat = sa.graces_get("/agenda/servicos?texto=")
-    adulto = next(x for x in cat if str(x.get("descricaoAgenda", "")).strip().lower() == "corte adulto")
+    adulto = next(x for x in cat if str(x.get("descricaoAgenda", "")).strip().casefold() == "corte adulto")
     fora = {h["id"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])} | {sa.TESTE_ID}
     txt = json.dumps(lit)
     if any(i in txt for i in fora):  # clausula petrea: nem o barbeiro que so a equipe agenda nem o de teste entram na semente
         raise ValueError("semente do ultimo atendimento com barbeiro que o agente nunca oferece")
-    ps = [p for p in sa.graces_get("/servicos/profissionais?" + urllib.parse.urlencode({"idServico": adulto["idServico"]})) if p.get("idProfissional") not in fora]
+    quem = lambda sid: [p for p in sa.graces_get("/servicos/profissionais?" + urllib.parse.urlencode({"idServico": sid})) if p.get("idProfissional") not in fora]  # noqa: E731
+    ps = quem(adulto["idServico"])
     nomes = {p["idProfissional"]: str(p.get("apelido", "")).strip() for p in ps}
-    u = json.loads(txt.replace(SEM_HORARIO, sem_horario_de_manha(adulto, ps)) if SEM_HORARIO in txt else txt)
+    u = json.loads(txt.replace(SEM_HORARIO, sem_horario_a_tarde(adulto, ps)) if SEM_HORARIO in txt else txt)
+    rank = u["rank"] + (u.get("idade") or {}).get("rank", [])
+    if [i for i in rank if i not in nomes]:  # barbeiro que saiu da loja: a semente ficaria errada calada
+        raise InfraTurno("preparo: barbeiro do ranking da semente fora da Graces")
+    if sem_costume and (not (faz := {p["idProfissional"] for p in quem(sem_costume)}) or faz & set(u["rank"])):
+        raise InfraTurno("preparo: o servico do roteiro passou a ser feito por alguem do ranking, ou por ninguem")
     if u.get("servico"):
-        s = next(x for x in cat if x.get("idServico") == u["servico"]["idServico"])
-        u["servico"] = {"idServico": s["idServico"], "nome": s["descricaoAgenda"], "preco": s.get("valorPadrao"), "minutos": s.get("tempoPadrao"), "opcao_id": "ult"}
+        u["servico"] = servico_ult(next(x for x in cat if x.get("idServico") == u["servico"]["idServico"]))
     for b in (u.get("barbeiro"), (u.get("idade") or {}).get("barbeiro")):
         if b:
             b["apelido"] = nomes.get(b["idProfissional"], b.get("apelido", ""))
     return u, nomes
 
 
-def sem_horario_de_manha(servico, ps):
-    """R90 (D5): o 1o barbeiro real sem inicio livre amanha de manha (antes das 12:00, o BVG_PERIODOS de agente.js) enquanto outro tem,
-    pelos inicios que o agente oferece (inicios_livres); so leitura. Sem esse par o roteiro sai em erro_infra e roda outro dia."""
-    def manha(p):
+def sem_horario_a_tarde(servico, ps):
+    """R90 (D5): o 1o barbeiro real sem inicio livre amanha a tarde (o periodo do BVG_PERIODOS de agente.js; a loja abre a tarde todo dia)
+    enquanto outro tem, pelos inicios que o agente oferece (inicios_livres); so leitura. Sem esse par o roteiro sai em erro_infra e roda outro dia."""
+    js = "process.stdout.write(JSON.stringify(require(process.argv[1]).BVG_PERIODOS.tarde))"
+    ini, fim = json.loads(subprocess.run(["node", "-e", js, os.path.join(RAIZ, "workflows", "shared", "agente.js")], capture_output=True, text=True, timeout=30, check=True).stdout)
+
+    def tarde(p):
         qs = urllib.parse.urlencode({"idServico": servico["idServico"], "idProfissional": p["idProfissional"], "data": amanha_sp()})
         try:
             ocup = sa.graces_get(f"/agenda/horarios?{qs}")
         except Exception:  # noqa: BLE001 - sem ocupacoes vale so a grade, como no agente
             ocup = None
-        return [h for h in inicios_livres(sa.graces_get(f"/agenda/horarios-livres?{qs}"), ocup) if h < "12:00"]
-    sem = [p["idProfissional"] for p in ps if not manha(p)]
+        return [h for h in inicios_livres(sa.graces_get(f"/agenda/horarios-livres?{qs}"), ocup) if ini <= h < fim]
+    sem = [p["idProfissional"] for p in ps if not tarde(p)]
     if not sem or len(sem) == len(ps):
-        raise InfraTurno("preparo: nenhum barbeiro real sem horario amanha de manha enquanto outro tem (D5); rode o roteiro outro dia")
+        raise InfraTurno("preparo: nenhum barbeiro real sem horario amanha a tarde enquanto outro tem (D5); rode o roteiro outro dia")
+    if str(uuid.UUID(sem[0])) != sem[0]:  # o id entra no texto da semente: so um UUID canonico
+        raise ValueError("idProfissional da Graces fora do formato UUID")
     return sem[0]
 
 
@@ -501,11 +517,11 @@ def cliente_limpo(ex, n, modo, parar):
         fora = {h["id"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])} | {sa.TESTE_ID}
         b = next(x for x in sa.graces_get(f"/servicos/profissionais?idServico={s['idServico']}") if x.get("idProfissional") not in fora)
         apelido = str(b.get("apelido", "")).strip()
-        pedido["ultimo"] = {"servico": {"idServico": s["idServico"], "nome": s["descricaoAgenda"], "preco": s.get("valorPadrao"), "minutos": s.get("tempoPadrao"), "opcao_id": "ult"},
+        pedido["ultimo"] = {"servico": servico_ult(s),
                             "barbeiro": {"idProfissional": b["idProfissional"], "apelido": apelido}}
         fato += f"; o ultimo atendimento dele foi {s['descricaoAgenda']} e o barbeiro de costume dele e {apelido} (fato: neste roteiro vale no lugar do ultimo atendimento da referencia)"
     if isinstance(modo, dict):
-        pedido["ultimo"], nomes = semente_ultimo(modo["ultimo"])
+        pedido["ultimo"], nomes = semente_ultimo(modo["ultimo"], modo.get("sem_costume"))
         fato += "; " + descrever_ultimo(pedido["ultimo"], nomes) + " (fato: neste roteiro vale no lugar do ultimo atendimento da referencia)"
     sa.semear(n, pedido)
     passo(ex, "Sistema", fato)
@@ -997,7 +1013,8 @@ def referencia_graces(get=None):
         return b
     try:  # 17/12: o ultimo atendimento e o barbeiro de costume como o agente os calcula (o proprio graces.js), uma leitura so do historico
         ult = costume_do_agente(lendo)["ultimo"] or {}
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 - sem o costume a avaliadora fica sem a linha; o tipo do erro fica no stderr
+        print(f"referencia: o condutor do barbeiro de costume falhou ({type(e).__name__})", file=sys.stderr)
         ult = {}
     nomes = {x["idProfissional"]: str(x.get("apelido") or x.get("profissional") or "").strip() for b in lidos.values() if isinstance(b, list) for x in b if isinstance(x, dict) and x.get("idProfissional")}
     hist = [x for x in lidos.get("/agenda/historico") or [] if isinstance(x, dict) and x.get("idServico")]
@@ -1005,7 +1022,7 @@ def referencia_graces(get=None):
         amanha = amanha_sp()
         # sem os "2a vez": a referencia trazia "Corte Infantil 2º vez" no lugar do infantil normal e a avaliadora reprovava o R18 (2026-11-16)
         base = [x for x in ss if re.search(r"^corte adulto$|infantil", str(x.get("descricaoAgenda", "")), re.I) and not re.search(r"2\s*[ªaºo°]?\s*vez", str(x.get("descricaoAgenda", "")), re.I)][:2]
-        base += [x for x in ss if (x.get("idServico") == (ult.get("servico") or {}).get("idServico") or str(x.get("descricaoAgenda", "")).strip() in (ult.get("servicos") or [])) and x not in base]  # R11 reprovou 3x (26/11): o agente propoe repetir o ultimo servico e fala do horario dele
+        base += [x for x in ss if (x.get("idServico") == (ult.get("servico") or {}).get("idServico") or str(x.get("descricaoAgenda", "")).strip().casefold() in {str(n).casefold() for n in ult.get("servicos") or []}) and x not in base]  # R11 reprovou 3x (26/11): o agente propoe repetir o ultimo servico e fala do horario dele
         for s in base:
             ps = [p for p in get(f"/servicos/profissionais?idServico={s['idServico']}") if p.get("idProfissional") not in humanos | {sa.TESTE_ID}]
             livres = {}

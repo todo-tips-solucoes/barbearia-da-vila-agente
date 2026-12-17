@@ -1,4 +1,4 @@
-import glob, shutil, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
+import glob, io, shutil, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
 from unittest import mock
 sys.path.insert(0, "scripts")
 _sp = importlib.util.spec_from_file_location("suite_validacao", "scripts/suite-validacao.py")
@@ -119,6 +119,7 @@ class Roteiros(unittest.TestCase):
             self.assertLessEqual(set(u.get("idade", {})), {"rank", "barbeiro", "humano"}, i)
         self.assertEqual([m[i]["referencia"][:60] for i in sementes], [m["R1"]["referencia"][:60]] * len(sementes))  # a linha Sistema vale, nao a referencia
         self.assertEqual(sementes["R89"]["idade"], {"rank": [], "humano": "Jayme"})
+        self.assertEqual(m["R92"]["falas"][0]["cliente_limpo"]["sem_costume"], "d3242c9e-7aed-49c3-aaab-9d0e43fa199a")  # DEPILACAO DE ORELHA, nao a generica
         self.assertEqual(m["R90"]["falas"][-1], {"tocar_texto": "Outro dia com"})  # D5: o item da lista (PR 2)
         for r in m.values():
             for p in r.get("proibido", []):
@@ -427,7 +428,7 @@ class ClienteLimpo(unittest.TestCase):  # owner, 04/12: o toque so agenda direto
         self.assertEqual([sv.cliente_da_agenda(r(m)) for m in ("sem_cadastro", "ultimo", True, None)],
                          [sv.sa.CFG["cadastro"]["cliente_teste_id"], sv.sa.LIMPO, sv.sa.LIMPO, sv.sa.PAULO])
 
-    def _graces(self, livres_manha=None):
+    def _graces(self, livres_tarde=None, orelha=()):
         """Graces falsa da semente (so GET): catalogo, quem faz corte adulto e, por barbeiro, os horarios livres de amanha."""
         ca = "046519b1-e111-44b4-8779-3e64366f9d8f"
         rod, kiel = "461af8a7-51ba-4206-bb7e-7555300f8317", "0a327f00-021a-457e-a236-ce7c4aea4c25"
@@ -438,8 +439,10 @@ class ClienteLimpo(unittest.TestCase):  # owner, 04/12: o toque so agenda direto
                 return [{"idServico": ca, "descricaoAgenda": "corte adulto", "valorPadrao": 90, "tempoPadrao": 40}]
             if u == f"/servicos/profissionais?idServico={ca}":
                 return ps
+            if u == f"/servicos/profissionais?idServico={self.ORELHA}":  # R92: quem faz o servico que ninguem do ranking faz
+                return [p for p in ps if p["idProfissional"] in orelha]
             if u.startswith("/agenda/horarios-livres?"):
-                return {"horarios": (livres_manha or {}).get(rod if rod in u else kiel, []), "minutos": 40}
+                return {"horarios": (livres_tarde or {}).get(rod if rod in u else kiel, []), "minutos": 40}
             if u.startswith("/agenda/horarios?"):
                 return {"horarios": []}
             raise AssertionError(u)
@@ -467,16 +470,30 @@ class ClienteLimpo(unittest.TestCase):  # owner, 04/12: o toque so agenda direto
                 sv.cliente_limpo(dict(turnos=[]), 521, {"ultimo": {"rank": [quem], "servico": {"idServico": ca}, "barbeiro": {"idProfissional": quem}}}, threading.Event())
             semear.assert_not_called()
 
-    def test_sem_horario_e_o_barbeiro_sem_manha_enquanto_outro_tem(self):  # R90 (D5): escolhido na hora, pelos inicios do agente
+    ORELHA = "d3242c9e-7aed-49c3-aaab-9d0e43fa199a"  # DEPILACAO DE ORELHA (R92)
+
+    def test_sem_horario_e_o_barbeiro_sem_tarde_enquanto_outro_tem(self):  # R90 (D5): escolhido na hora, pelos inicios do agente
         lit = {"rank": [sv.SEM_HORARIO], "servico": {"idServico": "046519b1-e111-44b4-8779-3e64366f9d8f"}, "barbeiro": {"idProfissional": sv.SEM_HORARIO, "apelido": ""}}
-        get, _, rod, kiel = self._graces({"461af8a7-51ba-4206-bb7e-7555300f8317": ["13:20"], "0a327f00-021a-457e-a236-ce7c4aea4c25": ["09:20", "14:00"]})
+        get, _, rod, kiel = self._graces({"461af8a7-51ba-4206-bb7e-7555300f8317": ["09:20", "18:40"], "0a327f00-021a-457e-a236-ce7c4aea4c25": ["09:20", "14:00"]})
         with mock.patch.object(sv.sa, "graces_get", side_effect=get):
             u, _ = sv.semente_ultimo(lit)
-        self.assertEqual((u["rank"], u["barbeiro"]), ([rod], {"idProfissional": rod, "apelido": "Rodrigo"}))
-        for manha in ({}, {rod: ["09:00"], kiel: ["10:20"]}):  # ninguem, ou todos com manha: o roteiro nao mede o D5 (erro_infra, roda outro dia)
-            get, *_ = self._graces(manha)
+        self.assertEqual((u["rank"], u["barbeiro"]), ([rod], {"idProfissional": rod, "apelido": "Rodrigo"}))  # 09:20 e 18:40 ficam fora da tarde
+        for tarde in ({}, {rod: ["12:00"], kiel: ["17:20"]}):  # ninguem, ou todos com tarde: o roteiro nao mede o D5 (erro_infra, roda outro dia)
+            get, *_ = self._graces(tarde)
             with mock.patch.object(sv.sa, "graces_get", side_effect=get), self.assertRaises(sv.InfraTurno):
                 sv.semente_ultimo(lit)
+
+    def test_semente_confere_ranking_e_servico_sem_costume_na_graces(self):  # revisao de 17/12: nada de semente errada calada
+        get, ca, rod, kiel = self._graces(orelha=("461af8a7-51ba-4206-bb7e-7555300f8317",))
+        lit = {"rank": [kiel], "servico": {"idServico": ca}, "barbeiro": {"idProfissional": kiel, "apelido": "Kiel"}}
+        with mock.patch.object(sv.sa, "graces_get", side_effect=get):
+            self.assertEqual(sv.semente_ultimo(lit, self.ORELHA)[0]["rank"], [kiel])  # so o Rodrigo faz: vale
+            for ruim, sem in (({**lit, "rank": [kiel, "a7ec6dd6-84ac-40e8-85df-2a89dfc2691f"]}, None), ({**lit, "rank": [rod]}, self.ORELHA)):
+                with self.assertRaises(sv.InfraTurno):  # quem saiu da loja no ranking; o do ranking passou a fazer o servico
+                    sv.semente_ultimo(ruim, sem)
+        get, *_ = self._graces()
+        with mock.patch.object(sv.sa, "graces_get", side_effect=get), self.assertRaises(sv.InfraTurno):
+            sv.semente_ultimo(lit, self.ORELHA)  # ninguem faz o servico
 
     def test_semear_recusa_o_delimitador_do_sql(self):  # S10: o JSON vai entre $j$ no SQL
         with mock.patch.object(sv.sa, "sql") as sql, self.assertRaises(ValueError):
@@ -644,9 +661,14 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         return get, vistos
 
     def test_regra_do_costume_nao_volta_ao_python(self):  # pilar de deduplicacao: uma fonte so, o graces.js (o espelho divergiu: defeito 8)
-        fonte = "".join(open(os.path.join("scripts", a), encoding="utf-8").read() for a in ("suite-validacao.py", "smoke-agente.py", "_smoke.py"))
-        for copia in ("visitas_do_historico", "barbeiros_de_costume", "servico_de_idade", "bvServicoDeIdade", "_IDADE", "ESPELHO", "dataAbertura", "idComanda"):
-            self.assertNotIn(copia, fonte)
+        for arq in glob.glob(os.path.join("scripts", "*.py")):
+            with open(arq, encoding="utf-8") as f:
+                fonte = f.read()
+            # a carga do convite le o regex de idade do proprio agente.js (nao o copia) e fica fora da referencia (arquitetura de 17/12)
+            lidos = ("bvServicoDeIdade", "_IDADE") if arq.endswith("gerar-carga-visitas.py") else ()
+            for copia in ("visitas_do_historico", "barbeiros_de_costume", "servico_de_idade", "bvServicoDeIdade", "_IDADE", "ESPELHO", "dataAbertura", "idComanda"):
+                if copia not in lidos:
+                    self.assertNotIn(copia, fonte, arq)
         self.assertIn("g.bvGPasso(", sv._CONDUTOR)
         self.assertIn("return bvGCfg;", sv._CONDUTOR)  # o cfg e o do agente (shared/config.js), nao montado aqui
 
@@ -662,10 +684,13 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
                 self.assertRaisesRegex(RuntimeError, "so GET"):
             sv.costume_do_agente(get)
         get.assert_not_called()
+        with mock.patch.object(sv, "_CONDUTOR", "process.exit(3)"), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertNotIn("Ultimo atendimento do cliente cadastrado", sv.referencia_graces(lambda c: []))
+        self.assertIn("condutor do barbeiro de costume falhou (CalledProcessError)", err.getvalue())  # a falha nao some calada
 
     def test_costume_sem_o_barbeiro_de_teste_salvo_no_telefone_liberado(self):  # S10: o testeLiberado sai do bvGCfg, pelo telefone
         get, _ = self._get([{**self._h(d, "ZZ X"), "idProfissional": sv.sa.TESTE_ID} for d in (20, 18)])
-        self.assertIsNone(sv.costume_do_agente(get)["ao_modelo"].get("barbeiro"))
+        self.assertIsNone(sv.costume_do_agente(get)["ao_modelo"])  # o de teste sai do historico: nao vira barbeiro de costume
         with mock.patch.dict(sv.sa.CFG["graces"], {"teste_contatos": [re.sub(r"\D", "", sv.sa.PAULO_TEL)]}):
             self.assertEqual(sv.costume_do_agente(get)["ao_modelo"]["barbeiro"], "ZZ X")
 
@@ -694,6 +719,8 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         r, livres = self._ref([self._h(20, "Pedro", self.CM), self._h(20, "Pedro"), self._h(18, "Pedro")])
         self.assertIn("servicos do ultimo corte: corte com maquina e corte adulto; o agente cita todos e pergunta se o cliente repete os mesmos", r)
         self.assertEqual(len(livres), 2)  # horarios dos dois servicos da visita, sem repetir o corte adulto
+        r, livres = self._ref([{**self._h(20, "Pedro", self.CM), "descricaoServico": "Corte Com Maquina"}, self._h(20, "Pedro"), self._h(18, "Pedro")])
+        self.assertEqual(len(livres), 2)  # revisao de 17/12: o nome do historico casa com o do catalogo sem a caixa (casefold)
 
     def test_referencia_nao_duplica_linha_nem_requisicao_para_corte_adulto(self):
         r, livres = self._ref([self._h(20, "Pedro")])

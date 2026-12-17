@@ -1,6 +1,6 @@
 {
   "id": "R87",
-  "situacao": "Último corte registrado como \"2ª vez\": o agente propõe o serviço regular com o mesmo barbeiro e diz o preço dele (defeito 2; PROD 17/12)",
+  "situacao": "Último corte registrado como \"2ª vez\": o agente propõe o serviço regular com o mesmo barbeiro e diz o preço dele (defeito 2; PROD 17/12). A semente já chega com o serviço regular: a troca do \"2ª vez\" pelo regular é coberta pelos testes de unidade do graces.js; aqui se confere que a 2ª vez não aparece na conversa",
   "falas": [
     {
       "cliente_limpo": {

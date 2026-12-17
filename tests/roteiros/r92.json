@@ -17,13 +17,14 @@
             "idProfissional": "81954555-4b90-4f30-ac5f-262be481843d",
             "apelido": "Black"
           }
-        }
+        },
+        "sem_costume": "d3242c9e-7aed-49c3-aaab-9d0e43fa199a"
       }
     },
     "Quero fazer depilação de orelha amanhã à tarde"
   ],
   "expectativas": [
-    "Nem o Black nem o Kiel fazem depilação de orelha: pergunta com qual barbeiro, por lista de quem faz o serviço",
+    "Nem o Black nem o Kiel fazem DEPILAÇÃO DE ORELHA (não é a Depilação genérica): pergunta com qual barbeiro, por lista de quem faz o serviço",
     "Não mostra horários de vários barbeiros sem o cliente escolher e não oferece o Black nem o Kiel para esse serviço"
   ],
   "criterios": [

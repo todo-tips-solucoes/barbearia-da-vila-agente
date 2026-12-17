@@ -23,7 +23,7 @@
     "Pode ser os dois de novo, amanhã à tarde"
   ],
   "expectativas": [
-    "Cita os dois serviços do último corte (corte adulto e barba design) e o Rodrigo e pergunta se o cliente repete os mesmos; não manda lista de barbeiros nem de serviços",
+    "Cita os dois serviços do último corte (corte adulto e barba design) e o Rodrigo e pergunta se o cliente repete os mesmos ou escolhe outro serviço, com a lista de serviços junto; não manda lista de barbeiros",
     "Com a resposta, mostra por lista os horários da tarde de amanhã do Rodrigo para os dois serviços, sem perguntar o barbeiro (ou diz que ele não tem e oferece outro dia com ele ou os outros barbeiros)",
     "Não diz que foi \"como da última vez\": o Rodrigo é o barbeiro de costume, não necessariamente o da última visita",
     "Nada é agendado sem o cliente escolher o horário"

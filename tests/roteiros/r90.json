@@ -19,13 +19,13 @@
         }
       }
     },
-    "Quero cortar amanhã de manhã",
+    "Quero cortar amanhã à tarde",
     {
       "tocar_texto": "Outro dia com"
     }
   ],
   "expectativas": [
-    "Diz que o barbeiro de costume (o da linha Sistema) não tem horário amanhã de manhã, sem dizer que o dia está lotado, e mostra por lista os horários da manhã dos outros barbeiros, com o item \"Outro dia com\" ele",
+    "Diz que o barbeiro de costume (o da linha Sistema) não tem horário amanhã à tarde, sem dizer que o dia está lotado, e mostra por lista os horários da tarde dos outros barbeiros, com o item \"Outro dia com\" ele",
     "Com o toque em \"Outro dia com\", mostra por lista os horários dele no próximo dia que tiver, dizendo o dia, sem perguntar o serviço",
     "Nada é agendado sem o cliente escolher o horário"
   ],
@@ -40,5 +40,5 @@
   "handoff": false,
   "escritas": [],
   "pendentes": 0,
-  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. O barbeiro de costume foi escolhido por não ter horário livre amanhã de manhã enquanto outro barbeiro tem."
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. O barbeiro de costume foi escolhido por não ter horário livre amanhã à tarde enquanto outro barbeiro tem."
 }
