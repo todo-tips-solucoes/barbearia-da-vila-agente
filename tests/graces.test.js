@@ -1232,6 +1232,11 @@ console.log('graces.test.js nome normal ok');
   assert.deepEqual(r.resultado.opcoes.map((o) => [o.hora, o.barbeiro]), [['09:20', 'Kiel'], ['10:00', 'Kiel']]);
   assert.match(r.resultado.orientacao, /^Black, o barbeiro de costume do cliente, não tem horário de manha nesse dia: diga isso ao cliente e que os horários da lista são de outros barbeiros/);
   assert.equal(r.efeitos.pedido.barbeiro, undefined); // nao vira escolha do cliente
+  // D5 (owner, 17/12): com os proximos dias ligados, a lista dos outros leva por ultimo "Outro dia com Black", com o dia e o periodo da busca
+  const rd = g.bvGPasso(st2.st, [ok({ minutos: 40, horarios: ['09:20', '10:00'] }), resp(500, {})], { ...cfg, graces: { outro_dia_dias: 3 } }).final;
+  assert.deepEqual(rd.resultado.opcoes, [{ id: '1', hora: '09:20', barbeiro: 'Kiel' }, { id: '2', hora: '10:00', barbeiro: 'Kiel' }, { id: '3', rotulo: 'Outro dia com Black' }]);
+  assert.deepEqual(rd.efeitos.opcoes.itens[2].valor, { acao: 'outro_dia', data: '2026-10-27', ag: null, periodo: 'manha', a_partir: null });
+  assert.match(rd.resultado.orientacao, /outros barbeiros; o item "Outro dia com Black" da lista busca os próximos dias dele/);
   // 17/11: pediu o barbeiro de sempre as 9h; ele nao tem e outro barbeiro tem as 9h. O horario pedido NAO vai direto ao resumo:
   // a lista e de outro barbeiro, e o cliente tem de aceitar (antes saia "corte com outro barbeiro, posso confirmar?")
   {
@@ -5472,4 +5477,62 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual(loja.filter(require('../workflows/shared/agente.js').bvEhCorte), loja.filter((n) => /corte|cabelo/i.test(n) && !/unha/i.test(n)));
   assert.equal(g.bvgReqsCliente('c1', cj)[0].qs.pageSize, 100); // 5 cortes em ate 94 linhas (frente B)
   console.log('graces.test.js barbeiro de costume por faixa ok');
+}
+
+// ---- D5 (owner, 17/12/2026): o de costume sem horario no pedido; a lista dos outros leva "Outro dia com <ele>" ----
+// O item nunca e horario (nem pela oferta guardada, nem com a prova do toque) e nao entra na sequencia.
+{
+  const JAY = 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e', P = 'bp', K = 'bk', S2 = '23f2faf7-e848-45e3-b822-ef16af69a2df', T2 = '44444444-4444-4444-8444-444444444444';
+  const c5 = { ...cfg, ambiente: 'producao', redirecionar: false, escritaLiberada: true, testeLiberado: false, humanos: [{ id: JAY, nome: 'Jayme' }], agendamentosMaxDia: 3, confirmaAteDias: 3, graces: { outro_dia_dias: 6, max_consultas_estagio: 20, max_estagios: 16 } };
+  const ent5 = (o) => { const n = g.bvGNormalizar({ ...base, ambiente: 'producao', ...o }, c5); assert.ok(n.ok, JSON.stringify(n)); return n.in; };
+  const vistos = [{ id: 's1', idServico: S2, nome: 'barba design' }, { id: 's2', idServico: '046519b1-e111-44b4-8779-3e64366f9d8f', nome: 'corte adulto' }];
+  const ped = { idCliente: 'c1', identificado: true, futuros: [], servicos_vistos: vistos,
+    ultimo: { rank: [P, JAY], servico: { idServico: 'x', nome: 'corte adulto', opcao_id: 'ult' }, barbeiro: { idProfissional: P, apelido: 'Pedro Henrique' } } };
+  // a loja: Kiel tem 10:00 e 10:40; o Pedro, so em 23/12 (ou nunca); o Jayme e o de teste fazem tudo e nunca podem ser consultados
+  const loja = (pedro = ['15:00']) => (q) => (q.path === '/servicos/profissionais' ? ok([{ idProfissional: K, apelido: 'Kiel' }, { idProfissional: JAY, apelido: 'jayme' }, { idProfissional: TESTE, apelido: 'ZZ TESTE' }, { idProfissional: P, apelido: 'Pedro Henrique' }])
+    : q.path === '/agenda/horarios-livres' ? ok({ minutos: 40, horarios: q.qs.idProfissional === P ? (q.qs.data === '2026-12-23' ? pedro : []) : ['10:00', '10:40'] }) : ok([]));
+  const rodar = (p, l = loja()) => { const log = []; let r = p; while (r.reqs) { log.push(...r.reqs); r = g.bvGPasso(r.st, r.reqs.map(l), c5); } return { f: r.final, log }; };
+  const consultados = (log) => [...new Set(log.filter((q) => q.qs && q.qs.idProfissional).map((q) => q.qs.idProfissional))];
+
+  // 1. o item aparece por ultimo, com o primeiro nome do de costume; a orientacao o cita; quem faz o servico e lido uma vez so (P12a)
+  let x = rodar(g.bvGPlano(ent5({ operacao: 'horarios_livres', data: '2026-12-19', id_opcao_servico: 's1' }), { pedido: ped, opcoes: {} }, c5));
+  const of = { ...x.f.efeitos.opcoes, em: '2026-12-17T12:00:00.000Z' }, item = of.itens[2];
+  assert.deepEqual(of.itens.map((y) => y.rotulo), ['10:00 Kiel', '10:40 Kiel', 'Outro dia com Pedro']);
+  assert.deepEqual([item.valor, x.f.resultado.opcoes[2]], [{ acao: 'outro_dia', data: '2026-12-19', ag: null, periodo: null, a_partir: null }, { id: '3', rotulo: 'Outro dia com Pedro' }]);
+  assert.match(x.f.resultado.orientacao, /^Pedro Henrique, o barbeiro de costume do cliente, não tem horário nesse dia: diga isso ao cliente e que os horários da lista são de outros barbeiros; o item "Outro dia com Pedro" da lista busca os próximos dias dele/);
+  assert.deepEqual([x.log.filter((q) => q.path === '/servicos/profissionais').length, consultados(x.log)], [1, [P, K]]);
+  const ped2 = { ...ped, ...x.f.efeitos.pedido };
+
+  // 2. o id do item (turno seguinte) busca os proximos dias com o de costume, sozinho, e devolve o primeiro com horario
+  const outroDia = (l) => rodar(g.bvGPlano(ent5({ operacao: 'horarios_livres', id_opcao: item.id, data: '2026-12-19', turno_id: T2 }), { pedido: ped2, opcoes: of }, c5), l);
+  x = outroDia();
+  assert.deepEqual([x.f.resultado.data, x.f.resultado.opcoes.map((y) => [y.hora, y.barbeiro]), consultados(x.log)], ['2026-12-23', [['15:00', 'Pedro Henrique']], [P]]);
+  x = outroDia(loja([])); // nada nos proximos dias: a pergunta e aberta; os horarios da lista dos outros nao viram decisao
+  assert.deepEqual([x.f.resultado.total, x.f.resultado.opcoes, x.f.efeitos.opcoes], [0, undefined, {}]);
+
+  // 3. agendar no item nunca chega a escrita: oferta atual, prova do toque, oferta guardada (S2, depois de meus_agendamentos)
+  const agendar = (opcoes, pedido, o = {}) => rodar(g.bvGPlano(ent5({ operacao: 'agendar', id_opcao_horario: item.id, turno_id: T2, ...o }), { pedido, opcoes, dia: { agendados: 0 } }, c5));
+  for (const [opcoes, pedido, o] of [[of, ped2, {}], [of, ped2, { toque: `${item.id}@${of.em}` }], [{ tipo: 'agendamento', itens: [] }, { ...ped2, horarios_oferta: of }, {}]]) {
+    x = agendar(opcoes, pedido, o);
+    assert.deepEqual([x.f.resultado.code, x.log.filter((q) => q.m !== 'GET')], ['opcao_desconhecida', []], JSON.stringify(o));
+  }
+  assert.ok(agendar(of, ped2, { id_opcao_horario: '1', toque: `1@${of.em}` }).log.some((q) => q.m === 'POST')); // um horario tocado de verdade segue gravando
+
+  // 4. o de costume que e o Jayme ou o de teste (estado forjado ou antigo) nunca e consultado nem vira item
+  for (const b of [{ idProfissional: JAY, apelido: 'jayme' }, { idProfissional: TESTE, apelido: 'ZZ TESTE' }]) {
+    for (const ultimo of [{ rank: [b.idProfissional] }, { servico: { idServico: S2, nome: 'barba design', opcao_id: 'ult' }, barbeiro: b }]) {
+      const r = g.bvGPlano(ent5({ operacao: 'horarios_livres', data: '2026-12-19', id_opcao_servico: 's1' }), { pedido: { ...ped, ultimo }, opcoes: {} }, c5);
+      x = r.reqs ? rodar(r) : { f: r.final, log: [] };
+      assert.ok(!JSON.stringify(x.f).includes('Outro dia com') && !consultados(x.log).includes(b.idProfissional), JSON.stringify(ultimo));
+    }
+  }
+
+  // 5. sequencia: o item nao entra; sem os horarios do de costume na lista, so a orientacao manda perguntar o dia (nada de busca de dias)
+  x = rodar(g.bvGPlano(ent5({ operacao: 'horarios_livres', data: '2026-12-19', id_opcoes_servicos: ['s1', 's2'] }), { pedido: ped, opcoes: {} }, c5));
+  assert.deepEqual([x.f.efeitos.opcoes.tipo, x.f.efeitos.opcoes.itens.some((y) => y.valor.acao)], ['sequencia', false]);
+  assert.match(x.f.resultado.orientacao, /os horários da lista são de outros barbeiros; se ele preferir outro dia com Pedro Henrique, pergunte o dia\./);
+  assert.ok(!x.log.some((q) => q.qs && q.qs.data && q.qs.data !== '2026-12-19'));
+  // horario tocado no turno (sinais.escolha) no item de acao da oferta anterior nao e horario escolhido
+  assert.equal(g.bvgEscolhaDoTurno({ sinais: { escolha: `${item.id}@${of.em}` } }, { opcoes: of }, '2026-12-19'), null);
+  console.log('graces.test.js outro dia com o de costume ok');
 }
