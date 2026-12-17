@@ -2488,6 +2488,19 @@ Terceira onda das decisões do owner de 16/12. Ela trata as três transferência
 - **Fica para o owner:** responder o saldo do pacote com `GET /agenda/pacotes`, a mesma leitura do convite. Hoje o agente diz que não consegue ver.
 - **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
 
+## 17/12: a próxima pessoa não remarca a anterior (achado da medição das ondas 2 e 3)
+
+A medição da onda 2 no TESTE achou um defeito que já existia em PROD. O cliente marcava duas crianças, uma de cada vez. Depois de gravar a 1ª, ele pedia "a outra criança, com o mesmo barbeiro, logo depois desse horário". O modelo buscava com o agendamento da 1ª, e o código punha na oferta a marca `rec`, de remarcação. O toque virava `reagendar`, e o sim tirava a 1ª do horário sem marcar a 2ª (7 de 7). Um especialista implementou e dois revisores revisaram em quatro rodadas, um pelos pilares e outro pela conversa, até a aprovação.
+
+- **Quando vale:** falta alguém no pedido (`pedido.pessoas`) e o agendamento citado foi gravado nesta conversa (`pessoas.inicios`, que acompanha `reagendar` e `trocar_servico`). Fora disso, a busca com agendamento segue sendo remarcação. A recusa do lembrete (`rec`) e o barbeiro que só a equipe agenda ficam como eram.
+- **Decisão no código, pela fala** (`bvgProximaPessoa`, `bvgMudaDita`), com três listas num lugar só (`BVG_PROX_PROVA`, `BVG_MUDA_FORTE`, `BVG_MUDA_FRACA`):
+  - é remarcação (com o resumo e o sim) só quando a fala pede mudança sem negação. O verbo forte ("muda a dela", "remarca", "altera") sempre conta. O sinal fraco ("bota a da menina pras 19", "passa", "mais tarde") só conta sem prova da próxima pessoa ("a outra criança", "o segundo") e sem sequência dita ("logo depois", "em seguida");
+  - **na dúvida, agendamento novo.** É o erro menos danoso: a 1ª continua no horário, e o resumo avisa que ela já tem horário.
+- **A busca da próxima pessoa:** mesmo barbeiro, oferta sem `rec` e, com a sequência dita no mesmo dia, o fim da 1ª como hora mínima. O "Outro dia com ele" não leva essa hora. O serviço nunca é herdado: sem ele, sai `servico_nao_escolhido`, com o `a_partir` para a chamada seguinte.
+- **289 intacto:** o `BVG_PEDE_HORARIO` do `bvgSoConsulta` ficou igual byte a byte. A duplicação dos verbos é de propósito.
+- **Fica de fora:** "e o meu irmão, um pouco mais tarde" ainda sai como remarcação, protegida pelo resumo com o sim.
+- **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
