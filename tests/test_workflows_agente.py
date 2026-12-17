@@ -1850,6 +1850,14 @@ class AgendaRelida(unittest.TestCase):  # F3, PROD 14/12/2026: "continua mantido
         o = self.preparar(31, {**self.PED, "identificado": False})
         self.assertEqual((o["reler_agenda"], o["identificar"]), (False, True))
 
+    def test_preparar_rele_o_costume(self):  # 17/12 (defeito 5): {reler} no pedido manda identificar de novo, sem reler a agenda
+        o = self.preparar(5, {**self.PED, "ultimo": {"reler": True}})
+        self.assertEqual((o["identificar"], o["reler_agenda"]), (True, False))
+        self.assertEqual((self.preparar(5)["identificar"], self.preparar(5, {**self.PED, "ultimo": None})["identificar"]), (False, False))  # formato de sempre e sem historico: nada
+        self.assertFalse(self.preparar(5, {"identificado": True, "cliente_sem_cadastro": True, "ultimo": {"reler": True}})["identificar"])  # sem cadastro: nada a reler
+        o = self.preparar(31, {**self.PED, "ultimo": {"reler": True}})
+        self.assertEqual((o["identificar"], o["reler_agenda"]), (True, True))  # com a pausa vale a agenda (sumiram); o marcador fica para o turno seguinte
+
     def test_cliente_e_compor_com_a_agenda_relida(self):
         refs = {"Preparar": [{"reler_agenda": True, "system": "S", "agora": "2026-12-14 15:05:48", "sessao_nova": False}], "Ler contexto": [{"pedido": self.PED}],
                 "Identificar": [{"ok": True, "futuros": [{"servico": "corte adulto", "horaInicio": "2026-12-21T20:20:00"}]}]}

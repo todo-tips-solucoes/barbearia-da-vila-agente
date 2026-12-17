@@ -185,7 +185,9 @@ Execuções do cliente (serviços, sessões de pacote, retornos), da mais recent
     "idServico": "8f3a9c2d-...", "descricaoServico": "Corte feminino", "valorTotal": 90.00, "profissional": "Júlia" } ]
 ```
 
-Útil para sugerir "o de sempre": último serviço e barbeiro. A resposta real (medida em 2026-11-14) também traz `idItemComanda`, `idProfissional` e `profissional` com espaço no fim (`"Pedro Henrique "`). O agente usa o primeiro item com `idServico` para o serviço (a última visita) e conta os barbeiros das últimas visitas (`pageSize` de 10 por visita, até 200) para o habitual; confere o serviço no catálogo (`/agenda/servicos`) e o barbeiro em `/servicos/profissionais` antes de sugerir.
+Útil para sugerir "o de sempre": o último corte e o barbeiro de costume. A resposta real (medida em 2026-11-14) também traz `idItemComanda`, `idProfissional` e `profissional` com espaço no fim (`"Pedro Henrique "`), do mais recente para o mais antigo.
+
+Desde 17/12/2026, o agente conta só os cortes (nome com corte, cabelo, máquina, raspar ou degradê; "unha" fica fora), em rankings separados para adulto e para criança ou adolescente, nas 5 visitas mais recentes com corte da faixa (`graces.habitual.visitas`). O `pageSize` é de 20 por visita, até 200: 100 com 5 visitas, porque o pior caso medido para juntar 5 cortes foi de 94 linhas. O serviço proposto é o da visita do último corte (o "2ª vez" vira o regular pelo nome). O agente confere esse serviço no catálogo (`/agenda/servicos`) e, em `/servicos/profissionais`, quem o faz, tanto para o de costume do adulto quanto para o das crianças, antes de sugerir.
 
 ## GET `/public/v1/agenda/completa` — agenda da loja
 
