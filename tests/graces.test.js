@@ -5527,6 +5527,12 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
     }
   }
 
+  // 4b. RP2: servico a mais no dia de um agendamento (o barbeiro do agendamento sem horario, doAg) nao e o de costume: sem o item
+  const agP = { opcao_id: 'a1', idAgenda: 'g1', idServico: vistos[1].idServico, servico: 'corte adulto', horaInicio: '2026-12-19T16:00:00', idProfissional: P, profissional: 'Pedro Henrique' };
+  x = rodar(g.bvGPlano(ent5({ operacao: 'horarios_livres', data: '2026-12-19', id_opcao_servico: 's1', id_opcao_agendamento: 'a1' }), { pedido: { ...ped, agendamentos: [agP] }, opcoes: {} }, c5));
+  assert.deepEqual([x.f.efeitos.opcoes.itens.map((y) => y.rotulo), consultados(x.log)], [['10:00 Kiel', '10:40 Kiel'], [P, K]]);
+  assert.match(x.f.resultado.orientacao, /^Pedro Henrique, o barbeiro do agendamento, não tem horário nesse dia: diga isso ao cliente e que os horários da lista são de outros barbeiros;(?! o item)/);
+
   // 5. sequencia: o item nao entra; sem os horarios do de costume na lista, so a orientacao manda perguntar o dia (nada de busca de dias)
   x = rodar(g.bvGPlano(ent5({ operacao: 'horarios_livres', data: '2026-12-19', id_opcoes_servicos: ['s1', 's2'] }), { pedido: ped, opcoes: {} }, c5));
   assert.deepEqual([x.f.efeitos.opcoes.tipo, x.f.efeitos.opcoes.itens.some((y) => y.valor.acao)], ['sequencia', false]);

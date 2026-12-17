@@ -960,7 +960,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // Antes de dia_nao_bate: o id nao e modo de encadeamento.
       // "Ver outros barbeiros" (PROD, 14/12, contato 1050) pelo mesmo caminho: qualquer barbeiro, no dia e na faixa do item. Sem isto o id
       // caia no modo de encadeamento (opcao_desconhecida: "mande a lista de novo") e a mesma lista saiu tres vezes. Outra data: so o qualquer.
-      const od = i.id_opcao ? bvgResolver(i.id_opcao, 'decisao_sem_horario', ctx) || (ctx.opcoes.tipo === 'horario' ? ((ctx.opcoes.itens || []).find((x) => String(x.id) === String(i.id_opcao) && (x.valor || {}).acao) || {}).valor || null : null) : null;
+      const od = i.id_opcao ? bvgResolver(i.id_opcao, 'decisao_sem_horario', ctx) || (ctx.opcoes.tipo === 'horario' ? ((r) => (r.ok && r.item.valor.acao ? r.item.valor : null))(bvResolverOpcao(i.id_opcao, ctx.opcoes)) : null) : null;
       if (od && od.data && (od.acao === 'outro_dia' || od.acao === 'outros_barbeiros')) {
         const outros = od.acao === 'outros_barbeiros';
         delete i.id_opcao;
@@ -2080,7 +2080,9 @@ function bvgPassoUm(st, resps0, cfg) {
       const horas = ancs.length ? [...new Set([...perto.itens, ...todas.filter(junto)])].sort() : perto.itens;
       const s = meta.servico;
       // D5 (owner, 17/12): o de costume sem horario no pedido; a lista dos outros leva "Outro dia com <ele>", o mesmo item da decisao
-      const odc = meta.sem && !meta.doAg && horas.length && bvgDiasAdiante(cfg) > 0 ? { rotulo: `Outro dia com ${String(meta.sem).trim().split(/\s+/)[0]}`, valor: { acao: 'outro_dia', data: meta.data, ag: null, periodo: meta.periodo || null, a_partir: meta.aPartir || null } } : null;
+      // "Outro dia com <ele>": os proximos dias do mesmo barbeiro, na faixa do pedido (a hora minima de referencia nao vale em outro dia)
+      const outroDia = bvgDiasAdiante(cfg) > 0 ? { acao: 'outro_dia', data: meta.data, ag: i.id_opcao_agendamento || null, periodo: meta.periodo || null, a_partir: (!i.a_partir_ref && meta.aPartir) || null } : null;
+      const odc = meta.sem && !meta.doAg && horas.length && outroDia ? { rotulo: `Outro dia com ${String(meta.sem).trim().split(/\s+/)[0]}`, valor: outroDia } : null;
       const brutos = horas.map((hh) => {
         const { b, minutos } = porHora.get(hh);
         // indicado: quem pos o barbeiro foi o sistema (qualquer barbeiro), nao o cliente nem o agendamento colado
@@ -2116,7 +2118,7 @@ function bvgPassoUm(st, resps0, cfg) {
       if (!horas.length && soUm) {
         // "Ver outros barbeiros" so quando o servico tem mais de um (ha servico que so um barbeiro faz: o toque levava a "dia lotado")
         const unico = (ctx.pedido.barbeiros || []).length === 1 && ctx.pedido.servico && ctx.pedido.servico.idServico === s.idServico;
-        const alt = [...outroHorario, { rotulo: 'Outro dia com ele', valor: bvgDiasAdiante(cfg) > 0 ? { acao: 'outro_dia', data: meta.data, ag: i.id_opcao_agendamento || null, periodo: meta.periodo || null, a_partir: (!i.a_partir_ref && meta.aPartir) || null } : { acao: 'outro_dia' } },
+        const alt = [...outroHorario, { rotulo: 'Outro dia com ele', valor: outroDia || { acao: 'outro_dia' } },
           ...(unico ? [] : [{ rotulo: 'Ver outros barbeiros', valor: { acao: 'outros_barbeiros', data: meta.data, ag: i.id_opcao_agendamento || null, periodo: meta.periodo || null, a_partir: meta.aPartir || null, hora: meta.hora || null } }])];
         if (alt.length > 1) decisao = bvMontarOferta('decisao_sem_horario', alt, cfg);
         const od = decisao && decisao.itens.find((x) => x.valor.acao === 'outro_dia' && x.valor.data);

@@ -194,7 +194,8 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   const ids = semLista || !bvListaCabe(oferta && oferta.tipo, corpo) ? [] : (!idsModelo.length && (ofertaNova || repetePergunta) && oferta && Array.isArray(oferta.itens) ? oferta.itens.map((i) => i.id) : idsModelo);
   const maxIt = cfg.lista.max_itens;
   // Oferta completa de horarios: o modelo so sinaliza que e uma lista; o codigo envia todos os itens, em ordem, em listas de ate max_itens.
-  // shortcut: acima de max_mensagens*max_itens (40) corta no fim; upgrade: linha "ver mais" (research Decision 3), nunca observado.
+  // shortcut: acima de max_mensagens*max_itens (40; 39 horarios com o item "Outro dia com", D5) corta no fim, e a ultima lista pode
+  // ter um item so (11, 21, 31 horarios; 10, 20, 30 com o item); upgrade: linha "ver mais" (research Decision 3), nunca observado.
   const itens = todos && ids.length ? oferta.itens.slice(0, maxMsg * maxIt)
     : ids.map((id) => bvResolverOpcao(id, oferta)).filter((r) => r.ok).map((r) => r.item).slice(0, maxIt);
   // Rede (19/11): lista de horarios de um dia com texto que so cita OUTRAS datas => frase montada da oferta. A regra de uma busca por
