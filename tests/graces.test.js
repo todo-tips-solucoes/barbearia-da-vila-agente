@@ -5438,6 +5438,14 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual([tq1(bus1), sim1(bus1)], [['encaminhar_equipe', 0], ['barbeiro_humano', 0]]);
   const semFilho = { ...bus1, crianca: undefined };
   assert.ok(tq1(semFilho)[1] > 0 && sim1(semFilho)[1] > 0, JSON.stringify([tq1(semFilho), sim1(semFilho)]));
+  // r1 (reconferencia): troca de servico confirmada pelo reagendar, com o filho dito so no turno do sim e sem busca.crianca: nada escreve
+  const troca = (fala) => { let s = g.bvGPlano(n1({ operacao: 'reagendar', turno_id: T3, proposta_id: T1, texto_cliente: fala }), { pedido: { ...PED, futuros: [], ultimo: EQ, busca: {} }, opcoes: {},
+    proposta: { id: T1, acao: 'trocar_servico', dados: { ...dInf, idServico: SV.CA[0], servico: SV.CA[1], valor: 65, minutos: 40, antigo: { idAgenda: 'g1', horaInicio: '2026-12-21T09:00:00', servico: 'barba design', recorrente: false } } } }, pc);
+    const agR = [{ idAgenda: 'g1', horaInicio: '2026-12-21T09:00:00', horaFim: '2026-12-21T09:40:00', idServico: SV.BD[0], descricaoServico: 'barba design', idProfissional: 'bk', profissional: 'Kiel', idCliente: 'c1' }], log = [];
+    while (s.reqs) { log.push(...s.reqs); s = g.bvGPasso(s.st, s.reqs.map((q) => (q.m !== 'GET' ? ok({ sucesso: true, idAgenda: 'n' }) : q.path === '/agenda/horarios-livres' ? ok({ minutos: 40, horarios: ['10:00'] }) : q.path === '/agenda/agendamentos' ? ok(agR) : ok([]))), pc); }
+    return [s.final.resultado.code, log.filter((q) => q.m !== 'GET').map((q) => q.m)]; };
+  assert.deepEqual(troca('sim, é pro meu filho'), ['barbeiro_humano', []]);
+  assert.ok(troca('sim').length && troca('sim')[1].includes('POST'), JSON.stringify(troca('sim'))); // sem o filho, a troca grava
 
   // listar_barbeiros (D1): o de costume da faixa primeiro, marcado, mesmo no fim da fila; a crianca da equipe nao tem de costume (S12)
   const lb = (id, ultimo, faz) => { const pl = g.bvGPlano(entrada({ operacao: 'listar_barbeiros', id_opcao_servico: id }), { pedido: { ...PED, servicos_vistos: svs, ultimo }, opcoes: {}, rodizio: { bp: '2026-12-17T10:00:00Z' } }, cj); return g.bvGPasso(pl.st, [quem(faz)], cj).final.resultado.barbeiros; };

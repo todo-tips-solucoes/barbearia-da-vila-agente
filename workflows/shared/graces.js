@@ -204,9 +204,10 @@ function bvGNormalizar(raw, cfg) {
   }
   if (v.operacao === 'agendar' || v.operacao === 'horarios_livres') { // derivados da fala; nao entram de fora
     if (bvgCitaOutraPessoa(v.texto_cliente)) v.cita_outra_pessoa = true;
-    if (bvgCitaCrianca([v.texto_cliente, ...(Array.isArray(v.sinais.falas) ? v.sinais.falas : [])])) v.cita_crianca = true;
     if (bvgFalaTitular(v.texto_cliente)) v.fala_titular = true;
   }
+  // em toda operacao: a barreira da fase 2 vale tambem no reagendar e no cancelar que confirmam uma proposta (troca de servico)
+  if (bvgCitaCrianca([v.texto_cliente, ...(Array.isArray(v.sinais.falas) ? v.sinais.falas : [])])) v.cita_crianca = true;
   if (v.operacao === 'meus_agendamentos' && v.texto_cliente !== undefined) { const h = bvgHoraSemDia(v.texto_cliente); if (h) v.hora_sem_dia = h; } // derivado da fala; nao esta em BVG_CAMPOS
   delete v.texto_cliente;
   // Suite R18 (2026-11-16): depois de ver horarios o modelo nao tem mais o id do servico e manda o NOME; recusar fazia o
