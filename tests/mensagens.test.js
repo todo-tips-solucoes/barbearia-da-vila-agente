@@ -675,9 +675,10 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   const linha = (motivo, depois, extra) => ({ contato_id: 9, ticket_id: 1, ultima_de: 'cliente', equipe_respondeu: true, depois, retorna: true, reavisa: false, motivo, ...extra });
   // o caso: a equipe mandou um audio, o cliente respondeu "pode ser 16:40" e perguntou de outro dia; 60 min sem resposta
   assert.deepEqual(P(linha('barbeiro_humano', '["?","?"]')), linha('barbeiro_humano', '["?","?"]', { retorna: false, reavisa: true }));
-  assert.equal(P(linha('barbeiro_humano_reavisado', '["?","?"]')), null); // ja reavisada: so fica (sem teto, como o M14)
+  assert.equal(P(linha('barbeiro_humano_reavisado', '["?","?"]')), null); // ja reavisada: so fica (o segundo aviso e do Filas paradas)
+  assert.equal(P(linha('barbeiro_humano_reavisado_2', '["?","?"]')), null); // 16/12: depois do segundo aviso tambem so fica, sem voltar ao agente
   for (const d of ['["Valeu"]', '["Obrigado!","ok"]', '["Pode ser sim"]', '["[sem_leitura]"]']) { // so agradeceu ou confirmou: encerramento calado, como antes
-    for (const mot of ['barbeiro_humano', 'barbeiro_humano_reavisado']) assert.deepEqual(P(linha(mot, d)), linha(mot, d), d + mot);
+    for (const mot of ['barbeiro_humano', 'barbeiro_humano_reavisado', 'barbeiro_humano_reavisado_2']) assert.deepEqual(P(linha(mot, d)), linha(mot, d), d + mot);
   }
   for (const mot of ['nao_resolvi', 'pediu_pessoa', 'barbeiro_equipe', 'duas_pessoas', null, undefined]) { // outros motivos e sem transferencia aberta: como antes
     assert.deepEqual(P(linha(mot, '["?"]')), linha(mot, '["?"]'), String(mot));
@@ -698,6 +699,9 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   const segurado = linha(null, '[]', { retorna: false, contato_id: 11 }); // segurados e reavisos nao contam na vaga: passam todos
   const vira = linha('barbeiro_humano', '["?"]', { contato_id: 12 }); // pediu de novo: vira reaviso e nao gasta a vaga
   assert.deepEqual(R([segurado, vira, segurado, outra]).map((x) => [x.k, x.l.retorna, x.l.reavisa]), [[0, false, false], [1, false, true], [2, false, false], [3, true, false]]);
+  // 16/12: a devolucao depois do reaviso (motivo de fora do barbeiro da equipe) usa a mesma vaga; a reavisada do barbeiro da equipe so fica
+  const devolve = (id) => linha('pediu_pessoa_reavisado', '["?"]', { contato_id: id, equipe_respondeu: false });
+  assert.deepEqual(R([fica, devolve(13), devolve(14), linha('barbeiro_humano_reavisado_2', '["?"]')]).map((x) => x.l.contato_id), [13]);
   assert.deepEqual(R([]), []);
   assert.deepEqual(R(null), []);
   console.log('mensagens.test.js rodada do vigia ok');
@@ -950,6 +954,15 @@ console.log('mensagens.test.js toque em lista do sistema ok');
   const { bvMSoAgradeceu: G, bvMServicos: S } = require('../workflows/shared/mensagens.js');
   for (const t of ['ok mto obrigado', 'Mto obrigada', 'mt obrigado', 'obg mto']) assert.equal(G([t]), true, t);
   for (const t of ['mto cedo', 'mto', 'mt bom', 'mto obrigado, e amanhã?', 'mto obrigado e amanhã 10h', 'mto obrigado, tem horário', 'ok mto tarde', 'ok mto mais tarde', 'muito tarde ok']) assert.equal(G([t]), false, t);
+  // S6 (16/12): "pra"/"aí" no fim e frases que juntam confirmacao e agradecimento fecham; cada frase precisa do seu agradecimento ou confirmacao
+  for (const t of ['obrigado aí', 'valeu pra', 'brigado. até mais', 'Valeu aí, até mais', 'muito obrigado pra vcs', 'obrigado, boa tarde', 'valeu, até amanhã', 'Obrigado, bom dia', 'valeu, boa noite']) for (const c of [false, true]) assert.equal(G([t], c), true, t + c);
+  // revisao (16/12): dia ou periodo solto ou depois de "pra"/"aí" e escolha do horario oferecido, nao fecho; so depois de cumprimento ou despedida
+  for (const t of ['pra amanhã, obrigado', 'Pra amanhã. Obrigado', 'ok pra amanhã', 'ok pra amanhã então', 'beleza pra amanhã', 'beleza, para amanhã então', 'Valeu pra amanhã', 'certo pra amanhã', 'blz pra tarde',
+    'ok pra noite', 'Obrigado. Ok pra tarde', 'Obrigado!\nPra amanhã', 'ok ai amanha', 'ok amanhã', 'Sim, pode ser. Ok pra amanhã', 'Pode ser. Ok amanhã', 'obrigado, dia',
+    'Valeu, boa. Amanhã', 'Ok boa amanhã', 'Show, boa, amanhã então', 'Valeu, boa. Tarde']) for (const c of [false, true]) assert.equal(G([t], c), false, t + c);
+  for (const t of ['Sim, pode ser. Muito obrigado, até amanhã', 'Pode ser! Obrigado aí', 'Ok. Pode ser sim']) assert.equal(G([t], true), true, t);
+  for (const t of ['obrigado, pode marcar pra amanhã?', 'valeu, mas e o sábado?', 'obrigado, pode marcar pra amanhã', 'valeu, mas e o sábado', 'Pode ser. Amanhã', 'Pode ser, amanhã', 'Sim, tarde', 'Sim. À tarde', 'obrigado aí. pode marcar', 'valeu pra. e amanhã']) for (const c of [false, true]) assert.equal(G([t], c), false, t + c);
+  assert.equal(G(['Sim, pode ser. Muito obrigado, até amanhã']), false); // sem o argumento, a confirmacao nao fecha
   // lembrete sem o "2a vez" apagado pela equipe (FR-005), em servico unico, em grupo e na seguidora
   const l = { id: 1, dados: { servico: 'corte adulto 2º vez', barbeiro: 'Kiel' } };
   assert.deepEqual(S(l), { servico: 'corte adulto', barbeiro: 'Kiel' });

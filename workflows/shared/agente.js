@@ -567,7 +567,11 @@ function bvSaudar(saida, sessaoNova) {
 // Sem fila no evento, vale a marca da transferencia na sessao. `limpar`: o ticket saiu da fila humana (a equipe devolveu ou
 // encerrou) e a marca ficou para tras: sem apaga-la, toda ferramenta recusava com handoff_ativo (revisao de 17/11).
 // porFila desligado: volta a valer so a marca da transferencia na sessao.
-function bvTransferido({ porFila, filaHumana, fila, sessaoNova, handoff }) {
+// Mensagem cruzada (PROD, 16/12, S4): a que chega ate 30 s depois do inicio da transferencia aberta (handoffMs) saiu antes de o cliente
+// ver o encaminhamento e o evento dela traz a fila antiga: conta como transferido, sem limpar (so tirar o limpar daria handoff_ativo).
+function bvTransferido({ porFila, filaHumana, fila, sessaoNova, handoff, handoffMs, itens }) {
+  const ult = Math.max(...(Array.isArray(itens) ? itens : []).map((i) => Date.parse(i && i.recebida_em)).filter(Number.isFinite));
+  if (handoffMs != null && Number.isFinite(ult) && ult <= Number(handoffMs) + 30000) return { transferido: true, limpar: false };
   const f = fila === null || fila === undefined || fila === '' ? null : Number(fila);
   const marca = !sessaoNova && !!handoff;
   if (!porFila) return { transferido: marca, limpar: false };

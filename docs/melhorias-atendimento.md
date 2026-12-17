@@ -2400,6 +2400,34 @@ Na resposta à análise de transferências de 16/12, o owner fixou o horário da
 - **Para agendar, nada muda.** `horarios_livres` e `bvgLivre` seguem a grade da Graces.
 - **Risco conhecido:** um horário da grade fora do horário fixo é oferecido mesmo assim. Em 16/12, só lendo, a Graces oferecia no domingo 20/12 o Pedro Henrique às 08:40 e o Rodrigo até 16:40, para corte adulto. A correção é na jornada do barbeiro na Graces.
 - **Deploy:** sem migração. Mudam a config e o código do `bv-graces` e do `entregar-rajada`.
+## 16/12: cliente que ficava sem ninguém (onda 1 da análise de transferências)
+
+O owner pediu em 16/12 uma análise profunda: o agente atende de forma integral, sem transferências indevidas? A análise (relatório em `relatorios/atendimentos/`, fora do git) mostrou que só 4 de 48 transferências eram evitáveis e que o buraco maior era o cliente que ficava sem ninguém. Esta onda segue as decisões do owner de 16/12. Cada frente foi feita por um especialista e revista por dois revisores (pilares e conversa), com ajustes até a aprovação.
+
+- **S2, a transferência aceita grava a fila humana.** O `Registrar handoff` grava `contatos.fila_id` só com 2xx da updateAPI, sem tocar `fila_interacao_em`. Antes disso, a transferência em que ninguém falava nunca era vista pelo vigia; eram 10 desde 01/12.
+- **Reaviso único, de qualquer motivo (decisão 3 do owner).** No `Filas paradas`, a transferência em que a equipe não falou depois do início (toda fala `equipe-%`, sem o limite de 24 h) recebe um reaviso, `textos.reaviso_equipe`, depois de `handoff.encerrar_apos_min` com a loja aberta. O motivo vira `X_reavisado` e fica registrado em `handoff|reaviso`.
+  - Nos motivos fora de `barbeiro_humano*`, o cliente que escreveu depois da transferência volta ao agente pelo turno de retorno, `encerrar_apos_min` depois da última entrada e do reaviso, na vaga de 1 por rodada. As mensagens desde a transferência vão junto.
+  - Quem não escreveu fica com a equipe.
+- **S3, 2º aviso do cliente do barbeiro que só a equipe agenda.** Ainda sem resposta, ele recebe um 2º aviso depois de `handoff.segundo_aviso_min` (180) com a loja aberta. Não há terceiro aviso. O motivo vira `barbeiro_humano_reavisado_2`, registrado em `handoff|segundo_aviso`.
+- **S4, a mensagem que cruza com a transferência, até 30 s, não desfaz nada.**
+  - O agente cala (`bvTransferido` com `handoff_ms`) e o handoff fica aberto.
+  - O `Upsert contato` mantém a fila humana (`cruzada`).
+  - Antes, a mensagem cruzada fechava o handoff como retorno e a equipe recebia aviso em dobro.
+- **S1 e decisão 4, o vigia encerra na fila do agente.** O `Encerrar atendimento` manda `queueId` = `chatmaster.queue_id` (107 em PROD; no TESTE, "0" vira `null`) e `userId: null`.
+  - O cliente que volta reabre na fila do agente e é atendido.
+  - O cliente do barbeiro que só a equipe agenda é transferido de novo, com o aviso.
+  - Antes, o chamado reabria na 106 e o agente calava: 9 chamados e 52 turnos mudos desde 01/12.
+  - Em 16/12, os setores 106 e 107 de PROD não tinham saudação, chatbot, fluxo, NPS nem "retornar ao atendente" (leitura por GET).
+- **S5, o segundo áudio da equipe conta.** A trava de eco do `Registrar equipe` compara só com a saída do agente (`mensagem_id_canal` fora de `equipe-%`). Como todo áudio vira "[áudio]", o segundo em 5 min era descartado.
+- **S6, agradecimentos.**
+  - O `bvMSoAgradeceu` aceita "pra", "para" e "aí" como apoio e avalia cada frase pelos dois ramos.
+  - Dia ou período só conta nos pares "bom dia", "boa tarde", "boa noite" e "até amanhã". Assim "ok pra amanhã" e "ok amanhã", respostas a um horário oferecido, deixaram de encerrar calado.
+- **O turno de retorno não zera a pausa da releitura.** O `Montar retorno` renova `ultima_entrada_em` só até 110 min atrás (`janela_recencia_min` − 10). A releitura da agenda depois da pausa (14/12) continua valendo.
+- **Fica de fora:**
+  - o reaviso de um chamado que a equipe fechou no painel sem falar (o `closed` do Chat Master segue descartado);
+  - as transferências abertas antes do deploy sem `fila_id = 106` não são vistas.
+- **Primeiro deploy.** Em 16/12, uma leitura de PROD previa 1 reaviso e até 3 segundos avisos na primeira rodada.
+- **Deploy.** Não há migração. No deploy entram `bv-graces`, `entregar-rajada`, `bv-recepcao` e `bv-vigia`. A S1 é medida antes na conexão 160.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 

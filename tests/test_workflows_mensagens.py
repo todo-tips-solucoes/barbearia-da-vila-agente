@@ -803,6 +803,9 @@ class FilaHumana(unittest.TestCase):
         # devolucao explicita libera: so a marca `fala` (fala fora da fila humana) segura; o toque numa lista do sistema solta
         self.assertIn("fila_ultima_de = 'fala' AND fila_interacao_em", up["query"])
         self.assertIn("i->>'rotulo' = $8::text", up["query"])
+        # 16/12 (S4): o evento atrasado da mensagem que cruzou com a transferencia (handoff aberto ha ate 30 s) nao tira a fila humana
+        self.assertIn("AS segura, EXISTS (SELECT 1 FROM contatos k JOIN handoffs hf ON hf.contato_id = k.id AND hf.situacao = 'aberto' WHERE k.telefone = $1::text AND k.fila_id = $5::int AND $4::int IS DISTINCT FROM $5::int AND hf.iniciado_em > now() - interval '30 seconds') AS cruzada)", up["query"])
+        self.assertIn("fila_id = CASE WHEN (SELECT segura OR cruzada FROM h) THEN $5::int ELSE $4::int END", up["query"])
         self.assertIn("toqueSistema: bvMToqueSistema(r.msg, cfgM)", nos["Normalizar"]["parameters"]["jsCode"])
         self.assertIn('bvEquipe(ev.body, {{BV:handoff.setor_id}}, "{{BV:textos.encaminhar_equipe}}", {{BV:chatmaster.user_id}}, \'{{BV:handoff.silencio_por_mensagem}}\' === \'True\')', nos["Normalizar"]["parameters"]["jsCode"])
         # chamado assumido por um atendente vale como fila humana (owner, 2026-11-25): o no passa a fila humana e o usuario do agente
@@ -812,6 +815,7 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("ELSE 'equipe' END, ticket_id", q)
         self.assertIn("THEN 'fala'", q)
         self.assertIn("'equipe-' || $3::text", q)
+        self.assertIn("coalesce(s.mensagem_id_canal, '') NOT LIKE 'equipe-%' AND s.conteudo = $4::text", q)  # S5: a trava de eco ignora a fala da propria equipe ("[áudio]")
         self.assertIn("ticket_id = COALESCE($5::bigint, ticket_id)", q)  # o ticket encerrado pelo vigia e o do evento da equipe
         self.assertIn("a.canal_texto = $4::text", q)  # eco de lembrete agendado nao conta como resposta da equipe
         self.assertEqual(q.count("("), q.count(")"))
@@ -825,7 +829,8 @@ class FilaHumana(unittest.TestCase):
 
     def test_agente_calado_na_fila_humana(self):
         nos, _ = self.nos("workflows/sub/entregar-rajada.json")
-        self.assertIn("AS fila_id FROM (SELECT $1::bigint AS cid) x", nos["Ler contexto"]["parameters"]["query"])
+        self.assertIn("(SELECT fila_id FROM contatos WHERE id = x.cid) AS fila_id, ", nos["Ler contexto"]["parameters"]["query"])
+        self.assertIn("AS handoff_ms FROM (SELECT $1::bigint AS cid) x", nos["Ler contexto"]["parameters"]["query"])
         self.assertIn("bvTransferido({ porFila:", nos["Decidir silencio"]["parameters"]["jsCode"])
 
     def test_vigia_encerra_o_atendimento_parado(self):
@@ -862,19 +867,40 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR h.motivo IS NOT NULL)) AS volta", p["query"])
         # M14 (10/12): barbeiro que so a equipe agenda, sem fala da equipe depois do handoff, fica na fila humana e e reavisado uma vez
         self.assertIn("LEFT JOIN LATERAL (SELECT h.motivo, h.iniciado_em FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto') h ON true", p["query"])
-        self.assertIn("h.motivo IN ('barbeiro_humano', 'barbeiro_humano_reavisado') AND NOT coalesce(e.em > h.iniciado_em AND NOT e.pendente, false)", p["query"])
-        self.assertIn("AND (r.reavisa OR NOT r.fica) AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY[now()", p["query"])  # no WHERE interno: a linha parada nao ocupa a vaga de retorno
+        self.assertIn("h.motivo IN ('barbeiro_humano', 'barbeiro_humano_reavisado', 'barbeiro_humano_reavisado_2') AND NOT coalesce(e.em > h.iniciado_em AND NOT e.pendente, false)", p["query"])
+        self.assertIn("AND (r.reavisa OR NOT r.fica) AND (SELECT ab.aberta FROM ab WHERE ab.k = 'prazo')))) z", p["query"])  # no WHERE interno: a linha parada nao ocupa a vaga de retorno
+        # owner, 16/12 (S2 e S3): a equipe que nao falou depois da transferencia (cala) e reavisada uma vez, de qualquer motivo, pelo prazo contado
+        # do inicio dela (a transferencia silenciosa nao tem fila_interacao_em); depois fica com a equipe. O barbeiro da equipe ja reavisado tem
+        # um segundo aviso, contado do registro do reaviso, com a loja aberta agora e segundo_aviso_min atras. O mesmo SQL da loja vale nos dois prazos.
+        # Revisao de 16/12: cala olha toda fala da equipe depois da transferencia (sem o limite de 24 h do e), e o motivo de fora do barbeiro da
+        # equipe, ja reavisado, com o cliente escrevendo depois da transferencia (+30 s), volta ao agente pelo retorno (d.devolve) no prazo
+        # contado da ultima entrada (fila_interacao_em) e do registro do reaviso (rv).
+        self.assertIn("(h.motivo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mensagens q WHERE q.contato_id = c.id AND q.direcao = 'saida' AND q.mensagem_id_canal LIKE 'equipe-%' AND q.criado_em > h.iniciado_em)) AS cala", p["query"])
+        self.assertIn("LEFT JOIN LATERAL (SELECT max(f.criado_em) AS em FROM falhas_agente f WHERE h.motivo ~ '_reavisado$' AND (v.volta OR v.da_equipe) AND f.contato_id = c.id AND f.motivo = 'handoff|reaviso' AND f.criado_em > h.iniciado_em) rv ON true", p["query"])
+        self.assertIn("(SELECT coalesce(v.cala AND v.volta AND NOT v.da_equipe AND h.motivo ~ '_reavisado$' AND coalesce(rv.em, h.iniciado_em) < now() - make_interval(mins => $3::int) AND EXISTS (SELECT 1 FROM mensagens q WHERE q.contato_id = c.id AND q.direcao = 'entrada' AND q.criado_em > h.iniciado_em + interval '30 seconds'), false) AS devolve) d ON true", p["query"])
+        self.assertEqual(p["query"].count("FROM falhas_agente"), 1)  # o registro do reaviso e lido uma vez, para o segundo aviso e para a devolucao
+        self.assertIn("(v.cala AND h.motivo !~ '_reavisado' AND h.iniciado_em < now() - make_interval(mins => $3::int) AND (SELECT ab.aberta FROM ab WHERE ab.k = 'prazo'))", p["query"])
+        self.assertIn("CASE WHEN v.da_equipe AND h.motivo = 'barbeiro_humano_reavisado' THEN coalesce(rv.em, h.iniciado_em) < now() - make_interval(mins => $8::int)", p["query"])
+        self.assertIn("(v.volta AND NOT v.da_equipe AND (NOT v.cala OR d.devolve)) AS retorna, ((v.volta AND v.da_equipe) OR (v.cala AND NOT d.devolve)) AS fica, (a.aviso OR (v.volta AND v.da_equipe AND h.motivo = 'barbeiro_humano')) AS reavisa", p["query"])
+        self.assertIn("AND (a.aviso OR (c.fila_interacao_em < now() - make_interval(mins => $3::int)", p["query"])
+        self.assertTrue(p["query"].startswith("WITH ab AS (SELECT p.k, NOT EXISTS (SELECT 1 FROM unnest(ARRAY[now(), now() - make_interval(mins => p.m)])"))
+        self.assertIn("FROM (VALUES ('prazo', $3::int), ('segundo', $8::int)) p(k, m))", p["query"])
+        self.assertEqual(p["query"].count("unnest(ARRAY[now()"), 1)
         self.assertIn(", z.retorna, z.reavisa, z.motivo FROM", p["query"])
         self.assertIn("AS ordem, r.retorna, r.reavisa, h.motivo FROM contatos c", p["query"])
         self.assertEqual(nos["Reavisa?"]["parameters"]["conditions"]["conditions"][0]["leftValue"], "={{ String($json.reavisa === true) }}")
         mq = nos["Marcar reaviso"]["parameters"]
-        self.assertIn("AND motivo = 'barbeiro_humano' RETURNING contato_id", mq["query"])
-        self.assertNotIn("$2", mq["query"])
+        # 16/12: troca condicional (o motivo que o Filas paradas leu, $2): rodada sobreposta nao avisa de novo nem pula para o segundo aviso
+        self.assertIn("SET motivo = CASE WHEN motivo = 'barbeiro_humano_reavisado' THEN 'barbeiro_humano_reavisado_2' ELSE motivo || '_reavisado' END", mq["query"])
+        self.assertIn("AND motivo = $2::text AND (motivo = 'barbeiro_humano_reavisado' OR motivo !~ '_reavisado') RETURNING contato_id, motivo", mq["query"])
+        self.assertIn("THEN 'handoff|segundo_aviso' ELSE 'handoff|reaviso' END, 'vigia', rv.contato_id FROM rv", mq["query"])  # o registro e a base do segundo aviso
+        self.assertEqual(mq["options"]["queryReplacement"], "={{ [$json.contato_id, $json.motivo ?? null] }}")
         self.assertNotIn("alwaysOutputData", nos["Marcar reaviso"])
         # o n8n (ordem v1) roda primeiro a saida mais alta do canvas: o ramo novo fica abaixo, para o fluxo ja provado (encerrar) rodar antes
         self.assertGreater(nos["Marcar reaviso"]["position"][1], nos["Encerrar atendimento"]["position"][1])
         self.assertIn("bvMAvisoEquipe(", nos["Montar aviso"]["parameters"]["jsCode"])
-        self.assertIn("{{BV:textos.aviso_equipe}}", nos["Montar aviso"]["parameters"]["jsCode"])
+        self.assertIn("{{BV:textos.reaviso_equipe}}", nos["Montar aviso"]["parameters"]["jsCode"])  # 16/12: o reaviso nao repete o aviso da transferencia
+        self.assertNotIn("{{BV:textos.aviso_equipe}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertTrue(p["query"].endswith(") z WHERE z.retorna OR z.ordem <= 5 ORDER BY z.ordem"))  # os que voltam vem todos; a vaga fica no Classificar parados
         self.assertIn("m.mensagem_id_canal LIKE 'equipe-%' AND m.criado_em > now() - interval '24 hours' ORDER BY m.criado_em DESC LIMIT 1) e ON true", p["query"])
         self.assertIn("m.direcao = 'entrada' AND m.criado_em > e.em ORDER BY m.criado_em DESC LIMIT 7", p["query"])
@@ -899,7 +925,12 @@ class FilaHumana(unittest.TestCase):
         # resposta e a do agente ou a da equipe: lembrete, retomada e aviso gravados depois nao escondem a mensagem sem resposta
         self.assertIn("s.direcao = 'saida' AND (s.mensagem_id_canal LIKE 'equipe-%' OR s.mensagem_id_canal LIKE 'out-%')", mr)
         # dentro da janela da sessao, com folga: o turno de retorno nunca nasce como sessao nova (sem historico e sem a marca)
-        self.assertIn("m.criado_em > now() - make_interval(mins => $4::int - 10)", mr)
+        self.assertIn("now() - make_interval(mins => $4::int - 10), ", mr)
+        # 16/12: a devolucao depois do reaviso (motivo de fora do barbeiro da equipe) chega 2 h depois da transferencia; leva as mensagens desde
+        # ela (+30 s) e a ultima entrada vale agora (o Concluir turno faria o mesmo no fim), para o retorno nao nascer como sessao nova
+        self.assertIn("m.criado_em > least(now() - make_interval(mins => $4::int - 10), coalesce((SELECT h.iniciado_em + interval '30 seconds' FROM handoffs h WHERE h.contato_id = $1::bigint AND h.encerrado_por = 'vigia' AND h.encerrado_em > now() - interval '5 minutes' AND h.motivo ~ '_reavisado$' AND h.motivo NOT LIKE 'barbeiro\\_humano%'", mr)
+        # segunda revisao de 16/12: so puxa a ultima entrada ate 110 min atras ($4 = conversa.janela_recencia_min); o retorno comum nao muda e o reler segue
+        self.assertIn("jsonb_build_object('retorno', (SELECT u::text FROM t)), ultima_entrada_em = greatest(ultima_entrada_em, now() - make_interval(mins => $4::int - 10)), atualizado_em = now()", mr)
         self.assertTrue(nos["Montar retorno"]["parameters"]["options"]["queryReplacement"].endswith("{{BV:execucao.timeout_s}}, {{BV:conversa.janela_recencia_min}}] }}"))
         # contrato do item: os mesmos campos que a recepcao manda ao entregar-rajada (Montar entrega)
         rec, _ = self.nos("workflows/bv-recepcao.json")
@@ -918,7 +949,7 @@ class FilaHumana(unittest.TestCase):
                          ["each", True, "continueRegularOutput", "{{BV:workflows_sub.entregar_rajada}}"])  # um turno por contato, um por vez; a falha de um nao derruba os outros
         self.assertIn("{{BV:INCLUDE:shared/mensagens.js}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertIn("'{{BV:handoff.encerrar_ativo}}' === 'True'", p["options"]["queryReplacement"])
-        self.assertTrue(p["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', JSON.stringify({{BV:handoff.funcionamento}}), JSON.stringify({{BV:convite.dias_sem_envio}})] }}"))
+        self.assertTrue(p["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', JSON.stringify({{BV:handoff.funcionamento}}), JSON.stringify({{BV:convite.dias_sem_envio}}), {{BV:handoff.segundo_aviso_min}}] }}"))
         # P9: o retorno e calculado uma vez no Filas paradas e o encerramento so o repassa (contato segurado so pela fala da equipe fecha calado)
         self.assertTrue(g["options"]["queryReplacement"].endswith("$('Filas paradas').item.json.retorna === true] }}"))
         self.assertIn("AND $7::boolean", g["query"])
@@ -940,6 +971,7 @@ class FilaHumana(unittest.TestCase):
                 self.assertIsNone(i["texto"])
                 self.assertIn("sem nome no cadastro", json.dumps(i["req"]))
                 self.assertIn(tel, json.dumps(i["req"]))
+                self.assertIn("ainda está sem resposta", json.dumps(i["req"], ensure_ascii=False))  # 16/12: textos.reaviso_equipe
             if amb == "producao":
                 self.assertTrue(reav and not any(i["simulado"] for i in reav))
             self.assertEqual([i["contato_id"] for i in itens if i["contato_id"] != 7], [8])  # contingencia como antes; sem contato_id some
@@ -959,6 +991,15 @@ class FilaHumana(unittest.TestCase):
             # 14/12 (PROD): a ja reavisada que so fica vinha primeiro (a mais antiga) e tomava a vaga da rodada; a de outro motivo agora volta
             out = rodar("workflows/bv-vigia.json", "Classificar parados", [ent[1], dict(base, contato_id=7, motivo="pediu_pessoa", depois='["?"]'), ent[3]], cfg=cfg)
             self.assertEqual([(o["contato_id"], o["retorna"]) for o in out], [(7, True)])
+
+    def test_vigia_encerra_na_fila_do_agente(self):  # S1 (owner, 16/12): so status closed deixava o chamado na fila humana, e o cliente que voltava reabria nela, com o agente calado
+        for cfg, fila in ((PCFG, "107"), (CFG, None)):  # TESTE: chatmaster.queue_id "0" = sem setor
+            wf = json.loads(dep.renderizar(open(os.path.join(RAIZ, "workflows", "bv-vigia.json"), encoding="utf-8").read(), cfg, RAIZ))
+            jb = next(n for n in wf["nodes"] if n["name"] == "Encerrar atendimento")["parameters"]["jsonBody"]
+            x = subprocess.run(["node", "-e", "const $json = { ticket_id: 172412 }; process.stdout.write(" + jb[4:-3] + ");"], capture_output=True, text=True)
+            self.assertEqual(x.returncode, 0, x.stderr[:300])
+            self.assertEqual(json.loads(x.stdout), {"ticketId": "172412", "status": "closed", "queueId": fila, "userId": None})  # sem atendente: nao volta como assumido
+            self.assertNotEqual(str(cfg["chatmaster"]["queue_id"]), str(cfg["handoff"]["setor_id"]))  # a fila do agente nunca e a humana (15/11 estavam invertidas)
 
     def test_config(self):
         for amb, ativo in (("integracao", False), ("producao", True)):

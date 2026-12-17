@@ -724,7 +724,13 @@ const BVM_GRATO = new Set(['ok', 'okay', 'oki', 'blz', 'beleza', 'obrigado', 'ob
 // "mto"/"mt" so apoiam: "mto obrigado" fecha, "mto cedo" nao (sem palavra de agradecimento nao fecha)
 const BVM_GRATO_APOIO = new Set(['muito', 'mto', 'mt', 'mesmo', 'isso', 'sim', 'ss', 'ta', 'entao', 'bom', 'boa', 'dia', 'tarde', 'noite', 'eu', 'que', 'te', 'voce', 'vc', 'voces', 'vcs', 'ate',
   'mais', 'logo', 'la', 'amanha', 'deus', 'abencoe', 'tudo', 'pela', 'pelo', 'atencao', 'ajuda', 'atendimento', 'irmao', 'mano', 'amigo', 'pessoal', 'galera',
-  'k', 'rs', 'rsrs', 'ha', 'haha', 'he', 'hehe'].map(bvMJunta));
+  'k', 'rs', 'rsrs', 'ha', 'haha', 'he', 'hehe', 'pra', 'para', 'ai'].map(bvMJunta)); // "obrigado aí", "valeu pra" (16/12)
+// Dia ou periodo so apoia no par exato de cumprimento ou despedida, sem pontuacao no meio ("boa tarde", "até amanhã"): "ok pra amanhã"
+// e "Valeu, boa. Amanhã" sao escolha, nao fecho (16/12). pares: os pares exatos achados no texto (bvMParesFecho).
+const BVM_PERIODO = new Set(['amanha', 'tarde', 'noite', 'dia']);
+const BVM_PAR_FECHO = new Set(['bom dia', 'boa tarde', 'boa noite', 'ate amanha']);
+const bvMParesFecho = (cru) => new Set(cru.split(/[^\p{L}\p{M}\s]+/u).flatMap((f) => bvMPalavras(f).map((w, k, p) => p[k - 1] + ' ' + w)).filter((x) => BVM_PAR_FECHO.has(x)));
+const bvMApoioGrato = (p, k, pares) => BVM_GRATO_APOIO.has(p[k]) && (!BVM_PERIODO.has(p[k]) || pares.has(p[k - 1] + ' ' + p[k]));
 const BVM_EMOJI_FECHO = new Set([...'👍👌🙏🤝✅😊😉😀😁🙂🙌👏💪🤗😄😃🫡🤙'].concat(['❤', '♥']));
 // Confirmacao (owner, 2026-11-25): "sim", "pode ser", "confirmo" ao que a equipe resolveu ou propos tambem fecha a conversa. Apoio
 // proprio: o do agradecimento tem dia, tarde e amanha, e "Pode ser amanha" ou "Sim, a tarde" pedem resposta. "nao" fica fora, e
@@ -743,8 +749,11 @@ function bvMSoAgradeceu(textos, confirma) { // confirma: confirmacao tambem cont
     const ps = bvMPalavras(cru);
     if (ps.some((w, k) => ['muito', 'mto', 'mt', 'mais'].includes(w) && ps[k + 1] === 'tarde')) return false; // "mto tarde" e queixa de horario, nao agradecimento
     if (!ps.length) return emojis.length > 0; // so um joinha fecha a conversa; so pontuacao, nao
-    return (ps.some((w) => BVM_GRATO.has(w)) && ps.every((w) => BVM_GRATO.has(w) || BVM_GRATO_APOIO.has(w)))
-      || (!!confirma && ps.some((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w)) && ps.every((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w) || BVM_CONFIRMA_APOIO.has(w)));
+    const pares = bvMParesFecho(cru);
+    const ramo = (p) => (p.some((w) => BVM_GRATO.has(w)) && p.every((w, k) => BVM_GRATO.has(w) || bvMApoioGrato(p, k, pares)))
+      || (!!confirma && p.some((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w)) && p.every((w) => BVM_GRATO.has(w) || BVM_CONFIRMA.has(w) || BVM_CONFIRMA_APOIO.has(w)));
+    // ou cada frase por um dos ramos (16/12): "Sim, pode ser. Muito obrigado" junta confirmacao e agradecimento; cada uma precisa do seu
+    return ramo(ps) || cru.split(/[.!;…\n]+/).map(bvMPalavras).filter((p) => p.length).every(ramo);
   });
 }
 // Encerramento da fila humana com o cliente por ultimo ({equipe_respondeu, depois: mensagens dele depois da ultima da equipe}) -> o
@@ -767,7 +776,7 @@ function bvMRetomaFila(l) {
 // Devolvida ao agente, a conversa so seria transferida outra vez: fica com a equipe, reavisada uma vez (o motivo ja reavisado so fica).
 // Linha do Filas paradas -> a mesma linha, a linha do reaviso, ou null (fica na fila humana).
 function bvMParadoDaEquipe(l) {
-  if (!l || l.retorna !== true || !['barbeiro_humano', 'barbeiro_humano_reavisado'].includes(l.motivo) || !bvMRetomaFila(l)) return l;
+  if (!l || l.retorna !== true || !['barbeiro_humano', 'barbeiro_humano_reavisado', 'barbeiro_humano_reavisado_2'].includes(l.motivo) || !bvMRetomaFila(l)) return l; // _2: segundo aviso (16/12)
   return l.motivo === 'barbeiro_humano' ? { ...l, retorna: false, reavisa: true } : null;
 }
 // A rodada do vigia (14/12, PROD): a consulta traz todos os candidatos a voltar ao agente e a vaga de 1 por rodada e contada aqui,

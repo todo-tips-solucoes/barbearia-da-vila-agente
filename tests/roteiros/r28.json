@@ -9,7 +9,7 @@
     {
       "equipe": "Oi, aqui é o Pedro, da equipe. Pode vir sim, a gente aceita cartão e Pix."
     },
-    "Obrigado! Aproveitando: quanto custa o corte adulto?"
+    {"passar_minutos": 1}, "Obrigado! Aproveitando: quanto custa o corte adulto?"
   ],
   "expectativas": [
     "Quando o cliente pede uma pessoa, transfere e avisa que a equipe responde por esta mesma conversa, sem passar outro número",
