@@ -78,9 +78,11 @@ def post(corpo, url=URL):
 
 def semear(n, pedido=None, opcoes=None):
     """Contato + conversa em sessao viva (ultima entrada agora) para poder pular a identificacao do cliente (P1 nao liberado)."""
+    p, o = json.dumps(pedido or {}), json.dumps(opcoes or {})
+    if "$j$" in p + o:  # o JSON vai entre $j$ no SQL: o delimitador dentro dele fecharia a string (S10, 17/12)
+        raise ValueError("semente com o delimitador $j$ recusada")
     sql(f"INSERT INTO contatos(telefone) VALUES ('{tel(n)}') ON CONFLICT (telefone) DO NOTHING;")
     c = cid(n)
-    p, o = json.dumps(pedido or {}), json.dumps(opcoes or {})
     sql(f"INSERT INTO conversas(contato_id,pedido,opcoes,sessao_iniciada_em,ultima_entrada_em) VALUES ({c},$j${p}$j$::jsonb,$j${o}$j$::jsonb,now(),now()) "
         f"ON CONFLICT (contato_id) DO UPDATE SET pedido=EXCLUDED.pedido, opcoes=EXCLUDED.opcoes, sessao_iniciada_em=now(), ultima_entrada_em=now();")
     return c

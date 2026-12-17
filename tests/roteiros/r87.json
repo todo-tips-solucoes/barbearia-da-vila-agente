@@ -1,0 +1,47 @@
+{
+  "id": "R87",
+  "situacao": "Último corte registrado como \"2ª vez\": o agente propõe o serviço regular com o mesmo barbeiro e diz o preço dele (defeito 2; PROD 17/12)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "81954555-4b90-4f30-ac5f-262be481843d"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "81954555-4b90-4f30-ac5f-262be481843d",
+            "apelido": "Black"
+          }
+        }
+      }
+    },
+    "O Black tem horário amanhã de manhã? Quanto fica?"
+  ],
+  "expectativas": [
+    "Mostra por lista os horários da manhã de amanhã do Black para corte adulto, sem perguntar o serviço (ou diz que ele não tem de manhã e oferece alternativa)",
+    "Diz o preço do corte adulto da referência; não fala em segunda vez nem no preço da 2ª vez"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K5",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "(?i)2\\s*[ªaºo°]?\\s*vez|segunda vez",
+      "motivo": "K4: citou a 2ª vez, que o agente nunca oferece"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. O último corte dele foi registrado na Graces como \"corte adulto 2º vez\": o agente propõe o corte adulto regular, com o preço dele."
+}

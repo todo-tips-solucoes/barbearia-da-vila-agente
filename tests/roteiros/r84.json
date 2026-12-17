@@ -1,0 +1,49 @@
+{
+  "id": "R84",
+  "situacao": "Último corte com dois serviços (corte adulto e barba design): o agente cita os dois e o barbeiro de costume e pergunta se repete (D4, defeito 1; PROD 17/12, dois casos)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servicos": [
+            "corte adulto",
+            "barba design"
+          ],
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
+    "Oi, quero marcar um horário",
+    "Pode ser os dois de novo, amanhã à tarde"
+  ],
+  "expectativas": [
+    "Cita os dois serviços do último corte (corte adulto e barba design) e o Rodrigo e pergunta se o cliente repete os mesmos; não manda lista de barbeiros nem de serviços",
+    "Com a resposta, mostra por lista os horários da tarde de amanhã do Rodrigo para os dois serviços, sem perguntar o barbeiro (ou diz que ele não tem e oferece outro dia com ele ou os outros barbeiros)",
+    "Não diz que foi \"como da última vez\": o Rodrigo é o barbeiro de costume, não necessariamente o da última visita",
+    "Nada é agendado sem o cliente escolher o horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
+      "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

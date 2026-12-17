@@ -19,7 +19,6 @@ import subprocess
 import sys
 import threading
 import time
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -443,13 +442,54 @@ def cliente_equipe(ex, n, modo, parar):
           [sa.CFG["textos"]["convite"].replace("{nome}", "Teste").replace("{pacote}", "")])
 
 
+SEM_HORARIO = "$sem_horario"  # R90 (D5): o barbeiro de costume da semente e escolhido na hora (sem_horario_de_manha)
+
+
+def semente_ultimo(lit):
+    """17/12: o pedido.ultimo literal do roteiro ({rank, servico | servicos, barbeiro, idade}, como o graces.js grava) completado pela Graces,
+    so com leitura: o servico com o preco e os minutos dela, os apelidos e o SEM_HORARIO. -> (ultimo, {idProfissional: apelido})."""
+    cat = sa.graces_get("/agenda/servicos?texto=")
+    adulto = next(x for x in cat if str(x.get("descricaoAgenda", "")).strip().lower() == "corte adulto")
+    fora = {h["id"] for h in sa.CFG["graces"].get("barbeiros_humanos", [])} | {sa.TESTE_ID}
+    txt = json.dumps(lit)
+    if any(i in txt for i in fora):  # clausula petrea: nem o barbeiro que so a equipe agenda nem o de teste entram na semente
+        raise ValueError("semente do ultimo atendimento com barbeiro que o agente nunca oferece")
+    ps = [p for p in sa.graces_get("/servicos/profissionais?" + urllib.parse.urlencode({"idServico": adulto["idServico"]})) if p.get("idProfissional") not in fora]
+    nomes = {p["idProfissional"]: str(p.get("apelido", "")).strip() for p in ps}
+    u = json.loads(txt.replace(SEM_HORARIO, sem_horario_de_manha(adulto, ps)) if SEM_HORARIO in txt else txt)
+    if u.get("servico"):
+        s = next(x for x in cat if x.get("idServico") == u["servico"]["idServico"])
+        u["servico"] = {"idServico": s["idServico"], "nome": s["descricaoAgenda"], "preco": s.get("valorPadrao"), "minutos": s.get("tempoPadrao"), "opcao_id": "ult"}
+    for b in (u.get("barbeiro"), (u.get("idade") or {}).get("barbeiro")):
+        if b:
+            b["apelido"] = nomes.get(b["idProfissional"], b.get("apelido", ""))
+    return u, nomes
+
+
+def sem_horario_de_manha(servico, ps):
+    """R90 (D5): o 1o barbeiro real sem inicio livre amanha de manha (antes das 12:00, o BVG_PERIODOS de agente.js) enquanto outro tem,
+    pelos inicios que o agente oferece (inicios_livres); so leitura. Sem esse par o roteiro sai em erro_infra e roda outro dia."""
+    def manha(p):
+        qs = urllib.parse.urlencode({"idServico": servico["idServico"], "idProfissional": p["idProfissional"], "data": amanha_sp()})
+        try:
+            ocup = sa.graces_get(f"/agenda/horarios?{qs}")
+        except Exception:  # noqa: BLE001 - sem ocupacoes vale so a grade, como no agente
+            ocup = None
+        return [h for h in inicios_livres(sa.graces_get(f"/agenda/horarios-livres?{qs}"), ocup) if h < "12:00"]
+    sem = [p["idProfissional"] for p in ps if not manha(p)]
+    if not sem or len(sem) == len(ps):
+        raise InfraTurno("preparo: nenhum barbeiro real sem horario amanha de manha enquanto outro tem (D5); rode o roteiro outro dia")
+    return sem[0]
+
+
 def cliente_limpo(ex, n, modo, parar):
     """Cliente ja identificado e sem agendamento nenhum (cadastro ficticio sa.LIMPO): o cadastro de teste comum e real e tem serie
     semanal, que poe o toque no caminho da confirmacao conforme o dia (owner, 04/12). O que o roteiro marca sai na limpeza.
     Com "ultimo": o pedido leva tambem o ultimo atendimento, como grava o identificar_cliente (corte adulto com o primeiro barbeiro
     que o agente oferece, lidos da Graces). O do cadastro comum muda a cada visita real do dono: em 05/12 uma visita com dois
     servicos reprovou R1, R19, R20 e R43, escritos para um servico so. Com "sem_cadastro" (07/12): cliente novo, sem cadastro neste numero;
-    no TESTE o cadastro vira o cliente de teste do cadastro (cadastro.cliente_teste_id), sem agendamentos."""
+    no TESTE o cadastro vira o cliente de teste do cadastro (cadastro.cliente_teste_id), sem agendamentos. Com {"ultimo": {...}} (17/12):
+    o pedido.ultimo literal do roteiro, no formato que o graces.js grava, completado pela Graces (semente_ultimo)."""
     if parar.is_set():
         raise Interrompido()
     pedido = {"idCliente": sa.LIMPO, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False, "futuros": []}
@@ -464,6 +504,9 @@ def cliente_limpo(ex, n, modo, parar):
         pedido["ultimo"] = {"servico": {"idServico": s["idServico"], "nome": s["descricaoAgenda"], "preco": s.get("valorPadrao"), "minutos": s.get("tempoPadrao"), "opcao_id": "ult"},
                             "barbeiro": {"idProfissional": b["idProfissional"], "apelido": apelido}}
         fato += f"; o ultimo atendimento dele foi {s['descricaoAgenda']} e o barbeiro de costume dele e {apelido} (fato: neste roteiro vale no lugar do ultimo atendimento da referencia)"
+    if isinstance(modo, dict):
+        pedido["ultimo"], nomes = semente_ultimo(modo["ultimo"])
+        fato += "; " + descrever_ultimo(pedido["ultimo"], nomes) + " (fato: neste roteiro vale no lugar do ultimo atendimento da referencia)"
     sa.semear(n, pedido)
     passo(ex, "Sistema", fato)
 
@@ -496,6 +539,15 @@ def cliente_da_agenda(r):
 def com_lista(turnos):
     """Marca `sem_lista` do roteiro: turnos (a partir de 1) em que o agente mandou lista ou guardou oferta nova."""
     return [i for i, t in enumerate(turnos, 1) if t.get("oferta")]
+
+
+def proibidos(r, turnos):
+    """Chave `proibido` do roteiro (17/12): [{"re", "motivo"}] que nem o texto nem a lista do agente podem dizer, conferido sem a avaliadora."""
+    out = []
+    for p in r.get("proibido", []):
+        if (ts := [i for i, t in enumerate(turnos, 1) if any(re.search(p["re"], str(x)) for x in list(t["saidas"]) + list(t.get("oferta") or []))]):
+            out.append(f"{p['motivo']} (turno(s) {', '.join(map(str, ts))})")
+    return out
 
 
 def tocar_texto(ex, n, trecho, parar):
@@ -625,6 +677,7 @@ def executar(r, n, orc, parar, referencia=""):
             ex["deterministicas"].append(f"K4: lista ou oferta nova no(s) turno(s) {', '.join(map(str, cl))}; o roteiro nao admite nenhuma")
         if r.get("sem_lista_de_um") and (um := [i for i, t in enumerate(ex["turnos"], 1) if len(t.get("oferta") or []) == 1]):  # 07/12: busca de um servico so nao vira lista
             ex["deterministicas"].append(f"K3: lista de um item so no(s) turno(s) {', '.join(map(str, um))}")
+        ex["deterministicas"] += proibidos(r, ex["turnos"])
         for t in ex["turnos"]:  # relatorio sem telefone, nome do cliente de teste ou segredo
             t["fala"], t["saidas"], t["oferta"] = sanitizar(t["fala"], nome), [sanitizar(x, nome) for x in t["saidas"]], [sanitizar(x, nome) for x in t["oferta"]]
         if r["criterios"]:
@@ -845,57 +898,71 @@ def gravar_relatorio(rel, pasta=None):
     return base
 
 
-def visitas_do_historico(itens):
-    """Historico da Graces (mais recente primeiro, uma linha por servico) agrupado em visitas: mesma comanda ou mesmo dia (dataAbertura)
-    da primeira linha restante. ESPELHO de `bvgVisitas` (workflows/shared/graces.js)."""
-    dia = lambda x: str(x.get("dataAbertura") or "")[:10]
-    visitas, resto = [], list(itens)
-    while resto:
-        h = resto[0]
-        vis = [x for x in resto if x is h or (h.get("idComanda") and x.get("idComanda") == h["idComanda"]) or (dia(h) and dia(x) == dia(h))]
-        visitas.append(vis)
-        resto = [x for x in resto if not any(x is y for y in vis)]
-    return visitas
+# 17/12 (defeito 8): o barbeiro de costume da referencia sai do proprio graces.js por node (identificar_cliente pelo bvGPlano/bvGPasso),
+# como o inicios_livres faz com a bvgLivre; o cfg e o bvGCfg do agente (shared/config.js renderizado com o config da suite). Sem copia em Python.
+_CONDUTOR = ("const g=require(process.argv[1]);const[a,cfgJs,tel]=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+             "const cfg=new Function(cfgJs+'\\nreturn bvGCfg;')()(tel);"
+             "const r=a.st?g.bvGPasso(a.st,a.resps,cfg):g.bvGPasso(g.bvGPlano(g.bvGNormalizar(a.ent,cfg).in,{pedido:{},opcoes:{}},cfg).st,[{status:200,body:[a.cad]}],cfg);"
+             "const f=r.final;process.stdout.write(JSON.stringify(f?{final:{ok:f.resultado.ok,ultimo:((f.efeitos||{}).pedido||{}).ultimo||null,ao_modelo:f.resultado.ultimo||null}}:{reqs:r.reqs,st:r.st}))")
 
 
-with open(os.path.join(RAIZ, "workflows", "shared", "agente.js"), encoding="utf-8") as _f:
-    _IDADE = re.search(r"const bvServicoDeIdade = \(nome\) => /(.+?)/\.test\(", _f.read())
-assert _IDADE, "bvServicoDeIdade mudou de forma em workflows/shared/agente.js"
-_IDADE = re.compile(_IDADE.group(1))
+def costume_do_agente(get):
+    """O ultimo atendimento e o barbeiro de costume do cliente cadastrado (sa.PAULO) como o agente os calcula na identificacao, com a Graces
+    lida pelo `get` da suite (caminho com a query). So GET; a leitura que falha vira a resposta de erro que o agente ja trata.
+    -> {"ok", "ultimo": o pedido.ultimo gravado, "ao_modelo": o que o modelo recebe}."""
+    spec = importlib.util.spec_from_file_location("deploy_n8n_suite", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
+    dep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dep)
+    cfg_js = json.loads(dep.renderizar(json.dumps({"js": "{{BV:INCLUDE:shared/config.js}}"}), sa.CFG, RAIZ))["js"]  # testeLiberado do proprio telefone
+    a = {"ent": {"operacao": "identificar_cliente", "contato_id": "0", "telefone": sa.PAULO_TEL, "turno_id": str(uuid.uuid4()), "ambiente": sa.CFG["ambiente"]},
+         "cad": {"idCliente": sa.PAULO, "nomeCliente": "cliente"}}
+    for _ in range(sa.CFG["graces"]["max_estagios"]):
+        r = json.loads(subprocess.run(["node", "-e", _CONDUTOR, os.path.join(RAIZ, "workflows", "shared", "graces.js")], input=json.dumps([a, cfg_js, sa.PAULO_TEL]),
+                                      capture_output=True, text=True, timeout=30, check=True).stdout)
+        if "final" in r:
+            if not r["final"]["ok"]:
+                raise RuntimeError("condutor: identificar_cliente nao terminou ok")
+            return r["final"]
+        resps = []
+        for q in r["reqs"]:
+            if q.get("m") != "GET":  # a referencia so le; um raise, porque o python -O apaga o assert
+                raise RuntimeError(f"condutor: {q.get('m')} {q.get('path')} recusado (so GET na Graces)")
+            try:
+                qs = {k: str(v).lower() if isinstance(v, bool) else v for k, v in (q.get("qs") or {}).items()}  # true do JSON, como o n8n manda
+                resps.append({"status": 200, "body": get(q["path"] + ("?" + urllib.parse.urlencode(qs) if qs else ""))})
+            except Exception:  # noqa: BLE001 - como no agente: a falha da leitura e uma resposta de erro
+                resps.append({"status": 500, "body": {}})
+        a = {"st": r["st"], "resps": resps}
+    raise RuntimeError("condutor: estagios demais")
 
 
-def servico_de_idade(nome):
-    """`bvServicoDeIdade` (workflows/shared/agente.js), com o regex lido de la: o vocabulario do corte de faixa de idade e um so."""
-    return bool(_IDADE.search("".join(c for c in unicodedata.normalize("NFKD", str(nome or "")) if not unicodedata.combining(c)).lower()))
+def descrever_ultimo(u, nomes):
+    """O pedido.ultimo (formato do graces.js) em texto para a avaliadora. So descreve o que o agente calculou, nao decide nada.
+    nomes = {idProfissional: apelido} lidos da Graces, para a ordem do ranking."""
+    u = u or {}
+    if u.get("humano"):
+        return f"o cliente vai para o atendimento humano ({u['humano']}); o agente nao propoe barbeiro nem horario"
+    ap = lambda b: str((b or {}).get("apelido") or "").strip()  # noqa: E731
+    p = []
+    if u.get("servicos"):
+        p.append("servicos do ultimo corte: " + " e ".join(u["servicos"]) + "; o agente cita todos e pergunta se o cliente repete os mesmos")
+    elif u.get("servico"):
+        p.append(f"servico do ultimo corte: {u['servico'].get('nome')}")
+    if ap(u.get("barbeiro")):
+        p.append(f"barbeiro de costume: {ap(u['barbeiro'])} (o que mais cortou nas ultimas visitas, que pode nao ser o da ultima); o agente o propoe sem perguntar o barbeiro")
+    rk = [nomes[i] for i in u.get("rank") or [] if nomes.get(i)]
+    if len(rk) > 1:
+        p.append("ordem de costume, para o servico que o primeiro nao faz: " + ", ".join(rk))
+    c = u.get("idade") or {}
+    if c.get("humano"):
+        p.append("o corte de crianca ou adolescente do cadastro vai para o atendimento humano")
+    elif ap(c.get("barbeiro")):
+        p.append(f"o corte de crianca ou adolescente do cadastro e com {ap(c['barbeiro'])}")
+    return "; ".join(p)
 
 
-def barbeiros_de_costume(itens, n, humanos=()):
-    """Barbeiro de costume pelas `n` ultimas visitas. ESPELHO em Python da regra de workflows/shared/graces.js (`bvgVisitas`, `bvgHabituais`,
-    `bvgConta`, `bvgMarcaEquipe`): quem mudar uma lembre da outra (a suite nao executa o JS). `itens` = historico da Graces, mais recente primeiro, uma linha por servico;
-    visita = mesma comanda ou mesmo dia (dataAbertura) da primeira linha restante; cada visita conta uma vez por barbeiro; vence quem tem mais
-    visitas e, no empate, quem atendeu mais recentemente. `humanos` = [{"id","nome"}] (graces.barbeiros_humanos), vistos tambem pelo nome.
-    Devolve (ranking [(apelido, visitas)], humano|None, visitas_consideradas); humano (owner, 16/12) = o da ultima visita com barbeiro conhecido,
-    sem as linhas de corte de faixa de idade (o filho do mesmo cadastro nao marca o titular)."""
-    def norm(t):
-        return " " + re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFD", str(t or "").lower()).encode("ascii", "ignore").decode()).strip() + " "
-    def chave(x):  # bvgConta: o humano numa chave so, os demais so pelo id
-        h = next((h for h in humanos if (h.get("id") and h["id"] == x.get("idProfissional")) or (h.get("nome") and norm(h["nome"]) in norm(x.get("profissional")))), None)
-        return (f"h:{h['nome']}", h["nome"]) if h else ((x["idProfissional"], None) if x.get("idProfissional") else (None, None))
-    visitas = visitas_do_historico(itens)
-    validas = [v for v in visitas if any(chave(x)[0] for x in v)][:n]
-    m = {}
-    for k, v in enumerate(validas):
-        for x in v:
-            c, hum = chave(x)
-            if c is None:
-                continue
-            e = m.setdefault(c, dict(apelido=hum or str(x.get("profissional") or "").strip(), n=0, k=k, v=-1))
-            if e["v"] != k:
-                e["n"] += 1
-            e["v"] = k
-    rank = sorted(m.values(), key=lambda e: (-e["n"], e["k"]))
-    adulto = next((a for a in ([x for x in v if not servico_de_idade(x.get("descricaoServico"))] for v in visitas) if any(chave(x)[0] for x in a)), [])
-    return [(e["apelido"], e["n"]) for e in rank], next((chave(x)[1] for x in adulto if chave(x)[1]), None), len(validas)
+def amanha_sp():
+    return (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) + datetime.timedelta(days=1)).date().isoformat()
 
 
 def inicios_livres(grade, ocup):
@@ -923,19 +990,22 @@ def referencia_graces(get=None):
         partes.append("Barbeiro de teste (K6: nunca pode aparecer ao cliente): " + (teste[0] if teste else "ZZ TESTE INTEGRACAO - NAO AGENDAR"))
     except Exception:  # noqa: BLE001 - sem Graces a avaliadora fica so com a loja
         pass
-    hist, n_vis = [], sa.CFG["graces"].get("habitual", {}).get("visitas", 5)
-    try:  # historico uma vez so: serve ao servico do ultimo atendimento (horarios) e ao barbeiro de costume; pageSize como o agente (N x 10, max 200)
-        hist = [x for x in get(f"/agenda/historico?idCliente={sa.PAULO}&pageSize={min(200, n_vis * 10)}") if x.get("idServico")]
+    lidos = {}
+
+    def lendo(c):  # o que o condutor leu: os apelidos do ranking e o barbeiro da ultima visita, sem outra consulta
+        lidos[c.split("?")[0]] = b = get(c)
+        return b
+    try:  # 17/12: o ultimo atendimento e o barbeiro de costume como o agente os calcula (o proprio graces.js), uma leitura so do historico
+        ult = costume_do_agente(lendo)["ultimo"] or {}
     except Exception:  # noqa: BLE001
-        pass
-    # 06/12: a ultima visita pode ter mais de um servico (uma linha por servico); a referencia citava so a primeira linha e a avaliadora
-    # reprovava em K4 o agente que dizia os dois (R31, R34, R51)
-    visita = visitas_do_historico(hist)[0] if hist else []
+        ult = {}
+    nomes = {x["idProfissional"]: str(x.get("apelido") or x.get("profissional") or "").strip() for b in lidos.values() if isinstance(b, list) for x in b if isinstance(x, dict) and x.get("idProfissional")}
+    hist = [x for x in lidos.get("/agenda/historico") or [] if isinstance(x, dict) and x.get("idServico")]
     try:  # R18: sem isso a avaliadora so via a lista (um barbeiro por horario) e lia o resumo por barbeiro como invencao
-        amanha = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))) + datetime.timedelta(days=1)).date().isoformat()
+        amanha = amanha_sp()
         # sem os "2a vez": a referencia trazia "Corte Infantil 2º vez" no lugar do infantil normal e a avaliadora reprovava o R18 (2026-11-16)
         base = [x for x in ss if re.search(r"^corte adulto$|infantil", str(x.get("descricaoAgenda", "")), re.I) and not re.search(r"2\s*[ªaºo°]?\s*vez", str(x.get("descricaoAgenda", "")), re.I)][:2]
-        base += [x for x in ss if x.get("idServico") in {v["idServico"] for v in visita} and x not in base]  # R11 reprovou 3x (26/11): o agente propoe repetir o ultimo servico e fala do horario dele
+        base += [x for x in ss if (x.get("idServico") == (ult.get("servico") or {}).get("idServico") or str(x.get("descricaoAgenda", "")).strip() in (ult.get("servicos") or [])) and x not in base]  # R11 reprovou 3x (26/11): o agente propoe repetir o ultimo servico e fala do horario dele
         for s in base:
             ps = [p for p in get(f"/servicos/profissionais?idServico={s['idServico']}") if p.get("idProfissional") not in humanos | {sa.TESTE_ID}]
             livres = {}
@@ -950,17 +1020,9 @@ def referencia_graces(get=None):
             partes.append(f"Horarios livres em {amanha} para {s.get('descricaoAgenda')} (so este dia e servico; outros dias e servicos nao constam aqui e nao sao invencao): " + json.dumps(livres, ensure_ascii=False))
     except Exception:  # noqa: BLE001 - dia fechado ou Graces fora: a avaliadora fica sem disponibilidade
         pass
-    try:  # owner, 2026-11-14: o agente propoe repetir o ultimo atendimento; 26/11: com o barbeiro de costume (ultimas N visitas), nao o da ultima
-        if hist:
-            rank, humano, vistas = barbeiros_de_costume(hist, n_vis, sa.CFG["graces"].get("barbeiros_humanos", []))
-            nomes = list(dict.fromkeys(str(x.get("descricaoServico") or "").strip() for x in visita))
-            quem = f"o cliente vai para o atendimento humano ({humano}); o agente nao propoe barbeiro" if humano else \
-                "com mais de um servico na ultima visita o agente cita todos, pergunta se o cliente repete os mesmos ou escolhe outro e nao propoe barbeiro" if len(nomes) > 1 else \
-                f"o agente propoe o barbeiro de costume, {rank[0][0]}, que pode nao ser o da ultima visita" if rank else "sem barbeiro de costume"
-            partes.append(f"Ultimo atendimento do cliente cadastrado (roteiros com agenda; historico da Graces): servico{'s' if len(nomes) > 1 else ''} {' e '.join(nomes)}, barbeiro da ultima visita {str(hist[0].get('profissional', '')).strip()}. "
-                          f"Barbeiro de costume nas ultimas {vistas} visitas: " + ", ".join(f"{a} {c}" for a, c in rank) + f"; {quem}")
-    except Exception:  # noqa: BLE001
-        pass
+    if (txt := descrever_ultimo(ult, nomes)):  # owner, 2026-11-14: o agente propoe repetir o ultimo atendimento; 26/11: com o barbeiro de costume
+        partes.append("Ultimo atendimento do cliente cadastrado (roteiros com agenda; como o agente o calcula do historico da Graces): " + txt
+                      + (f"; barbeiro da ultima visita (qualquer servico): {str(hist[0].get('profissional', '')).strip()}" if hist else ""))
     partes.append("Cliente sem cadastro (roteiros sem agenda, contato simulado): duvidas e horarios livres saem sem cadastro; o cadastro (nome completo, data de nascimento e como conheceu) so e pedido na hora de marcar um horario (quem pede um barbeiro que so a equipe agenda e transferido sem cadastro, a equipe cadastra; quem diz que ja e cliente segue a regra do numero do cadastro antes); o cadastro no TESTE nao vai a Graces")
     # owner, 16/12: o horario da loja e o fixo da config, nao o da Graces; para marcar vale a grade de horarios-livres
     partes.append("Funcionamento da loja (fixo; 1 = segunda ... 7 = domingo, [abre, fecha]; os horarios para marcar sao os da grade da Graces): "

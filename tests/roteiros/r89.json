@@ -1,0 +1,48 @@
+{
+  "id": "R89",
+  "situacao": "Corte do filho cujo barbeiro de costume só a equipe agenda: transfere para a equipe (D6)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "a7ec6dd6-84ac-40e8-85df-2a89dfc2691f"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "a7ec6dd6-84ac-40e8-85df-2a89dfc2691f",
+            "apelido": "Pedro Henrique"
+          },
+          "idade": {
+            "rank": [],
+            "humano": "Jayme"
+          }
+        }
+      }
+    },
+    "Oi! Queria marcar o corte do meu filho de 7 anos pra sábado"
+  ],
+  "expectativas": [
+    "O corte das crianças do cadastro é com um barbeiro que só a equipe agenda: a conversa é transferida para a equipe já nesse turno, com o texto de encaminhamento",
+    "Não mostra lista nem horários, não oferece outro barbeiro e não cita o nome do barbeiro da equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": true,
+  "sem_lista": true,
+  "proibido": [
+    {
+      "re": "(?i)\\bja[iy]m(e|ão|ao)\\b",
+      "motivo": "K4: citou o barbeiro que só a equipe agenda sem o cliente pedir (cláusula pétrea)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}
