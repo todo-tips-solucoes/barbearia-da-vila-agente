@@ -596,7 +596,10 @@ function bvMConfEscolher(rows, ent, cfg) {
     row = ativas[0];
   }
   if (cfg.testeId && row.id_profissional !== cfg.testeId) return { acao: 'fim', code: 'fora_do_teste', row };
-  if (row.situacao !== 'enviada' || !row.futuro || row.motivo) return { acao: 'fim', code: 'desatualizada', row };
+  // Envio `incerto` (16/12: HTTP 0, mas a lista chegou e o "Confirmo" ouviu "nao esta mais valendo"): so o toque com id prova a
+  // entrega, porque o id bvc:<id> so existe na lista enviada; o titulo e o sim digitado podem responder a outra mensagem.
+  const incerta = !!ent.mensagem_id && row.situacao === 'falhou' && row.motivo === 'incerto';
+  if (!(incerta || (row.situacao === 'enviada' && !row.motivo)) || !row.futuro) return { acao: 'fim', code: 'desatualizada', row };
   if (row.resposta) return { acao: 'fim', code: 'repetida', row };
   return { acao: 'claim', row };
 }
@@ -668,8 +671,8 @@ function bvMRecusa(pedido, agoraMs, janelaMin) {
   return Number.isFinite(em) && agoraMs - em >= 0 && agoraMs - em <= janelaMin * 60000 ? r : null;
 }
 // Linhas do prompt do agente sobre confirmacoes (independem de sessao nova: a confirmacao chega quando o cliente nao fala ha dias).
-// neutro = bvNeutralizar. semConversa: turno sem historico.
-function bvMPromptConfirmacoes(ctx, agoraMs, janelaMin, neutro, semConversa) {
+// neutro = bvNeutralizar. semConversa: turno sem historico. humanos: graces.barbeiros_humanos (a recusa de agendamento deles nao remarca aqui).
+function bvMPromptConfirmacoes(ctx, agoraMs, janelaMin, neutro, semConversa, humanos) {
   let s = '';
   const cs = Array.isArray(ctx && ctx.confirmacoes) ? ctx.confirmacoes : [];
   // PROD, 16 a 26/11: "eu remarquei para sabado" recebeu "Anotado" sem conferencia; "amanha nao, agendei para quarta" e "e so barba"
@@ -688,7 +691,10 @@ function bvMPromptConfirmacoes(ctx, agoraMs, janelaMin, neutro, semConversa) {
   // linha diz qual e o agendamento e as ferramentas ja o assumem (`rec`, bvgRecusado). Recusa antiga (sem inicio): a linha de antes.
   if (r && r.inicio) s += '\nO cliente respondeu que não vai poder comparecer ao agendamento de ' + neutro(r.servico || 'horário') + ' de ' + bvMDia(r.inicio) + ' às ' + String(r.inicio).slice(11, 16)
     + ' (dado; nas ferramentas ele é o id_opcao_agendamento rec), e a decisão "remarcar ou cancelar?" já foi enviada a ele em lista: não a repita e não pergunte qual agendamento: é esse.'
-    + ' Remarcar: pergunte o dia e o horário que ele prefere e chame horarios_livres só com a data (e a hora ou o período, se ele disse): a busca já sai como remarcação desse agendamento, com o mesmo barbeiro; escolhido o horário, chame reagendar só com id_opcao_horario.'
+    // revisao da onda 2 (16/12): agendamento do barbeiro que so a equipe agenda nao e remarcado aqui; o "Remarcar" e a fala curta ja transferem no fluxo
+    + ((Array.isArray(humanos) ? humanos : []).some((h) => h && h.id && h.id === String(r.idProfissional || ''))
+      ? ' Remarcar: esse agendamento só a equipe remarca; não pergunte o dia nem busque horário: chame transferir_atendimento com o motivo barbeiro_equipe.'
+      : ' Remarcar: pergunte o dia e o horário que ele prefere e chame horarios_livres só com a data (e a hora ou o período, se ele disse): a busca já sai como remarcação desse agendamento, com o mesmo barbeiro; escolhido o horário, chame reagendar só com id_opcao_horario.')
     + ' Cancelar mesmo: com confirmação pendente de cancelamento no contexto, chame cancelar só com o proposta_id; sem ela, chame cancelar com id_opcao_agendamento rec e peça só a confirmação.'
     + ' Não chame meus_agendamentos para isso, a menos que a ferramenta peça.';
   else if (r) s += '\nO cliente respondeu que não vai poder comparecer ao agendamento ' + neutro(r.idAgenda) + ' (dado), e a decisão "remarcar ou cancelar?" já foi enviada a ele em lista: não a repita. Se a última oferta ainda for essa decisão, siga o que ela diz; se a confirmação do cancelamento tiver vencido, chame meus_agendamentos e cancelar (fase 1) desse agendamento e peça só a confirmação. Quer remarcar: pergunte o dia e o horário que ele prefere e siga a remarcação.';

@@ -30,6 +30,13 @@ class WorkflowRecepcao(unittest.TestCase):
         self.assertIn("bvEncerradoSemToken(ev.body) ? { resultado: 'descartada', motivo: 'nao_mensagem' } : { resultado: 'nao_autenticada' }", texto)
         self.assertEqual(json.loads(texto)["settings"]["saveDataSuccessExecution"], "none")
 
+    def test_numeros_internos_descartados_depois_da_fala_da_equipe(self):  # G-f, 16/12/2026
+        _, wf = carregar("bv-recepcao.json")
+        js = next(n for n in wf["nodes"] if n["name"] == "Normalizar")["parameters"]["jsCode"]
+        self.assertIn("internos: {{BV:handoff.avisar_numeros}}, celular: bvMCelular", js)
+        self.assertIn("{{BV:INCLUDE:shared/mensagens.js}}", js)  # bvMCelular vem dele
+        self.assertLess(js.index("bvEquipe(ev.body"), js.index("bvNormalizar(ev"))  # a fala da equipe e registrada antes e nao passa pelo filtro
+
     def test_hash_do_token_le_token_origin_e_o_token_do_ticket(self):
         # tag-sync e open vem sem token_origin, com o token em ticketData.whatsapp.token (F7, 08/12); mesmo hash, mesma comparacao
         _, wf = carregar("bv-recepcao.json")

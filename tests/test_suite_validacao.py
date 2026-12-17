@@ -558,12 +558,18 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         h = [self._h(20, "Black", "s1"), self._h(20, "Black", "s2"), self._h(18, "Pedro", "s1", "c9"), self._h(10, "Pedro", "s1", "c9")]
         self.assertEqual(sv.barbeiros_de_costume(h, 5)[0], [("Black", 1), ("Pedro", 1)])  # mesma comanda = mesma visita, mesmo em dias diferentes
 
-    def test_costume_barbeiro_humano_na_ultima_ou_mais_frequente(self):
+    def test_costume_barbeiro_humano_so_na_ultima_visita_de_adulto(self):  # owner, 16/12 (decisao 2); espelho de bvgMarcaEquipe
         hum = [{"id": "id-J", "nome": "Jayme"}]
         self.assertEqual(sv.barbeiros_de_costume([self._h(20, "Jayme")] + [self._h(d, "Pedro") for d in (18, 16)], 5, hum)[1], "Jayme")  # ultima
-        maioria = [self._h(20, "Pedro")] + [{**self._h(d, "Jayme"), "idProfissional": None} for d in (18, 16)]  # so pelo nome
-        self.assertEqual(sv.barbeiros_de_costume(maioria, 5, hum)[1], "Jayme")
+        self.assertEqual(sv.barbeiros_de_costume([{**self._h(20, "Jayme"), "idProfissional": None}, self._h(18, "Pedro")], 5, hum)[1], "Jayme")  # so pelo nome
+        maioria = [self._h(20, "Pedro")] + [{**self._h(d, "Jayme"), "idProfissional": None} for d in (18, 16)]
+        self.assertIsNone(sv.barbeiros_de_costume(maioria, 5, hum)[1])  # o mais frequente nao marca mais
         self.assertIsNone(sv.barbeiros_de_costume([self._h(20, "Pedro"), self._h(18, "Pedro"), self._h(16, "Jayme")], 5, hum)[1])  # so numa visita antiga
+        filho = {**self._h(20, "Jayme"), "descricaoServico": "Corte Infantil ate 11 anos"}
+        self.assertIsNone(sv.barbeiros_de_costume([filho, self._h(18, "Pedro")], 5, hum)[1])  # o corte do filho com ele nao marca o titular
+        self.assertIsNone(sv.barbeiros_de_costume([self._h(20, "Pedro"), {**filho, "descricaoServico": "corte juvenil 12 a 17 anos"}], 5, hum)[1])  # mesma visita
+        self.assertEqual(sv.barbeiros_de_costume([{**self._h(20, "Pedro"), "descricaoServico": "Corte Infantil"}, self._h(18, "Jayme")], 5, hum)[1], "Jayme")
+        self.assertEqual([sv.servico_de_idade(n) for n in ("Corte Infantil ate 11 anos", "CORTE JUVENIL", "Corte Criança", "corte adulto", None)], [True, True, True, False, False])
 
     def _ref(self, hist, servicos):
         T = sv.sa.TESTE_ID
