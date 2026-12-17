@@ -2467,6 +2467,27 @@ Segunda onda das decisões do owner de 16/12. Cada frente foi feita por um espec
   - "meus 2 filhos já cortaram" conta como pedido de 2.
 - **Deploy:** não há migração. O `bv-graces` vai antes do `entregar-rajada`, depois o `bv-confirmacao`, o `bv-recepcao` e o `bv-mensagens`.
 
+## 16/12: transferências evitáveis (onda 3 da análise de transferências)
+
+Terceira onda das decisões do owner de 16/12. Ela trata as três transferências que o agente podia ter evitado com as ferramentas que já tinha: os chamados 289, 291 e 296 da análise. Um especialista implementou e dois revisores revisaram, um pelos pilares e outro pela conversa, com ajustes até a aprovação.
+
+- **Quem cita o Jayme só para confirmar o horário que já tem recebe a resposta (289).** O cliente esperou 132 min por uma confirmação.
+  - Com um agendamento futuro com o barbeiro que só a equipe agenda, a fala que só pergunta sobre ele recebe o dia e a hora sem o nome, e o `transferir_atendimento` recusa com `responda_o_agendamento`. Exemplos: "confirma meu horário?", "que horas é?", "esqueci o dia".
+  - A regra é uma lista branca (`bvgSoConsulta`). A fala precisa citar o próprio horário e trazer uma pergunta sobre o que já existe (`BVG_PERGUNTA_EXISTE`), sem nenhuma palavra de pedido (`BVG_PEDE_HORARIO`). São palavras de pedido: mudar, passar, antecipar, mais cedo, não vou poder ir, hora dita, "tem" e outras.
+  - Se o cliente cita o Jayme, a trava só vale com um agendamento futuro com ele.
+  - **Na dúvida, transfere.** Horário novo, mudança, cancelamento, atraso, pedido da equipe e o sinal do fluxo seguem transferidos.
+  - Nada muda no filtro do Jayme nem nas barreiras de escrita.
+- **"E no sábado?" diante da lista repetida não é laço (291).** O `bvDadoNovo` apaga o `laco_ativo` quando a fala traz dia, período ou barbeiro novo diante da oferta. O barbeiro novo vale pelo título de uma lista já enviada.
+  - `BVG_PERIODOS` e `bvgMaisTarde` passaram ao `agente.js`.
+  - A terceira lista igual continua transferindo no `Compor`.
+  - "Tem às 19h?" segue contando como laço.
+- **Pacote já abatido não transfere sozinho (296).** Depois de uma escrita que abateu do pacote (`pedido.pacote_abatido`), o motivo `pacote` é recusado com `pacote_ja_abatido`. A exceção é quando o cliente fala do pacote (inclusive "saldo", "crédito", "restam" ou "sessões") ou pede a equipe.
+  - O prompt diz que um serviço em reais ao lado de outro abatido é avulso, salvo se o cliente disser que esse serviço também é do pacote.
+  - O cancelamento não marca o pacote.
+- **Registros:** `transferir_sem_sinal|barbeiro_equipe` e `transferir_sem_sinal|pacote`, com o code próprio. O prompt ganhou 182 caracteres.
+- **Fica para o owner:** responder o saldo do pacote com `GET /agenda/pacotes`, a mesma leitura do convite. Hoje o agente diz que não consegue ver.
+- **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.

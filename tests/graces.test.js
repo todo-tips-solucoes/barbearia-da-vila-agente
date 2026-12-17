@@ -410,6 +410,7 @@ assert.equal(r.efeitos.proposta_upd.estado, 'executada');
   assert.deepEqual(r.efeitos.pedido.futuros, [{ idAgenda: 'n1', idServico: dadosAg.idServico, horaInicio: `${dadosAg.data}T14:00:00`, servico: dadosAg.servico, fim: '14:40', idProfissional: dadosAg.idProfissional }]); // fim = inicio + minutos da proposta
   assert.equal(r.efeitos.pedido.agendamentos, null); // a lista com ids segue apagada: reagendar pede meus_agendamentos de novo
   assert.equal(r.efeitos.pedido.pediu_numero, null); // C2 (07/12): a escrita feita apaga a marca do pedido do numero do cadastro
+  assert.ok('pacote_abatido' in r.efeitos.pedido && r.efeitos.pedido.pacote_abatido === null); // 296 (16/12): a escrita avulsa desfaz a marca do pacote
   // proposta antiga, sem resumo nos dados: escreve igual, so nao devolve o texto
   const semResumo = { ...dadosAg }; delete semResumo.resumo;
   const pv = f2({ operacao: 'agendar' }, prop('agendar', semResumo));
@@ -704,6 +705,7 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
   assert.equal(r.efeitos.pedido.pediu_numero, null); // C2 (07/12): tambem na escrita do conjunto
   assert.equal(r.efeitos.pedido.servico_consultado, null); // P2 (08/12): a mesma lista (BVG_PEDIDO_FEITO) da escrita simples
   assert.equal(r.efeitos.pedido.faltantes, null); // a do conjunto zera tambem os faltantes
+  assert.equal(r.efeitos.pedido.pacote_abatido, null); // 296 (16/12): conjunto sem pacote nao marca
   // reval: item tomado -> falhou antes de qualquer POST
   assert.equal(g.bvGPasso(pl2.st, [ok({ horarios: ['10:00'] }), ok({ horarios: [] })], cfg).final.resultado.code, 'horario_indisponivel');
   { // Item 12: conjunto com um servico no pacote e o outro avulso
@@ -724,7 +726,8 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
     assert.ok(g1.reqs[0].body.idClienteItemPacote === SA && !('idServico' in g1.reqs[0].body));
     const g2 = g.bvGPasso(g1.st, [ok({ sucesso: true, idAgenda: 'a1' })], cfg);
     assert.ok(g2.reqs[0].body.idServico === 's2' && !('idClienteItemPacote' in g2.reqs[0].body));
-    assert.equal(g.bvGPasso(g2.st, [ok({ sucesso: true, idAgenda: 'a2' })], cfg).final.efeitos.proposta_upd.estado, 'executada');
+    const gf = g.bvGPasso(g2.st, [ok({ sucesso: true, idAgenda: 'a2' })], cfg).final;
+    assert.deepEqual([gf.efeitos.proposta_upd.estado, gf.efeitos.pedido.pacote_abatido], ['executada', true]); // 296 (16/12): o corte abatido e a barba avulsa
     const semS = g.bvGPasso(pg.st, [...gr, ok([])], cfg).final; // pacote sem secao na hora de gravar: nenhum POST
     assert.ok(semS.resultado.code === 'pacote_indisponivel' && semS.efeitos.proposta_upd.estado === 'falhou');
     const naoLeu = g.bvGPasso(pg.st, [...gr, resp(500, {})], cfg).final; // leitura do pacote falhou: nenhum POST e nada "incerto"
@@ -2081,6 +2084,7 @@ console.log('graces.test.js segunda analise ok');
   const fim = g.bvGPasso(w.st, [ok({ sucesso: true, idAgenda: 'n9' })], cfg).final;
   assert.equal(fim.efeitos.proposta_upd.estado, 'executada');
   assert.match(fim.resultado.feito, /^Agendado: .*\(abatido do seu pacote\)$/);
+  assert.equal(fim.efeitos.pedido.pacote_abatido, true); // 296 (16/12): a escrita simples tambem marca
   // escrita incerta: a repeticao reusa o mesmo corpo, com a mesma secao
   const v1 = g.bvGPasso(w.st, [resp(0, null)], cfg);
   assert.equal(v1.reqs[0].path, '/agenda/agendamentos');
@@ -5073,4 +5077,68 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   for (const o of [ident.resultado.orientacao, cad.resultado.orientacao]) assert.ok(o.includes(a.BV_DADOS_CADASTRO), o);
   assert.match(a.BV_DADOS_CADASTRO, /todos de quem está escrevendo \(o cadastro é do titular deste número, mesmo quando o atendimento é de outra pessoa/);
   console.log('graces.test.js servico de faixa de idade sem a idade dita ok');
+}
+
+// Onda 3 de 16/12: as tres transferencias evitaveis que o codigo ainda permitia (falas inventadas; casos 289, 291 e 296 do relatorio).
+{
+  const ag = require('../workflows/shared/agente.js');
+  const pc = { ...cfg, textos: { encaminhar_equipe: 'A equipe continua por aqui.' }, humanos: [{ id: 'jay', nome: 'Jayme', apelidos: ['Jaime'] }] };
+  const tr = (o, pedido) => g.bvGPlano(g.bvGNormalizar({ ...base, operacao: 'transferir_atendimento', ...o }, pc).in, { pedido: { idCliente: 'c1', ...pedido }, agora_ms: Date.parse('2026-12-16T10:22:00.000Z') }, pc).final; // pc: com os humanos, como o Normalizar
+  const passou = (f) => [f.resultado.code, !!f.efeitos.handoff, !!(f.efeitos.pedido || {}).handoff];
+  const fut = [{ idAgenda: 'a9', idServico: 's1', horaInicio: '2026-12-21T10:00:00', servico: 'corte adulto', idProfissional: 'jay' }];
+  // 289: o cliente do barbeiro da equipe o cita so para confirmar o horario que ja tem
+  const confirma = 'Jaime bom dia, pode confirmar meu horário? deixei marcado e esqueci o dia';
+  const r289 = tr({ texto_cliente: confirma }, { ultimo: { humano: 'Jayme' }, futuros: fut });
+  assert.deepEqual(passou(r289), ['responda_o_agendamento', false, false]);
+  assert.match(r289.resultado.orientacao, /^não transferiu: o cliente pergunta do agendamento que já tem .*sem dizer o nome do barbeiro que só a equipe agenda e sem oferecer horário com ele\. .*se ele pedir horário novo, mudar o horário ou falar com a equipe, transfira$/);
+  assert.deepEqual(r289.efeitos.falha, { motivo: 'transferir_sem_sinal|barbeiro_equipe', operacao: 'transferir_atendimento', code: 'responda_o_agendamento', status: 0, trace: null }); // so codigos
+  for (const f of ['Jaime, poderia confirmar meu horário, por favor?', 'Jaime, lembro que deixei marcado, mas não lembro quando', 'meu corte de segunda com o Jaime tá confirmado?', 'que horas é o meu próximo horário?', 'tinha horário marcado com o jaime, que dia era?']) {
+    assert.equal(tr({ texto_cliente: f }, { futuros: fut }).resultado.code, 'responda_o_agendamento', f);
+  }
+  // clausula petrea: horario novo, mudanca, cancelamento ou pedido sem consulta seguem transferidos (barbeiro_humano pela fala ou pela marca)
+  for (const f of ['o Jaime tem horário amanhã?', 'quero marcar com o Jaime', 'quero mudar meu horário com o Jaime', 'meu horário de sempre com o Jaime',
+    'cancela meu horário com o jaime', 'jaime tem vaga sábado? no meu horário', 'Jaime bom dia']) {
+    assert.deepEqual([...passou(tr({ texto_cliente: f }, { ultimo: { humano: 'Jayme' }, futuros: fut })), tr({ texto_cliente: f }, { futuros: fut }).resultado.motivo], ['encaminhar_equipe', true, true, 'barbeiro_humano'], f);
+  }
+  // revisao da onda 3 (lista branca): mudanca, horario novo ou hora dita junto do "meu horário" nao e consulta; cliente do barbeiro com agendamento com ele
+  for (const f of ['Jaime, quero passar meu horário pra domingo', 'jaime, consigo antecipar meu horário?', 'pode empurrar meu horário pra 15h?', 'meu horário pode ser mais cedo?',
+    'deixei marcado sábado, mas não vou poder ir', 'quero meu horário com o Jaime sábado', 'Jaime, dá pra fazer meu corte sábado?', 'confirma meu horário com o Jaime sábado às 10',
+    'o Jaime pode me atender mais cedo no meu horário de sábado?', 'que horas é meu corte com o Jaime? dá pra passar pras 10h?',
+    'Jaime, meu horário tá confirmado? tem pra domingo']) {
+    assert.deepEqual([...passou(tr({ texto_cliente: f }, { ultimo: { humano: 'Jayme' }, futuros: fut })), tr({ texto_cliente: f }, { ultimo: { humano: 'Jayme' }, futuros: fut }).resultado.motivo], ['encaminhar_equipe', true, true, 'barbeiro_humano'], f);
+  }
+  assert.deepEqual(passou(tr({ texto_cliente: confirma }, { ultimo: { humano: 'Jayme' } })), ['encaminhar_equipe', true, true]); // sem agendamento futuro no pedido: como era
+  assert.deepEqual(passou(tr({ texto_cliente: confirma }, { futuros: [{ ...fut[0], idProfissional: 'outro' }] })), ['encaminhar_equipe', true, true]); // citado pelo nome, sem agendamento com ele: transfere
+  assert.equal(tr({ texto_cliente: 'que horas é o meu próximo horário?' }, { ultimo: { humano: 'Jayme' }, futuros: [{ ...fut[0], idProfissional: 'outro' }] }).resultado.code, 'responda_o_agendamento'); // sem o nome, qualquer agendamento futuro
+  assert.deepEqual(passou(tr({ texto_cliente: confirma }, { ultimo: { humano: 'Jayme' }, futuros: [] })), ['encaminhar_equipe', true, true]);
+  for (const k of ['pediu_equipe', 'oferta_equipe_aceita', 'laco_ativo']) assert.deepEqual(passou(tr({ texto_cliente: confirma, sinais: JSON.stringify({ [k]: true }) }, { futuros: fut })), ['encaminhar_equipe', true, true], k);
+  assert.deepEqual(passou(tr({ texto_cliente: confirma, sinais: JSON.stringify({ origem: 'fluxo' }) }, { futuros: fut })), ['encaminhar_equipe', true, true]);
+  assert.deepEqual(passou(tr({ texto_cliente: confirma, motivo: 'pediu_pessoa' }, { futuros: fut })), ['encaminhar_equipe', true, true]); // so o motivo do barbeiro
+  assert.deepEqual(passou(tr({ texto_cliente: 'Jaime, meu horário é hoje e vou atrasar uns 10 min' }, { futuros: fut })), ['encaminhar_equipe', true, true]); // aviso de atraso nao e so consulta
+  // 296: o pacote ja abatido na ultima escrita da sessao; a barba avulsa ao lado nao e motivo para a equipe
+  const r296 = tr({ motivo: 'pacote', texto_cliente: '18:40 Davi 19:20 Davi' }, { pacote_abatido: true });
+  assert.deepEqual(passou(r296), ['pacote_ja_abatido', false, false]);
+  assert.match(r296.resultado.orientacao, /^não transferiu: o agendamento acabou de sair abatido do pacote .*Se o cliente perguntar do pacote \(sessões, saldo\) ou pedir a equipe, aí transfira$/);
+  assert.deepEqual(r296.efeitos.falha, { motivo: 'transferir_sem_sinal|pacote', operacao: 'transferir_atendimento', code: 'pacote_ja_abatido', status: 0, trace: null });
+  assert.equal(tr({ motivo: 'pacote' }, { pacote_abatido: true }).resultado.code, 'pacote_ja_abatido'); // sem a fala: tambem segura
+  assert.match(r296.resultado.orientacao, /Responda ao que o cliente disse; se ainda não disse neste turno que está agendado, diga com os dados como vieram/); // revisao: sem repetir o agendado num turno depois
+  // cancelar nao marca o pacote abatido (revisao da onda 3); agendar e remarcar do pacote marcam
+  assert.deepEqual([g.bvgAbateu({ pacote: true }, 'cancelar'), g.bvgAbateu({ itens: [{ pacote: true }] }, 'cancelar_conjunto'), g.bvgAbateu({ pacote: true }, 'agendar'), g.bvgAbateu({ itens: [{}, { pacote: true }] }, 'agendar_conjunto'), g.bvgAbateu({ pacote: true }, 'reagendar'), g.bvgAbateu({}, 'agendar')], [null, null, true, true, true, null]);
+  for (const f of ['esse foi o último do pacote?', 'quantas sessões ainda tenho?', 'qual meu saldo?', 'quantos créditos restam?', 'falta quantas?']) assert.deepEqual(passou(tr({ motivo: 'pacote', texto_cliente: f }, { pacote_abatido: true })), ['encaminhar_equipe', true, true], f);
+  for (const k of ['pediu_equipe', 'oferta_equipe_aceita']) assert.deepEqual(passou(tr({ motivo: 'pacote', sinais: JSON.stringify({ [k]: true }) }, { pacote_abatido: true })), ['encaminhar_equipe', true, true], k);
+  for (const pa of [null, undefined]) assert.deepEqual(passou(tr({ motivo: 'pacote', texto_cliente: 'ok' }, { pacote_abatido: pa })), ['encaminhar_equipe', true, true]); // sem a marca: como era
+  // 291: a lista da sexta saiu duas vezes; dia, periodo ou barbeiro novo apagam o laco, e o nao_resolvi do modelo fica sem sinal
+  const em = '2026-12-16T12:29:20.000Z';
+  const oferta = { tipo: 'horario', em, itens: [{ id: '1', rotulo: '20:00', valor: { data: '2026-12-18', hora: '20:00', apelido: 'Davi', servico: 'corte adulto' } }, { id: '2', rotulo: '20:40', valor: { data: '2026-12-18', hora: '20:40', apelido: 'Davi', servico: 'corte adulto' } }] };
+  const L = (t, lista) => ({ direcao: 'saida', tipo: 'lista', conteudo: 'Qual fica melhor pra você?', criado_em: t, lista: lista || oferta.itens.map(({ id, rotulo }) => ({ id, rotulo })) });
+  const hist = [L('2026-12-16T12:00:00Z', [{ id: '1', rotulo: '18:00 Bruno' }, { id: '2', rotulo: '18:40 Caio' }]), { direcao: 'entrada', tipo: 'texto', conteudo: 'e com o Davi?', criado_em: '2026-12-16T12:28:00Z' },
+    L('2026-12-16T12:29:20Z'), { direcao: 'entrada', tipo: 'texto', conteudo: 'pode ser na sexta, quais horários?', criado_em: '2026-12-16T12:31:50Z' }, L('2026-12-16T12:32:18Z')];
+  const laco = (fala) => ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: fala, recebida_em: '2026-12-16T12:33:26Z' }], hist, opcoes: oferta, fala, retorno: false }).laco_ativo;
+  for (const f of ['E no sábado?', 'e amanhã?', 'e hoje?', 'e dia 19?', 'tem 19/12?', 'e de manhã?', 'não tem mais tarde?', 'e com o Bruno?', 'boa tarde, e o caio tem sábado?']) assert.equal(laco(f), false, f);
+  for (const f of ['tem outro horário?', 'só esses?', 'à noite?', 'na sexta?', 'depois de amanhã tem?', 'e dia 18?', 'tem 18/12?', 'boa tarde, tem outro?', 'com o Davi mesmo?', 'quanto custa?']) assert.equal(laco(f), true, f);
+  const sSab = ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: 'E no sábado?', recebida_em: '2026-12-16T12:33:26Z' }], hist, opcoes: oferta, fala: 'E no sábado?', retorno: false });
+  assert.deepEqual(passou(tr({ motivo: 'nao_resolvi', sinais: JSON.stringify(sSab) })), ['ofereca_a_equipe', false, false]);
+  assert.equal(ag.bvDadoNovo('E no sábado?', { tipo: 'servico', itens: [{ id: '1', rotulo: 'corte adulto', valor: {} }] }, hist, Date.parse('2026-12-16T12:33:26Z')), false); // so diante de oferta de busca (itens com data)
+  assert.equal(ag.bvTerceiraVez('Qual fica melhor pra você?', hist, oferta, false, true), true); // a terceira lista igual segue transferindo no Compor
+  console.log('graces.test.js onda 3 de 16/12 (transferencias evitaveis) ok');
 }

@@ -36,8 +36,7 @@ const BVG_OPC = /^[A-Za-z0-9_-]{1,12}$/;
 // Um mapa so: bvGNormalizar devolve `acoes` e o no Contexto do bv-graces reivindica por `$json.in.acoes`.
 const BVG_ACOES = { agendar: 'agendar,trocar_servico,agendar_conjunto,reagendar', reagendar: 'reagendar,trocar_servico', cancelar: 'cancelar,cancelar_conjunto,reagendar,trocar_servico' };
 
-// Periodo pedido pelo cliente (suite R1: pediu tarde e recebeu o dia inteiro a partir das 08:00): [inicio, fim) em HH:MM.
-const BVG_PERIODOS = { manha: ['00:00', '12:00'], tarde: ['12:00', '18:00'], noite: ['18:00', '24:00'] };
+// Periodo pedido pelo cliente (BVG_PERIODOS) e "mais tarde" (bvgMaisTarde): em shared/agente.js desde 16/12 (o laco do Preparar os le).
 // O que o cliente pediu de horario (periodo e hora minima), pelo inicio: a mesma regra na busca de um servico e na sequencia.
 const bvgNoPedido = (meta) => { const f = meta.periodo && BVG_PERIODOS[meta.periodo]; return (hh) => (!f || (hh >= f[0] && hh < f[1])) && (!meta.aPartir || hh >= meta.aPartir); };
 const bvgQuando = (meta, temNoDia, fim = 'nesse dia') => (temNoDia && meta.aPartir ? `a partir das ${meta.aPartir} ${fim}` : temNoDia && meta.periodo ? `de ${meta.periodo} ${fim}` : fim);
@@ -66,11 +65,6 @@ function bvgDepoisDas(texto, hora) {
   return [...String(texto || '').matchAll(/(?:depois|a\s+partir|ap[oó]s)\s+(?:d[aeo]s?\s+|[aà]s?\s+)?(\d{1,2})(?!\d)|(?<!\d)(\d{1,2})(?:[:h]\d{2})?\s*(?:h(?:oras?|rs?)?\s*)?(?:em\s+diante|pr[ao]\s+frente|para\s+frente)/gi)]
     .some((m) => Number(m[1] || m[2]) % 12 === h % 12);
 }
-// "Mais tarde" (PROD, 14/12: o modelo repetia o periodo da busca anterior, tarde vai ate 18:00, e a noite ficava de fora). Negado na
-// mesma oracao nao conta (grupos 1 e 2): "nao posso mais tarde que 15h", "mais tarde nao da", "mais tarde nao, mais cedo". "Nao tem
-// mais tarde?" e pergunta, nao negacao (o verbo de existencia logo depois do nao).
-const BVG_MAIS_TARDE = /(?:^|[^a-z])((?:nao|n|nn|naum|nem|nunca|jamais)\s+(?!(?:tem|teria|tinha|ha|havia|haveria|existe)\s)(?:[a-z]+\s+){0,2})?mais\s+(?:pr[ao]\s+|para\s+(?:[ao]\s+)?)?tard(?:e|inha)(?![a-z])([\s,.!?]*(?:nao|n|nn|naum|nunca|jamais)(?![a-z]))?/g;
-const bvgMaisTarde = (texto) => [...bvFala(texto).t.matchAll(BVG_MAIS_TARDE)].some((m) => !m[1] && !m[2]);
 
 // O sim do cliente (BV_SIM, bvDisseSim, bvFala) mora em shared/agente.js desde 07/12, junto com a bvFala que o Preparar le nos sinais
 // do turno (bvSinaisTurno). A fase 2 (proposta_id) so segue se a fala do cliente no turno tem um sim (bvgConfirmou).
@@ -197,6 +191,8 @@ function bvGNormalizar(raw, cfg) {
   if (bvgCabeloEBarba(v.texto_cliente)) v.cabelo_barba = true; // derivado da fala: nao esta em BVG_CAMPOS, nao entra de fora
   if (v.operacao === 'transferir_atendimento' && v.texto_cliente !== undefined) {
     if (bvgCitaDuasPessoas(v.texto_cliente)) v.cita_duas_pessoas = true; // prova do duas_pessoas; derivado da fala, nao entra de fora
+    if (bvgSoConsulta(v.texto_cliente)) v.so_consulta = true; // pergunta do agendamento que ja existe (289); derivado da fala
+    if (bvgCitaPacote(v.texto_cliente)) v.cita_pacote = true; // a fala fala do pacote (296); derivado da fala
     if (bvBarbeiroHumano({ nome: v.texto_cliente }, cfg.humanos)) v.cita_barbeiro_humano = true; // prova do motivo barbeiro_humano (M14); derivado da fala
     if (bvgNumeroAntigo(v.texto_cliente, v.telefone)) v.numero_antigo = true; // prova do ja_cliente com numero antigo; derivado da fala, nao entra de fora
   }
@@ -388,6 +384,18 @@ const bvgNumeroAntigo = (texto, telefone) => {
   const meu = bvMCelular(telefone);
   return [...t.matchAll(BVG_NUM_FONE)].some((m) => bvMCom9(m[1] + bvMDig(m[2]) + m[3]) !== meu);
 };
+// Pergunta sobre o agendamento que ja existe (PROD 16/12, 289: "Jayme bom dia, poderia confirmar meu horário? Lembro que deixei marcado"
+// foi transferido como pedido de horario com ele). Lista branca, nao negra (revisao da onda 3: "quero passar meu horário pra domingo"
+// virava consulta): a fala cita o proprio horario (BVG_CONSULTA) E pergunta pelo que ja existe (BVG_PERGUNTA_EXISTE), sem nenhuma palavra
+// de pedido, mudanca, cancelamento, atraso ou hora dita (BVG_PEDE_HORARIO). Na duvida, nao e consulta e a transferencia segue como era.
+const BVG_CONSULTA = /(?:^|[^a-z])(?:(?:meu|minha)\s+(?:proxim[oa]\s+)?(?:horario|agendamento|hora|reserva|corte)|(?:deixei|tenho|tinha|ta|esta|estou|ficou|fiquei)\s+(?:[a-z]+\s+){0,2}(?:marcad|agendad)[oa]s?)(?:$|[^a-z])/;
+const BVG_PERGUNTA_EXISTE = /(?:^|[^a-z])(?:confirm[a-z]*|que (?:dia|horas?)|qual (?:dia|horario|hora)|quando (?:e|era|ficou)|esqueci|lembr[a-z]*|(?:ta|esta|ficou|continua) (?:confirmad|marcad|agendad|mantid|de pe))/;
+const BVG_PEDE_HORARIO = new RegExp('(?:^|[^a-z])(?:marcar|marca|marque|agendar|agende|remarc[a-z]*|reagend[a-z]*|mud[a-z]*|troc[a-z]*|adiant[a-z]*|desmarc[a-z]*|cancel[a-z]*|encaix[a-z]*|vagas?|disponib[a-z]*|disponivel|cortar|outr[oa]|nov[oa]|sempre|atras[a-z]*'
+  + '|pode ser|quer[oa]?|queria|consig[a-z]*|consegu[a-z]*|pass[a-z]*|jog[a-z]*|antecip[a-z]*|empurr[a-z]*|mais (?:cedo|tarde)|antes|depois|inclu[a-z]*|coloc[a-z]*|acrescent[a-z]*|junto|nao vou|nao posso|poder ir|cheg[a-z]*|caminho|levar|tem|teria)(?:$|[^a-z])'
+  + '|(?:^|[^a-z])(?:tem|teria|ha|existe)\\s+(?:[a-z]+\\s+){0,2}horarios?(?:$|[^a-z])|\\d{1,2}\\s*(?:h|:\\d{2})|(?:^|[^a-z])as\\s+\\d');
+const bvgSoConsulta = (texto) => { const { t } = bvFala(texto); return BVG_CONSULTA.test(t) && BVG_PERGUNTA_EXISTE.test(t) && !BVG_PEDE_HORARIO.test(t); };
+// A fala fala do pacote ("foi o último do pacote?", "quantas sessões tenho?", "qual meu saldo?"): a transferencia pelo pacote segue (296, abaixo)
+const bvgCitaPacote = (texto) => /(?:^|[^a-z])(?:pacotes?|sess(?:ao|oes)|plano|combo|saldo|creditos?|resta|restam|falta|faltam)(?:$|[^a-z])/.test(bvFala(texto).t);
 const bvgCabeloEBarba = (t) => {
   const n = bvgNomeNorm(String(t || '').slice(0, 600).replace(/(^|\s)(?:é|é)(?=\s|$)/gi, '$1eh'));
   return !BVG_NAO_E_OS_DOIS.test(n) && BVG_CABELO_E_BARBA.some((re) => re.test(n));
@@ -561,6 +569,8 @@ function bvgEhRecusado(ctx, x) {
 // O que a escrita feita (simples ou em conjunto) zera no pedido; o que difere fica local em cada uma. servico_consultado e a linha de
 // contexto da consulta: o merge raso a mantinha ate o fim da sessao e o toque gravaria sem resumo uma instrucao velha (08/12).
 const BVG_PEDIDO_FEITO = { servico: null, barbeiros: null, qualquer_opcao: null, horario: null, agendamentos: null, horarios_oferta: null, servico_consultado: null, pediu_numero: null, remarcar_dia_visto: null, incluso_avisado: null };
+// A escrita feita abateu do pacote (296, 16/12): a transferencia pelo pacote espera a fala sobre ele. Toda escrita feita reescreve a marca.
+const bvgAbateu = (d, acao) => (d && !/^cancelar/.test(String(acao)) && (d.pacote || (Array.isArray(d.itens) && d.itens.some((x) => x && x.pacote))) ? true : null); // cancelar nao abate
 const bvgFechaRecusa = (ctx, alvos) => (((ctx && ctx.pedido) || {}).confirmacao_recusada && ctx.pedido.confirmacao_recusada.inicio && alvos.some((x) => bvgEhRecusado(ctx, x)) ? { confirmacao_recusada: null } : {});
 // Marca `rec` do horario ofertado numa busca de remarcacao: o agendamento DA BUSCA, em toda busca de remarcacao (pelo `rec` ou pelo id
 // da lista). Com a recusa em pauta, o horario buscado para outro agendamento (outra ocorrencia da serie, um avulso, a recusa anterior)
@@ -1133,6 +1143,22 @@ function bvgPlanoUm(i, ctx0, cfg) {
       if (!comSinal && mot === 'nao_resolvi') {
         return bvgFim(bvgRecusa('ofereca_a_equipe', 'não transferiu: o cliente não pediu a equipe nem aceitou passar para ela. Se ele está escolhendo ou respondendo, siga o atendimento; se você não consegue resolver, pergunte se ele quer que você passe para a equipe e só transfira se ele aceitar. Se o motivo é outro da ferramenta (barbeiro que só a equipe agenda: barbeiro_equipe), chame de novo com ele'),
           { falha: { motivo: `transferir_sem_sinal|${mot}`, operacao: 'transferir_atendimento', code: 'ofereca_a_equipe', status: 0, trace: null } });
+      }
+      // 289 (PROD 16/12): o cliente chamou o barbeiro que so a equipe agenda pelo nome so para confirmar o horario que ja tinha, e o modelo
+      // transferiu (esperou 132 min). Pergunta sobre o agendamento que existe (so_consulta, da fala) nao e pedido de horario com ele: com
+      // agendamento futuro no pedido e sem sinal, a resposta e o dia e a hora. Horario novo, mudanca ou a equipe seguem transferidos (clausula petrea).
+      // Citado pelo nome, o agendamento perguntado tem de ser com ele (revisao da onda 3): sem futuro com o barbeiro da equipe, transfere.
+      const futs = (Array.isArray(ctx.pedido.futuros) ? ctx.pedido.futuros : []).filter((f) => f && (!i.cita_barbeiro_humano || bvBarbeiroHumano({ idProfissional: f.idProfissional }, cfg.humanos)));
+      if (!comSinal && mot === 'barbeiro_equipe' && i.so_consulta && futs.length) {
+        return bvgFim(bvgRecusa('responda_o_agendamento', 'não transferiu: o cliente pergunta do agendamento que já tem (confirmar, dia, hora), e citar o barbeiro pelo nome não é pedido de horário novo com ele. Responda com o dia, a hora e o serviço do agendamento dele (linha "Agendamentos futuros" do contexto; se não estiver lá, chame meus_agendamentos), sem dizer o nome do barbeiro que só a equipe agenda e sem oferecer horário com ele. Não chame esta ferramenta de novo com este motivo antes de uma resposta nova do cliente; se ele pedir horário novo, mudar o horário ou falar com a equipe, transfira'),
+          { falha: { motivo: `transferir_sem_sinal|${mot}`, operacao: 'transferir_atendimento', code: 'responda_o_agendamento', status: 0, trace: null } });
+      }
+      // 296 (PROD 16/12): a sequencia com o corte abatido do pacote e a barba avulsa (R$) foi gravada e transferida "pelo pacote"; o modelo
+      // leu o valor em reais da barba como pacote que a agenda nao mostrou. Com a ultima escrita da sessao abatida do pacote
+      // (pedido.pacote_abatido), o motivo pacote so transfere com sinal ou com a fala do cliente sobre o pacote (cita_pacote: saldo, sessoes).
+      if (!comSinal && mot === 'pacote' && ctx.pedido.pacote_abatido && !i.cita_pacote) {
+        return bvgFim(bvgRecusa('pacote_ja_abatido', 'não transferiu: o agendamento acabou de sair abatido do pacote do cliente ("abatido do seu pacote"); um valor em reais ao lado é de outro serviço, avulso, e não é problema do pacote. Responda ao que o cliente disse; se ainda não disse neste turno que está agendado, diga com os dados como vieram, sem falar da equipe. Se o cliente perguntar do pacote (sessões, saldo) ou pedir a equipe, aí transfira'),
+          { falha: { motivo: `transferir_sem_sinal|${mot}`, operacao: 'transferir_atendimento', code: 'pacote_ja_abatido', status: 0, trace: null } });
       }
       // M14 (10/12): o motivo barbeiro_humano decide no vigia (a conversa fica na fila humana, sem prazo); so o codigo o prova (cliente do
       // barbeiro da equipe ou fala que o cita). Pela palavra do modelo o motivo fica barbeiro_equipe e o vigia trata como os outros.
@@ -2236,7 +2262,7 @@ function bvgPassoConjunto(st, r0, cfg) {
   const ped = (st.ctx && st.ctx.pedido) || {};
   const futuros = itens.reduce((fs, x, j) => (res[j] && res[j].estado === 'criado' ? bvgFuturos({ futuros: fs }, cancela ? 'cancelar' : 'agendar', x, res[j].idAgenda) : fs), Array.isArray(ped.futuros) ? ped.futuros : []);
   const fim = (estado, resultado, extra = {}) => bvgFim({ ...resultado, criados, faltaram }, { ...extra, pedido: { ...(extra.pedido || {}), futuros }, mensagens: msgs, proposta_upd: { id: p.id, estado, resultado: { ok: !!resultado.ok, code: resultado.code, itens: res } } });
-  if (ok) return fim('executada', { ok: true, ...bvgFeito(p) }, { opcoes: {}, pedido: { ...BVG_PEDIDO_FEITO, faltantes: null, ...(cancela ? bvgFechaRecusa(st.ctx, itens) : {}) } });
+  if (ok) return fim('executada', { ok: true, ...bvgFeito(p) }, { opcoes: {}, pedido: { ...BVG_PEDIDO_FEITO, faltantes: null, pacote_abatido: bvgAbateu(p.dados, p.acao), ...(cancela ? bvgFechaRecusa(st.ctx, itens) : {}) } });
   const falha = { ...e.falha, motivo: criados.length ? 'conjunto_parcial' : e.falha.motivo, operacao: p.acao };
   if (e.incerto) return fim('incerta', { ok: false, code: 'incerta', orientacao: 'a agenda não respondeu num dos itens; avise o cliente, não repita e confira com meus_agendamentos' }, { falha: { ...falha, motivo: 'graces|escrita_incerta' } });
   if (!criados.length) return fim('falhou', { ok: false, code: e.code, orientacao: e.orientacao }, { falha });
@@ -2268,7 +2294,7 @@ function bvgPassoEscrita(st, resps, cfg) {
   const sucesso2xx = bvMSucesso;
   const ok = sucesso2xx(r0);
   // pediu_numero: a escrita feita encerra o pedido em curso; o pedido do numero de um pedido novo recomeca (C2, 07/12)
-  const limpaCom = (novoId) => ({ opcoes: {}, pedido: { ...BVG_PEDIDO_FEITO, ...(/^(reagendar|cancelar|trocar_servico)$/.test(p.acao) ? bvgFechaRecusa(st.ctx, [p.acao === 'trocar_servico' ? d.antigo : d]) : {}), futuros: bvgFuturos(st.ctx && st.ctx.pedido, p.acao, d, novoId) } });
+  const limpaCom = (novoId) => ({ opcoes: {}, pedido: { ...BVG_PEDIDO_FEITO, pacote_abatido: bvgAbateu(d, p.acao), ...(/^(reagendar|cancelar|trocar_servico)$/.test(p.acao) ? bvgFechaRecusa(st.ctx, [p.acao === 'trocar_servico' ? d.antigo : d]) : {}), futuros: bvgFuturos(st.ctx && st.ctx.pedido, p.acao, d, novoId) } });
   const termina = (estado, resultado, extra = {}, msg = '') => bvgFim(resultado, { ...extra, proposta_upd: { id: p.id, estado, resultado: { ok: !!resultado.ok, code: resultado.code, ...(msg ? { msg } : {}), ...(meta.destacada ? { ocorrencia: 'destacada' } : {}) } } }); // ocorrencia: a medicao do id trocado, nos tres fins; msg: so a proposta, por fora do que o modelo recebe
   const err = (op, r) => { const e = bvGErro(r, op); return { e, f: meta.destacada ? { ...e.falha, ocorrencia: 'destacada' } : e.falha }; };
   const prox = (etapa, reqs, extra = {}) => ({ reqs, st: { ...st, meta: { ...meta, etapa, ...extra } } });
@@ -2430,4 +2456,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvgLivre, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias, bvgMsgs, bvgPessoas, bvgPessoasFalta };
+if (typeof module !== 'undefined') module.exports = { bvgAbateu, bvgLivre, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias, bvgMsgs, bvgPessoas, bvgPessoasFalta };
