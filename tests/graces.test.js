@@ -5353,6 +5353,7 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   // P3: cadastro so com cortes de crianca e o da propria crianca: as visitas dela fazem o papel das do titular (e a marca da equipe tambem)
   assert.deepEqual(ident([v(20, ['CI', 'B']), v(19, ['CI', 'B'])]).m.servico, 'Corte Infantil ate 11 anos');
   assert.deepEqual(ident([v(20, ['CI', 'J']), v(19, ['CI', 'B'])]).u, { humano: 'Jayme' });
+  assert.deepEqual(ident([v(20, ['CI', 'B']), v(19, ['CI', 'J']), v(18, ['CI', 'J'])]).u, { humano: 'Jayme' }); // RC2: o Jayme no topo do ranking dela, fora da ultima visita
 
   // Defeito 5, S7, S8, P4: o historico que falha grava { reler } com o registro curto; as marcas ja lidas do mesmo cadastro ficam
   const hist500 = (pedido, meta = {}) => g.bvGPasso({ in: entrada({ operacao: 'identificar_cliente' }), ctx: { pedido, opcoes: {} }, meta: { op: 'identificar_cliente', etapa: 'hist', ped: PED, ...meta } }, [resp(500, {}), ok([])], cj).final;
@@ -5391,6 +5392,16 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   const EQ = { ...ULT, idade: { rank: [], humano: 'Jayme' } }, enc = (r) => r.final && r.final.resultado.code === 'encaminhar_equipe' && !r.reqs;
   assert.ok(enc(busca({ id_opcao_servico: 'si', sinais: IDADE }, { ultimo: EQ })));
   assert.ok(enc(busca({ id_opcao_servico: 'sa', texto_cliente: 'quero um corte adulto pro meu filho' }, { ultimo: EQ }))); // S12: do lado conservador
+  // RS3 (revisao): so crianca; o adulto citado segue com o agente
+  for (const f of ['corte adulto pro meu enteado', 'é pra minha neta', 'corte do menino']) assert.ok(enc(busca({ id_opcao_servico: 'sa', texto_cliente: f }, { ultimo: EQ })), f);
+  for (const f of ['corte pro meu marido amanhã', 'é pra minha esposa']) assert.ok(busca({ id_opcao_servico: 'sa', texto_cliente: f }, { ultimo: EQ }).reqs, f);
+  // p6 (revisao): o filho dito num turno vale no seguinte, pela fala da sessao (sinais.falas, do fluxo) ou pela busca anterior (busca.crianca)
+  assert.ok(enc(busca({ id_opcao_servico: 'sa', texto_cliente: 'pode ser amanhã às 10', sinais: JSON.stringify({ falas: ['quero um corte adulto pro meu filho', 'pode ser amanhã às 10'] }) }, { ultimo: EQ })));
+  assert.ok(enc(busca({ id_opcao_servico: 'sa', texto_cliente: 'pode ser amanhã às 10' }, { ultimo: EQ, busca: { crianca: true } })));
+  assert.ok(busca({ id_opcao_servico: 'sa', texto_cliente: 'pode ser amanhã às 10' }, { ultimo: EQ }).reqs);
+  // RC4 (revisao): pai e filho na mesma sequencia: o ranking adulto; o das criancas so quando todos os servicos sao de idade
+  const CR = { ...ULT, idade: { rank: ['bb'], barbeiro: { idProfissional: 'bb', apelido: 'Black' } } };
+  assert.deepEqual(busca({ id_opcoes_servicos: ['sa', 'si'], sinais: IDADE }, { ultimo: CR }).st.meta.hab, ['bp', 'bk']);
   assert.ok(busca({ id_opcao_servico: 'sa', texto_cliente: 'quero um corte adulto' }, { ultimo: EQ }).reqs); // o titular segue com o agente
   assert.ok(busca({ id_opcao_servico: 'sa', texto_cliente: 'quero um corte adulto pro meu filho' }).reqs); // sem a marca, nada muda
   assert.ok(enc(busca({ id_opcoes_servicos: ['sa', 'si'], sinais: IDADE }, { ultimo: EQ }))); // sequencia
@@ -5413,6 +5424,20 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual([f2c(EQ).reqs, f2c(EQ).final.resultado.code], [undefined, 'barbeiro_humano']);
   assert.ok(f2c(EQ, { ...dInf, idServico: SV.CA[0], servico: SV.CA[1] }).reqs);
   assert.ok(f2c(ULT).reqs);
+  // RS1 (revisao, p1.js): a oferta nasce com o historico por reler (sem a marca) para "corte adulto pro meu filho"; a marca chega na
+  // releitura do turno seguinte; o toque e o sim no CORTE ADULTO nao escrevem (a busca guardou crianca). Sem ela, os dois seguem.
+  const T3 = '33333333-3333-4333-8333-333333333333', n1 = (o) => { const n = g.bvGNormalizar({ ...base, ambiente: 'producao', ...o }, pc); assert.ok(n.ok, JSON.stringify(n)); return n.in; };
+  const p1 = g.bvGPlano(n1({ operacao: 'horarios_livres', data: '2026-12-21', id_opcao_servico: 'sa', id_opcao_barbeiro: '1', texto_cliente: 'quero um corte adulto pro meu filho amanha' }),
+    { pedido: { ...PED, futuros: [], servicos_vistos: svs, ultimo: { reler: true }, barbeiros: [{ opcao_id: '1', idProfissional: 'bk', apelido: 'Kiel' }] }, opcoes: {} }, pc);
+  const r1 = g.bvGPasso(p1.st, p1.reqs.map(() => ok({ minutos: 40, horarios: ['10:00', '10:40'] })), pc).final;
+  const of1 = { ...r1.efeitos.opcoes, em: EM }, bus1 = r1.efeitos.pedido.busca, id1 = of1.itens[0].id;
+  assert.deepEqual([of1.itens[0].valor.servico, bus1.crianca], ['corte adulto', true]);
+  const escritas = (r) => { const log = []; while (r.reqs) { log.push(...r.reqs); r = g.bvGPasso(r.st, r.reqs.map((q) => (q.m === 'POST' ? ok({ sucesso: true, idAgenda: 'novo' }) : q.path === '/agenda/horarios-livres' ? ok({ minutos: 40, horarios: ['10:00'] }) : ok([]))), pc); } return [r.final.resultado.code, log.filter((q) => q.m !== 'GET').length]; };
+  const tq1 = (busca) => escritas(g.bvGPlano(n1({ operacao: 'agendar', turno_id: T3, id_opcao_horario: id1, toque: `${id1}@${EM}`, texto_cliente: of1.itens[0].rotulo }), { pedido: { ...PED, futuros: [], ultimo: EQ, busca }, opcoes: of1, dia: { agendados: 0 } }, pc));
+  const sim1 = (busca) => escritas(g.bvGPlano(n1({ operacao: 'agendar', turno_id: T3, proposta_id: T1, texto_cliente: 'sim' }), { pedido: { ...PED, futuros: [], ultimo: EQ, busca }, opcoes: {}, proposta: { id: T1, acao: 'agendar', dados: { ...dInf, idServico: SV.CA[0], servico: SV.CA[1], valor: 65, minutos: 40 } } }, pc));
+  assert.deepEqual([tq1(bus1), sim1(bus1)], [['encaminhar_equipe', 0], ['barbeiro_humano', 0]]);
+  const semFilho = { ...bus1, crianca: undefined };
+  assert.ok(tq1(semFilho)[1] > 0 && sim1(semFilho)[1] > 0, JSON.stringify([tq1(semFilho), sim1(semFilho)]));
 
   // listar_barbeiros (D1): o de costume da faixa primeiro, marcado, mesmo no fim da fila; a crianca da equipe nao tem de costume (S12)
   const lb = (id, ultimo, faz) => { const pl = g.bvGPlano(entrada({ operacao: 'listar_barbeiros', id_opcao_servico: id }), { pedido: { ...PED, servicos_vistos: svs, ultimo }, opcoes: {}, rodizio: { bp: '2026-12-17T10:00:00Z' } }, cj); return g.bvGPasso(pl.st, [quem(faz)], cj).final.resultado.barbeiros; };
@@ -5436,7 +5461,7 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   const loja = ['APLICAÇÃO', 'barba design', 'Barba Design 2º vez', 'BARBA EXPRESS', 'Barba Express 2º vez', 'Barba lisa', 'Barboterapia', 'Cabelo adulto + barba', 'Cabelo máquina + barba', 'Camuflagem', 'Camuflagem Barba', 'Coloração',
     'corte adulto', 'corte adulto 2º vez', 'corte com maquina', 'Corte de unha', 'Corte Infantil 2º vez', 'Corte Infantil ate 11 anos', 'corte juvenil 12 a 17 anos', 'Corte Juvenil 2º vez', 'CORTE MAQUINA SIMPLES (1 PENTE)',
     'Depilação', 'DEPILAÇÃO DE NARIZ', 'DEPILAÇÃO DE ORELHA', 'ESCOVA', 'ESFOLIAÇÃO', 'MÃO MASCULINO', 'Pezinho', 'PÉ MASCULINO', 'relaxamento', 'Selagem', 'Ttratamento e Hidratação'];
-  assert.deepEqual(loja.filter(g.bvgEhCorte), loja.filter((n) => /corte|cabelo/i.test(n) && !/unha/i.test(n)));
+  assert.deepEqual(loja.filter(require('../workflows/shared/agente.js').bvEhCorte), loja.filter((n) => /corte|cabelo/i.test(n) && !/unha/i.test(n)));
   assert.equal(g.bvgReqsCliente('c1', cj)[0].qs.pageSize, 100); // 5 cortes em ate 94 linhas (frente B)
   console.log('graces.test.js barbeiro de costume por faixa ok');
 }

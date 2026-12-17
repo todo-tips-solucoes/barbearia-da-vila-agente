@@ -41,6 +41,11 @@ function bvFiltrarServicos(lista, com) {
 // idade (bvgSemIdade, shared/graces.js), a linha do ultimo atendimento e a fala do cliente que prova a faixa (bvIdadeDita: o toque no
 // titulo do servico, "atendem criança?") leem daqui; a loja renomear o servico nao separa o que e barrado do que prova.
 const bvServicoDeIdade = (nome) => /(?:^|[^a-z])(?:infantil|juvenil|criancas?|kids|adolescentes?)(?:$|[^a-z])/.test(bvNormalizarDescricao(String(nome || '')).toLowerCase());
+// Corte (owner, 17/12, D2): a Graces nao tem categoria de servico, entao vale o nome, com o vocabulario de cabelo da fala (BV_CAB, que
+// graces.js usa no cabelo e barba); "Corte de unha" fica fora. Servico novo com corte, cabelo, maquina ou degrade no nome conta sozinho.
+const BV_CAB = '(?:cabelos?|cortes?|cortar|raspar|maquina|degrade)';
+const BV_CORTE = new RegExp(`\\b${BV_CAB}\\b`);
+const bvEhCorte = (nome) => { const n = bvNormalizarDescricao(String(nome || '')).toLowerCase(); return BV_CORTE.test(n) && !/\bunhas?\b/.test(n); };
 // Os dados do cadastro sao de quem escreve (PROD, 14/12: "o nome completo do responsável, a data de nascimento" no corte de outra
 // pessoa deixou a data sem dono). Um texto so: a linha do contexto e as orientacoes de cadastro do shared/graces.js leem daqui.
 const BV_DADOS_CADASTRO = 'o nome completo, a data de nascimento e como conheceu a barbearia, todos de quem está escrevendo (o cadastro é do titular deste número, mesmo quando o atendimento é de outra pessoa; nesse caso, diga com clareza que são os dados dele, de quem escreve, e não os de quem vai ser atendido)';
@@ -282,15 +287,15 @@ function bvContextoPedido(pedido, sessaoNova, neutralizar) {
 
 // Cliente da conversa (owner, 2026-11-14): identificado pelo telefone no inicio da sessao, antes do modelo (no Identificar do
 // entregar-rajada). No turno da identificacao vem do resultado de identificar_cliente; nos seguintes, do pedido gravado.
-// shortcut: escolher_cliente (varios cadastros no telefone) nao busca o ultimo atendimento; buscar se aparecer o caso.
 function bvClienteDoResultado(r) {
   if (!r || r.ok !== true) return {};
   return { nome: r.nome || '', sem_cadastro: r.encontrado === false, varios: !!r.varios, opcoes: Array.isArray(r.opcoes) ? r.opcoes : [], ultimo: r.ultimo || null, futuros: Array.isArray(r.futuros) ? r.futuros : [] };
 }
 // pedido.ultimo -> o que o modelo ve (so nomes, nunca ids): um formato so, no resultado da identificacao e no pedido dos turnos seguintes
 function bvUltimoAoModelo(u) {
-  if (!u || typeof u !== 'object' || u.reler) return null;
+  if (!u || typeof u !== 'object') return null;
   if (u.humano) return { humano: u.humano };
+  if (u.reler) return (u.idade || {}).humano ? { crianca: { equipe: true } } : null; // historico por reler: so as marcas da equipe ja lidas
   const nome = (b) => (b && b.apelido) || null, c = u.idade || {};
   const r = { ...(u.servico ? { servico: u.servico.nome } : {}), ...(Array.isArray(u.servicos) ? { servicos: u.servicos } : {}), barbeiro: nome(u.barbeiro),
     ...(c.humano ? { crianca: { equipe: true } } : nome(c.barbeiro) ? { crianca: { barbeiro: nome(c.barbeiro) } } : {}) };
@@ -355,14 +360,15 @@ function bvContextoCliente(c, neutralizar, agora) {
     return t + '\nO último atendimento do cliente foi com ' + n(u.humano) + ', que só a equipe agenda (dado). Num pedido de agendamento (inclusive quando ele aceita um convite da barbearia, como o toque em uma opção para agendar), chame transferir_atendimento (a resposta é só o texto que ela devolve); não ofereça horários nem pergunte serviço, barbeiro ou dia antes: para ele, a oferta depois de uma dúvida é passar para a equipe marcar.';
   }
   const b = u.barbeiro ? n(u.barbeiro) : '', com = b ? ' ' + bvComCostume(b) : '';
+  const ec = [u.servico, ...(Array.isArray(u.servicos) ? u.servicos : [])].some(bvEhCorte), rot = ec ? '\nCorte do cliente (dado): ' : '\nÚltimo serviço do cliente (dado): ';
   if (Array.isArray(u.servicos) && u.servicos.length > 1) { // D4: a visita do ultimo corte teve mais de um servico; a pergunta ja cita o barbeiro
     const ss = u.servicos.map(n).join(' e ');
-    t += '\nCorte do cliente (dado): na visita do último corte ele fez ' + ss + (b ? '; barbeiro de costume, ' + b : '') + '.'
+    t += rot + (ec ? 'na visita do último corte' : 'no último atendimento') + ' ele fez ' + ss + (b ? '; barbeiro de costume, ' + b : '') + '.'
       + ' Pedido de agendamento para ele mesmo sem dizer o serviço: chame listar_servicos e pergunte, numa frase só, se ele quer repetir os mesmos, ' + ss + com + ', ou qual serviço quer desta vez (a lista de serviços vai junto; sem resumo e sem "posso confirmar?"). Com a resposta, siga o fluxo normal (um serviço, ou vários com listar_servicos para cada um).';
   } else if (u.servico) {
     const s = n(u.servico);
-    t += '\nCorte do cliente (dado): o último foi ' + s + (b ? '; barbeiro de costume, ' + b : '') + '.'
-      + ' Pedido de agendamento para ele mesmo sem outro serviço ("um corte" é este): proponha, em afirmação, ' + s + com + (com ? ',' : '') + ' e pergunte só '
+    t += rot + 'o último foi ' + s + (b ? '; barbeiro de costume, ' + b : '') + '.'
+      + ' Pedido de agendamento para ele mesmo sem outro serviço' + (ec ? ' ("um corte" é este)' : '') + ': proponha, em afirmação, ' + s + com + (com ? ',' : '') + ' e pergunte só '
       + (b ? 'o dia e o horário (se faltarem), sem listar serviços nem barbeiros' : 'o barbeiro, com a lista (listar_barbeiros com id_opcao_servico ult)') + '; para buscar, horarios_livres sem id_opcao_servico.'
       + (bvServicoDeIdade(u.servico) ? ' Atenção: esse último serviço é de criança ou adolescente e o telefone pode ser de um responsável: se a mensagem não falar do filho ou da criança, não presuma; pergunte para quem é o atendimento e qual serviço, com listar_servicos.' : '');
   }
@@ -1146,4 +1152,4 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 if (typeof module !== 'undefined') {
   module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvRemarcarDaEquipe, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvUltimoAoModelo, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM, bvIdadeDita, bvServicoDeIdade, BV_DADOS_CADASTRO, BV_SEMANA };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });
+if (typeof module !== 'undefined') Object.assign(module.exports, { BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });

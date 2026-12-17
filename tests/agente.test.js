@@ -481,7 +481,18 @@ console.log('agente.test.js itens 7 a 9 ok');
     const equipe = txt({ rank: ['id-Kiel'], servico: { nome: 'corte adulto' }, barbeiro: B('Kiel'), idade: { rank: [], humano: 'Jayme' } });
     assert.match(equipe, /as crianças costumam cortar com um barbeiro que só a equipe agenda\. Pedido de horário para criança ou adolescente: chame transferir_atendimento/);
     assert.doesNotMatch(equipe, /Jayme|proponha com o (?!Kiel)/); // o nome do barbeiro da equipe nao vai ao modelo; nada de propor horario para a crianca
-    assert.doesNotMatch(txt({ reler: true, idade: { humano: 'Jayme' } }), /Corte|costume|Jayme/); // historico por ler: nenhuma linha de corte
+    // historico por reler (RC5/RS2, revisao): nenhuma linha de corte, mas as marcas da equipe ja lidas seguem valendo
+    assert.equal(a.bvUltimoAoModelo({ reler: true }), null);
+    const relerC = txt({ reler: true, idade: { humano: 'Jayme' } });
+    assert.match(relerC, /as crianças costumam cortar com um barbeiro que só a equipe agenda\. Pedido de horário para criança ou adolescente: chame transferir_atendimento/);
+    assert.doesNotMatch(relerC, /Corte do cliente|Barbeiro de costume|Jayme/);
+    assert.match(txt({ reler: true, humano: 'Jayme' }), /O último atendimento do cliente foi com Jayme, que só a equipe agenda/);
+    // RC1 (revisao): quem so faz barba aqui nao tem "o corte": o rotulo e o ultimo servico, e "um corte" nao e este
+    const barba = txt({ rank: ['id-Rodrigo'], servico: { nome: 'barba design' }, barbeiro: B('Rodrigo') });
+    assert.match(barba, /Último serviço do cliente \(dado\): o último foi barba design; barbeiro de costume, Rodrigo\. Pedido de agendamento para ele mesmo sem outro serviço: proponha/);
+    assert.doesNotMatch(barba, /Corte do cliente|"um corte" é este/);
+    assert.match(txt({ rank: ['id-Rodrigo'], servicos: ['barba design', 'DEPILAÇÃO DE ORELHA'], barbeiro: B('Rodrigo') }), /Último serviço do cliente \(dado\): no último atendimento ele fez barba design e DEPILAÇÃO DE ORELHA/);
+    assert.match(adulto, /Corte do cliente \(dado\): .*sem outro serviço \("um corte" é este\)/);
     assert.match(txt({ servico: { nome: 'corte adulto' }, barbeiro: B('Pedro') }), /o último foi corte adulto; barbeiro de costume, Pedro\./); // formato de antes de 17/12
     assert.match(txt({ humano: 'Jayme' }), /O último atendimento do cliente foi com Jayme, que só a equipe agenda/);
     assert.doesNotMatch(txt({ humano: 'Jayme' }), /Corte do cliente|Barbeiro de costume/);
