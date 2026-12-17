@@ -2400,6 +2400,7 @@ Na resposta à análise de transferências de 16/12, o owner fixou o horário da
 - **Para agendar, nada muda.** `horarios_livres` e `bvgLivre` seguem a grade da Graces.
 - **Risco conhecido:** um horário da grade fora do horário fixo é oferecido mesmo assim. Em 16/12, só lendo, a Graces oferecia no domingo 20/12 o Pedro Henrique às 08:40 e o Rodrigo até 16:40, para corte adulto. A correção é na jornada do barbeiro na Graces.
 - **Deploy:** sem migração. Mudam a config e o código do `bv-graces` e do `entregar-rajada`.
+
 ## 16/12: cliente que ficava sem ninguém (onda 1 da análise de transferências)
 
 O owner pediu em 16/12 uma análise profunda: o agente atende de forma integral, sem transferências indevidas? A análise (relatório em `relatorios/atendimentos/`, fora do git) mostrou que só 4 de 48 transferências eram evitáveis e que o buraco maior era o cliente que ficava sem ninguém. Esta onda segue as decisões do owner de 16/12. Cada frente foi feita por um especialista e revista por dois revisores (pilares e conversa), com ajustes até a aprovação.
@@ -2428,6 +2429,43 @@ O owner pediu em 16/12 uma análise profunda: o agente atende de forma integral,
   - as transferências abertas antes do deploy sem `fila_id = 106` não são vistas.
 - **Primeiro deploy.** Em 16/12, uma leitura de PROD previa 1 reaviso e até 3 segundos avisos na primeira rodada.
 - **Deploy.** Não há migração. No deploy entram `bv-graces`, `entregar-rajada`, `bv-recepcao` e `bv-vigia`. A S1 é medida antes na conexão 160.
+
+## 16/12: erros do agente sem transferência (onda 2 da análise de transferências)
+
+Segunda onda das decisões do owner de 16/12. Cada frente foi feita por um especialista e revista por dois revisores (pilares e conversa), com ajustes até a aprovação. Os casos são os da tabela "Defeitos do agente sem transferência" do relatório de 16/12, que fica fora do git.
+
+- **Duas pessoas não saem todas marcadas com menos gravadas** (G-a, casos 218 e 9511).
+  - O `pedido.pessoas` guarda `pedidas`, tiradas das falas da sessão (`sinais.falas`), e `marcadas`/`feitos`, atualizados a cada `agendar` gravado num ponto só (`bvgPessoasFalta`).
+  - Se falta alguém, o resultado traz `falta_pessoas`. No `Compor`, a frase que dá por marcadas mais pessoas do que as gravadas é trocada pelos resumos gravados mais `textos.pessoas_faltam`, com o registro `agente|sem_lastro` e o código `pessoas`.
+  - A desistência ("só eu", "só pra mim", "só ele/ela", "só um/uma") recomeça a conta. "Só um corte pra cada" não conta como desistência.
+  - A prova de duas pessoas passa a contar "N crianças".
+- **Marca de cliente do Jayme pela última visita** (decisão 2 do owner).
+  - O cliente do barbeiro que só a equipe agenda é só quem teve com ele a última visita, sem contar as linhas de corte infantil ou juvenil (`bvgMarcaEquipe`, vocabulário de `bvServicoDeIdade`).
+  - Sai o empate no topo das 5 últimas visitas. O habitual não muda.
+  - A carga do convite (`gerar-carga-visitas.py`) e o espelho da suíte seguem a mesma regra. Na planilha real, são 139 clientes do Jayme em vez de 157.
+- **"Remarcar" de agendamento do Jayme transfere** (G-d, caso 1080).
+  - Com a decisão de agendamento humano (`opcoes.humano`) ou com a recusa do lembrete, o toque em "Remarcar" ou a fala curta com "remarcar"/"reagendar", sem "cancelar" e sem negação, vai à equipe sem o modelo (`bvRemarcarDaEquipe`, ramo `Limite?`, motivo `barbeiro_equipe`, que vira `barbeiro_humano`).
+  - A linha da recusa do lembrete com barbeiro humano manda transferir.
+  - Cancelar o agendamento dele segue igual.
+- **"Corte masculino" busca os cortes** (G-e). Os qualificadores masculino, social, normal, simples e tradicional, sozinhos ou junto de "corte", viram `corte` (`BVG_CORTE_GENERICO`).
+- **Lembrete com envio incerto aceita o toque com id** (G-b, caso 9130). Só o toque com id prova que a lista chegou (`bvMConfEscolher`, `Reivindicar`). O título e o "sim" digitado seguem recusados. A remarcação ou o cancelamento pelo agente encerram a linha incerta (`Persistir`).
+- **Números internos ignorados** (G-f). A recepção descarta as mensagens dos números de `handoff.avisar_numeros` (`bvNormalizar`, por `bvMCelular`). A fala da equipe segue registrada.
+- **Comprovante em PDF vai à equipe** (G-h, decisão 5 do owner).
+  - O documento (`application/*`) vai à equipe sem passar pelo modelo, com o motivo `documento`, `textos.documento` e o texto de loja aberta ou fechada.
+  - O modelo não consegue usar o motivo `documento` por conta própria: sem `origem: 'fluxo'`, ele vira `nao_resolvi`.
+- **Lista de um agendamento vira frase** (G-c, caso 2538).
+  - A lista `agendamento` com um item só não sai mais. Vira "Seu agendamento atual é …" antes da pergunta, a menos que o texto já cite o agendamento.
+  - A lista de agendamentos sob um texto sem pergunta não ganha o fecho.
+  - Uma oração interrogativa terminada em ":" fecha com "?".
+- **"Sim" sozinho em sessão nova** (G-g, caso 8859).
+  - Um sim curto (`bvSoSim`) leva ao modelo a última pergunta da sessão anterior, como dado, por até 12 h (`bvPerguntaAberta`, `BV_SIM_SOLTO_MIN`).
+  - Não leva o pedido anterior nem o id da proposta.
+  - Não sai com o resumo pendente, com o texto de transferência nem quando a loja falou primeiro (lembrete, confirmação, convite, recusa ou retomada).
+- **Fica de fora:**
+  - o 2º toque depois de uma escrita vira texto livre, porque a lista morre depois da escrita;
+  - o título "Confirmo" que chega antes do id no lembrete incerto;
+  - "meus 2 filhos já cortaram" conta como pedido de 2.
+- **Deploy:** não há migração. O `bv-graces` vai antes do `entregar-rajada`, depois o `bv-confirmacao`, o `bv-recepcao` e o `bv-mensagens`.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 

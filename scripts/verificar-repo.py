@@ -133,7 +133,8 @@ def regras_rodizio(amb, c):
 
 
 def regras_encaminhar(amb, c):
-    """Transferencia com a loja fechada (10/12/2026): handoff.funcionamento {"1".."7": [abre, fecha]} em HH:MM e os tres textos.
+    """Transferencia com a loja fechada (10/12/2026): handoff.funcionamento {"1".."7": [abre, fecha]} em HH:MM e os textos da
+    transferencia, com o do documento (16/12/2026).
     Valor malformado renderiza JS invalido em todo no do bv-graces (config.js poe os textos entre aspas simples)."""
     erros = []
     f = c.get("handoff", {}).get("funcionamento")
@@ -144,7 +145,7 @@ def regras_encaminhar(amb, c):
             ok = d in "1234567" and len(d) == 1 and isinstance(v, list) and len(v) == 2 and all(isinstance(h, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", h) for h in v) and v[0] < v[1]
             if not ok:
                 erros.append(f"{amb}: handoff.funcionamento[{d!r}] deve ser [abre, fecha] em HH:MM, com abre < fecha, e o dia de 1 a 7")
-    for k in ("encaminhar_equipe", "encaminhar_aberta", "encaminhar_fechada"):
+    for k in ("encaminhar_equipe", "encaminhar_aberta", "encaminhar_fechada", "documento"):
         v = c.get("textos", {}).get(k)
         if not isinstance(v, str) or not v.strip() or re.search(r"['\"\\\n\r]", v):
             erros.append(f"{amb}: textos.{k} deve ser texto nao vazio, sem apostrofo, aspas, barra invertida nem quebra de linha")

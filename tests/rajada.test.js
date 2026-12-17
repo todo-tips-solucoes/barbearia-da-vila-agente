@@ -60,6 +60,23 @@ console.log('rajada.test.js ok');
   assert.deepEqual(outro, { status: 'descartada', motivo: 'nao_liberado' });
 }
 
+// Numeros internos (handoff.avisar_numeros, 16/12): o aviso a equipe chega neles e o agente respondia; descartados na recepcao, com e
+// sem o nono digito (bvMCelular). O cliente comum segue aceito, e a fala da equipe (from_internal) nao passa por aqui (bvEquipe).
+{
+  const { bvMCelular } = require('../workflows/shared/mensagens.js');
+  const ev = (sender) => { const e = fx('02'); e.body.sender = sender; return e; };
+  const op = { internos: ['5500900000001', '550080000002'], celular: bvMCelular };
+  for (const s of ['5500900000001', '550080000002']) assert.deepEqual(bvNormalizar(ev(s), op), { status: 'descartada', motivo: 'interno' }, s);
+  assert.equal(bvNormalizar(ev('5511990000001'), { internos: ['5511990000001'], celular: bvMCelular }).motivo, 'interno');
+  assert.equal(bvNormalizar(ev('551190000001'), { internos: ['5511990000001'], celular: bvMCelular }).motivo, 'interno'); // sem o 9
+  assert.equal(bvNormalizar(ev('5511990000001'), { internos: ['551190000001'], celular: bvMCelular }).motivo, 'interno'); // config sem o 9
+  assert.equal(bvNormalizar(ev('5511990000002'), { internos: ['5511990000001'], celular: bvMCelular }).status, 'aceita');
+  assert.equal(bvNormalizar(ev('5511990000001'), { internos: [], celular: bvMCelular }).status, 'aceita');
+  assert.equal(bvNormalizar(ev('5511990000001'), { internos: ['+55 11 99000-0001'] }).motivo, 'interno'); // sem comparador: so os digitos
+  const eq = { acao: 'from_internal', fromMe: true, queueId: 107, sender: '5511990000001', mensagem: { id: 9, body: 'Cheguei', fromApp: true } };
+  assert.ok(require('../workflows/shared/rajada.js').bvEquipe(eq, 106, 'x', 1, true)); // o aparelho falando com o numero interno segue registrado
+}
+
 // Fila humana (owner, 2026-11-16): fila do evento e mensagem da equipe
 {
   const r = require('../workflows/shared/rajada.js');

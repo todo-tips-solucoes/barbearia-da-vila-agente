@@ -67,6 +67,10 @@ function bvNormalizar(evento, opcoes) {
   // Liberacao gradual (producao): lista nao vazia = so esses numeros sao atendidos; os demais nao geram gravacao nem resposta.
   const lib = (opcoes && Array.isArray(opcoes.liberados)) ? opcoes.liberados.map((x) => String(x).replace(/\D/g, '')) : [];
   if (lib.length && !lib.includes(b.sender.replace(/\D/g, ''))) return { status: 'descartada', motivo: 'nao_liberado' };
+  // Numeros internos (handoff.avisar_numeros, 16/12): recebem o aviso de transferencia e nao sao clientes (o agente respondia a eles).
+  // opcoes.celular = bvMCelular (shared/mensagens.js, no mesmo no): o numero com e sem o nono digito e o mesmo.
+  const cel = (opcoes && opcoes.celular) || ((x) => String(x).replace(/\D/g, ''));
+  if (opcoes && Array.isArray(opcoes.internos) && opcoes.internos.map(cel).includes(cel(b.sender))) return { status: 'descartada', motivo: 'interno' };
   const od = m.originalData && typeof m.originalData === 'object' ? m.originalData : {};
   const eAudio = (typeof m.type === 'string' && m.type.startsWith('audio/')) || !!od.audioMessage;
   const bloco = eAudio ? od.audioMessage : od.imageMessage;

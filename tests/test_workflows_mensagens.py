@@ -516,6 +516,9 @@ class BvConfirmacao(Base, unittest.TestCase):
         c = self.nos["Reivindicar"]["parameters"]["query"]
         for t in ("contato_id = $2::bigint", "tipo IN ('confirmacao','lembrete_dia')", "situacao = 'enviada'", "resposta IS NULL", "motivo IS NULL", "RETURNING"):
             self.assertIn(t, c)
+        # G-b (16/12): a linha incerta so com o toque com id ($4); a prova roda em tests/test_lembrete_incerto.py
+        self.assertIn("OR ($4::boolean AND m.situacao = 'falhou' AND m.motivo = 'incerto')", c)
+        self.assertTrue(self.nos["Reivindicar"]["parameters"]["options"]["queryReplacement"].endswith(", !!$json.ent.mensagem_id] }}"))
         self.assertEqual(self.destinos("Reivindicar?", 0), ["Reivindicar"])
         self.assertEqual(self.destinos("Reivindicar?", 1), ["Desfecho"])  # desatualizada/repetida/fora do teste: sem Graces
         self.assertEqual(self.destinos("Chamar Graces?", 1), ["Desfecho"])

@@ -252,6 +252,15 @@ console.log('mensagens.test.js (decisao) ok');
   assert.equal(E([row({ futuro: false })], { mensagem_id: '3' }, cfg2).code, 'desatualizada');
   assert.equal(E([row({ resposta: 'confirmada' })], { mensagem_id: '3' }, cfg2).code, 'repetida');
   assert.equal(E([row({ id_profissional: 'real' })], { mensagem_id: '3' }, cfg2).code, 'fora_do_teste');
+  // 16/12: envio incerto (HTTP 0) cuja lista chegou. O toque com id prova a entrega e vale (confirmar ou recusar); titulo e sim digitado
+  // nao provam e seguem desatualizada. Incerta encerrada pela remarcacao (motivo trocado), passada ou outra falha de envio: desatualizada.
+  const incerta = row({ situacao: 'falhou', motivo: 'incerto' });
+  assert.deepEqual([E([incerta], { mensagem_id: '3', confirmado: true }, cfg2).acao, E([incerta], { mensagem_id: '3', confirmado: false }, cfg2).acao], ['claim', 'claim']);
+  assert.equal(E([incerta], sim, cfg2).code, 'desatualizada');
+  assert.equal(E([incerta], { ...sim, digitado: true }, cfg2).code, 'desatualizada');
+  for (const o of [{ motivo: 'reagendada' }, { motivo: 'recusada_canal' }, { futuro: false }, { id_profissional: 'real' }]) {
+    assert.notEqual(E([{ ...incerta, ...o }], { mensagem_id: '3', confirmado: true }, cfg2).acao, 'claim', JSON.stringify(o));
+  }
   // Graces
   // 200 com sucesso:false (08/12) nao confirma nem recusa nada; sem corpo ou com sucesso:true segue como antes
   assert.deepEqual(A(200, 0, true, { sucesso: false }), { code: 'falhou', status: 200 });
@@ -620,6 +629,13 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.match(nova, /sem ela, chame cancelar com id_opcao_agendamento rec e peça só a confirmação/);
   assert.ok(!nova.includes(rec.idAgenda) && !nova.includes('Jayme'));
   assert.match(m.bvMPromptConfirmacoes({ confirmacoes: [], pedido: { confirmacao_recusada: { ...rec, servico: null } } }, Date.now(), 120, String), /agendamento de horário de sábado/);
+  // revisao da onda 2 (16/12): recusa de agendamento do barbeiro que so a equipe agenda: a linha nao manda perguntar o dia, manda transferir
+  const HUM = [{ id: 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e', nome: 'Jayme' }];
+  const doJ = m.bvMPromptConfirmacoes({ confirmacoes: [], pedido: { confirmacao_recusada: { ...rec, idProfissional: HUM[0].id } } }, Date.now(), 120, String, true, HUM);
+  assert.match(doJ, /Remarcar: esse agendamento só a equipe remarca; não pergunte o dia nem busque horário: chame transferir_atendimento com o motivo barbeiro_equipe\./);
+  assert.doesNotMatch(doJ, /pergunte o dia e o horário|Jayme/);
+  assert.match(doJ, /sem ela, chame cancelar com id_opcao_agendamento rec/); // cancelar segue o fluxo normal
+  assert.match(m.bvMPromptConfirmacoes({ confirmacoes: [], pedido: { confirmacao_recusada: { ...rec, idProfissional: 'outro' } } }, Date.now(), 120, String, true, HUM), /Remarcar: pergunte o dia e o horário/);
   // uma regra so para a validade da recusa (a linha acima e o no Sessao do entregar-rajada): 120 min a partir de `em`
   const t0 = Date.parse('2026-11-27T14:22:00Z'), pd = { confirmacao_recusada: { ...rec, em: '2026-11-27T14:22:00Z' } };
   assert.equal(m.bvMRecusa(pd, t0 + 119 * 60000, 120), pd.confirmacao_recusada);

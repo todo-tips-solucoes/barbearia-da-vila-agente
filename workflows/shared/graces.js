@@ -23,6 +23,7 @@ const BVG_MOTIVOS = {
   atraso: 'Entendi! Quem confirma isso é a equipe. ',
   nao_resolvi: '',
   duas_pessoas: 'A equipe marca os horários juntos por aqui. ', // so com sinal do fluxo (D1, owner 08/12: por padrao o agente marca); texto fixo, sem dado do cliente
+  documento: '', // so pelo fluxo (Preparar, owner 16/12): o texto e textos.documento no lugar do encaminhar_equipe (bvgTextoEquipe)
 };
 const BVG_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BVG_OPC = /^[A-Za-z0-9_-]{1,12}$/;
@@ -147,6 +148,7 @@ function bvGNormalizar(raw, cfg) {
   v.qualquer = v.qualquer === true || v.qualquer === 'true';
   v.sinais = bvgSinais(v.sinais);
   if (v.motivo !== undefined) v.motivo = Object.prototype.hasOwnProperty.call(BVG_MOTIVOS, String(v.motivo)) ? String(v.motivo) : 'nao_resolvi';
+  if (v.motivo === 'documento' && v.sinais.origem !== 'fluxo') v.motivo = 'nao_resolvi'; // so o fluxo manda documento (o PDF); pelo modelo vale a barreira do sinal (07/12)
   // Nascimento: o modelo as vezes repete o formato do cliente (DD/MM/AAAA) ou escreve "nao informado"; converte ou trata como ausente
   if (typeof v.nascimento === 'string') {
     const m = v.nascimento.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -277,7 +279,10 @@ function bvgIdsDeServico(vistos, itens) {
 // cortes (so os de cabelo: "Corte de unha" sai); cabelo (ou corte) com barba busca os combos.
 const bvgEhCombinado = (nome) => { const n = bvgNomeNorm(nome); return /\bbarbas?\b/.test(n) && /\b(?:cabelos?|cortes?)\b/.test(n); };
 const bvgBuscaOsDois = (t) => bvgEhCombinado(bvgNomeNorm(t).replace(/\bcortar\b/g, 'corte')); // a busca junta cabelo (ou cortar) e barba
-const bvgSoCabelo = (t) => { const n = bvgNomeNorm(t); return /\b(cabelos?|cortar)\b/.test(n) && !/\bbarbas?\b/.test(n); };
+// Qualificador generico (PROD, 15/12, 3817 e 8426): "corte masculino" ia cru e nao achava nada, e "masculino" achava MAO e PE MASCULINO.
+// So o corte com ele (ou ele sozinho) busca os cortes; infantil, juvenil, adulto, maquina, degrade e afins sao nome de servico e ficam.
+const BVG_CORTE_GENERICO = /^(?:(?:um|o|de|cortes?) )*(?:masculino|social|normal|simples|tradicional)(?: (?:masculino|social|normal|simples|tradicional))*$/;
+const bvgSoCabelo = (t) => { const n = bvgNomeNorm(t); return (/\b(cabelos?|cortar)\b/.test(n) && !/\bbarbas?\b/.test(n)) || BVG_CORTE_GENERICO.test(n.replace(/[^a-z0-9]+/g, ' ').trim()); };
 function bvgTermosServico(t) {
   const n = bvgNomeNorm(t);
   if (bvgBuscaOsDois(t)) return ['cabelo'];
@@ -310,6 +315,8 @@ const BVG_TITULAR_JUNTO = new RegExp(`${BVG_TITULAR_EU}|\\b(?:os|pros|para\\s+os
 const BVG_PAR_BASE = 'filh[oa]|sobrinh[oa]|net[oa]|entead[oa]|marido|esposa|esposo|mulher|namorad[oa]|pai|mae|irma[os]?|amig[oa]|prim[oa]|cunhad[oa]|tio|tia|avo|genro|nora';
 const BVG_PAR_PLURAL = 'filh[oa]s|sobrinh[oa]s|net[oa]s|entead[oa]s|pais|irma[os]s?|amig[oa]s|prim[oa]s|cunhad[oa]s|tios|tias|avos'; // "criancas" so como "meninas/meninos": fora (pergunta de loja)
 const BVG_PAR = `(?:${BVG_PAR_BASE})`;
+// Com numero antes, "criancas" e pedido (PROD 15/12: "2 crianças"); sem numero segue fora ("tem corte para crianças?")
+const BVG_GENTE_N = `${BVG_PAR_PLURAL}|criancas|meninos|meninas`;
 const BVG_ART = '(?:(?:meu|minha|o|a|pr[oa]|para|d[oa])\\s+)';
 // colega que tambem corta (subconjunto de BVG_PAR_BASE): "o amigo dele" e a segunda pessoa; "o pai dele" e acompanhante
 const BVG_PAR_COLEGA = 'amig[oa]|amiguinh[oa]|colega|prim[oa]|priminh[oa]|irma[os]?|irmaozinh[oa]|irmazinh[oa]';
@@ -320,7 +327,7 @@ const BVG_NOS_N = `nos\\s+(?:${BVG_NUM}|duas)`;
 const BVG_DUAS_ESTENDIDA = [
   // plural so depois de "pra/para/de" ("pros filhos", "corte dos meus filhos"): "meus filhos adoraram" e "tem corte para criancas?" ficam de fora
   new RegExp(`\\b(?:pr[oa]s?|para|d[oa]s?)\\s+(?:(?:os|as|meus|minhas|dois|duas|[2-9])\\s+){0,2}(?:${BVG_PAR_PLURAL})\\b`),
-  new RegExp(`(?<!\\b(?:tenho|tem|temos|tinha)\\s+(?:meus\\s+)?)\\b(?:dois|duas|tres|quatro|[2-9])\\s+(?:${BVG_PAR_PLURAL})\\b`), // "meus dois filhos" ("tenho dois filhos" nao e pedido)
+  new RegExp(`(?<!\\b(?:tenho|tem|temos|tinha)\\s+(?:meus\\s+)?)\\b(?:dois|duas|tres|quatro|[2-9])\\s+(?:${BVG_GENTE_N})\\b`), // "meus dois filhos" ("tenho dois filhos" nao e pedido)
   // par ligado por "e", "mais" ou "+", sem o acompanhante que leva ("meu filho e o pai dele vao la", "pro meu filho e minha esposa leva ele")
   new RegExp(`\\b${BVG_ART}{0,2}${BVG_PAR}\\s*(?:\\b(?:e|mais)\\b|\\+)\\s*${BVG_ART}{0,3}(?:(?:uma?\\s+)?(?:${BVG_PAR_COLEGA})\\b(?!\\s+(?:del[ea]\\s+)?(?:${BVG_LEVA}))|${BVG_PAR}\\b(?!\\s+(?:dele|dela|${BVG_LEVA})))`),
   // "nos N" (sem acento, pode ser a contracao): depois de pra/para e o pronome; sozinho, so sem plural logo a seguir ("nos dois horarios"); verbo em -mos, "as/mais/depois/antes/juntos" liberam. "nós N" com acento: BVG_NOS_ACENTO
@@ -335,6 +342,17 @@ const bvgCitaDuasPessoas = (t) => {
   if (BVG_NOS_ACENTO.test(String(t || '').slice(0, 600).toLowerCase().normalize('NFC'))) return true;
   const n = bvgNomeNorm(String(t || '').slice(0, 600));
   return (BVG_OUTRA_PESSOA.test(n) && BVG_TITULAR_JUNTO.test(n)) || BVG_DUAS_ESTENDIDA.some((re) => re.test(n)) || (BVG_PARENTE_ESTENDIDO.test(n) && new RegExp(BVG_TITULAR_EU).test(n));
+};
+// Quantas pessoas a fala pede (G-a, PROD 15/12): 0 sem a prova acima; com ela, o maior numero dito de gente ("2 crianças", "meus dois
+// filhos", "pros 3", "nós três", "somos 3", "3 cadeiras"), mais quem escreve quando o numero e so dos outros ("eu e meus 2 filhos" = 3);
+// sem numero, 2. shortcut: "2 crianças e 1 adulto" conta 2 (o maior numero, nao a soma); somar se aparecer em PROD.
+const BVG_N_OUTROS = new RegExp(`\\b(${BVG_NUM}|duas)\\s+(?:${BVG_GENTE_N})\\b`, 'g');
+const BVG_N_TODOS = new RegExp(`\\b(?:pros|para\\s+os|nos|somos)\\s+(${BVG_NUM}|duas)\\b|\\b(${BVG_NUM}|duas)\\s+(?:cadeiras|pessoas)\\b`, 'g');
+const bvgPessoas = (t) => {
+  if (!bvgCitaDuasPessoas(t)) return 0;
+  const n = bvgNomeNorm(String(t || '').slice(0, 600)), maior = (re) => Math.max(0, ...[...n.matchAll(re)].map((m) => BV_NUM_EXTENSO[m[1] || m[2]] || Number(m[1] || m[2])));
+  const outros = maior(BVG_N_OUTROS);
+  return Math.max(2, maior(BVG_N_TODOS), outros + (outros && new RegExp(BVG_TITULAR_EU).test(n) ? 1 : 0));
 };
 // A fala cita outra pessoa (F1, 14/12): o horario e de outra pessoa, nao do titular; so libera o servico contido (bvgIncluso, D1/D2).
 // O parente adulto so conta com "pra/do/e" antes: "valeu meu amigo", "obrigado meu irmão" sao vocativo (revisao F1, 14/12).
@@ -457,8 +475,10 @@ function bvgEscritaPermitida(cfg) {
 }
 
 // Cancelar fase 1 (R7): remarcar ou cancelar vai como opcoes; o agendamento escolhido segue no pedido (bvgResolver).
-const bvgDecisaoCanc = (resultado, efeitos, cfg) => {
+// ags: os agendamentos da decisao. humano (G-d, 16/12): todos do barbeiro que so a equipe agenda; o toque em "Remarcar" transfere no fluxo (bvRemarcarDaEquipe).
+const bvgDecisaoCanc = (resultado, efeitos, cfg, ags) => {
   const of = bvMontarOferta('decisao_cancelamento', [{ rotulo: 'Remarcar', valor: 'remarcar' }, { rotulo: 'Cancelar mesmo', valor: 'cancelar' }], cfg);
+  of.humano = ags.every((a) => !!bvBarbeiroHumano({ idProfissional: a.idProfissional, apelido: a.profissional }, cfg.humanos));
   return bvgFim({ ...resultado, opcoes: of.itens.map((x) => ({ id: x.id, rotulo: x.rotulo })), orientacao: 'diga qual é o agendamento e pergunte, no texto, se ele prefere remarcar ou cancelar mesmo (as duas opções vão em lista junto; nunca pergunte só se pode cancelar); Remarcar: pergunte o dia e o horário que ele prefere e só então horarios_livres com id_opcao_agendamento; Cancelar mesmo: o toque é a confirmação, chame cancelar só com o proposta_id' }, { ...efeitos, opcoes: of });
 };
 // Cancelar fase 1 sem a lista: quem ja ouviu "remarcar ou cancelar?" (recusou a presenca deste agendamento, ou respondeu a lista sem
@@ -801,7 +821,7 @@ const bvgReqsLivre = (pares) => [...pares.map((q) => ({ m: 'GET', path: '/agenda
 // pediu_numero: a transferencia encerra o pedido do numero do cadastro; qualquer volta da equipe (atendeu, devolveu, encerrou ou o
 // retorno do vigia) recomeca do pedido (C2, revisao da F1, 07/12)
 // Texto da transferencia: cabeca comum (a agulha do eco em bvEquipe) + cauda conforme a loja esteja aberta (handoff.funcionamento, sem chamada a Graces)
-const bvgTextoEquipe = (cfg) => { const t = cfg.textos || {}; return [t.encaminhar_equipe, bvMLojaAberta(Number.isFinite(cfg.agoraMs) ? cfg.agoraMs : Date.now(), cfg.handoff && cfg.handoff.funcionamento, cfg.handoff && cfg.handoff.fechados) ? t.encaminhar_aberta : t.encaminhar_fechada].filter(Boolean).join(' ') || undefined; };
+const bvgTextoEquipe = (cfg, abre) => { const t = cfg.textos || {}; return [abre || t.encaminhar_equipe, bvMLojaAberta(Number.isFinite(cfg.agoraMs) ? cfg.agoraMs : Date.now(), cfg.handoff && cfg.handoff.funcionamento, cfg.handoff && cfg.handoff.fechados) ? t.encaminhar_aberta : t.encaminhar_fechada].filter(Boolean).join(' ') || undefined; };
 const bvgEncaminhar = (motivo, operacao, cfg) => bvgFim(
   { ok: false, code: 'encaminhar_equipe', motivo, orientacao: 'a conversa foi transferida para a equipe, que continua por aqui: responda com o texto de encaminhamento (texto), sem dar nomes, detalhes nem outro contato', texto: bvgTextoEquipe(cfg) },
   { opcoes: {}, pedido: { handoff: true, pediu_numero: null }, handoff: { queueId: (cfg.handoff && cfg.handoff.setor_id) || 78 } /* setor do config (TESTE 78, PROD 106) */, falha: { motivo: `encaminhar_equipe|${motivo}`, operacao, code: 'encaminhar_equipe', status: 0, trace: null } });
@@ -1116,8 +1136,9 @@ function bvgPlanoUm(i, ctx0, cfg) {
       }
       // M14 (10/12): o motivo barbeiro_humano decide no vigia (a conversa fica na fila humana, sem prazo); so o codigo o prova (cliente do
       // barbeiro da equipe ou fala que o cita). Pela palavra do modelo o motivo fica barbeiro_equipe e o vigia trata como os outros.
-      const enc = bvgEncaminhar(mot === 'barbeiro_equipe' && (bvgDaEquipe(ctx) || i.cita_barbeiro_humano) ? 'barbeiro_humano' : mot, 'transferir_atendimento', cfg);
-      enc.final.resultado.texto = BVG_MOTIVOS[mot] + (enc.final.resultado.texto || '');
+      // O fluxo (origem fluxo, ramo Limite?) so manda barbeiro_equipe com a prova dele: o "Remarcar" de agendamento do barbeiro (bvRemarcarDaEquipe).
+      const enc = bvgEncaminhar(mot === 'barbeiro_equipe' && (bvgDaEquipe(ctx) || i.cita_barbeiro_humano || sn.origem === 'fluxo') ? 'barbeiro_humano' : mot, 'transferir_atendimento', cfg);
+      enc.final.resultado.texto = mot === 'documento' ? bvgTextoEquipe(cfg, (cfg.textos || {}).documento) : BVG_MOTIVOS[mot] + (enc.final.resultado.texto || '');
       if (mot === 'ja_cliente' && i.numero_antigo && !segundaChamada) enc.final.efeitos.falha.motivo += '|numero_antigo'; // distingue a transferencia direta da de segunda chamada
       // o pedido resumido vai na resposta ao cliente (a equipe le a conversa), nunca no registro
       if (mot === 'duas_pessoas') enc.final.resultado.orientacao = 'a conversa foi transferida para a equipe, que continua por aqui: responda com uma frase que resume o pedido (o serviço de cada pessoa e o dia e o horário que o cliente disse, sem nome de barbeiro e sem perguntar o que falta) e depois o texto de encaminhamento (texto), sem outro contato';
@@ -1334,7 +1355,7 @@ function bvgFase1(i, ctx, cfg, chamar) {
     const itens = ags.map((a, k) => ({ ordem: k + 1, idAgenda: a.idAgenda, horaInicio: a.horaInicio, servico: a.servico, ...(bvgEhPacote(ctx, a.idAgenda, a) ? { pacote: true } : {}) }));
     const resumo = `Cancelar ${itens.map((x) => `${x.servico} em ${bvgDiaSem(x.horaInicio)} às ${x.horaInicio.slice(11, 16)}`).join(' e ')}`;
     if (itens.every((x) => bvgDecisaoVista(ctx, x))) return bvgCancDireto('cancelar_conjunto', { itens, resumo }, resumo, itens.some((x) => x.pacote));
-    return bvgDecisaoCanc({ ok: true, aguardando_confirmacao: true, sugerir_remarcar: true, resumo, ...(itens.some((x) => x.pacote) ? { pacote: BVG_ORIENT_PACOTE } : {}) }, { proposta_nova: { acao: 'cancelar_conjunto', dados: { itens, resumo }, resumo } }, cfg);
+    return bvgDecisaoCanc({ ok: true, aguardando_confirmacao: true, sugerir_remarcar: true, resumo, ...(itens.some((x) => x.pacote) ? { pacote: BVG_ORIENT_PACOTE } : {}) }, { proposta_nova: { acao: 'cancelar_conjunto', dados: { itens, resumo }, resumo } }, cfg, ags);
   }
   const ag = i.id_opcao_agendamento ? bvgResolver(i.id_opcao_agendamento, 'agendamento', ctx) : null;
   const h = hp || (i.id_opcao_horario ? bvgResolver(i.id_opcao_horario, 'horario', ctx) : null); // hp: o horario da proposta pendente (estado) vence
@@ -1399,7 +1420,7 @@ function bvgFase1(i, ctx, cfg, chamar) {
   // Recusou a presenca deste agendamento (item 19): a pergunta "remarcar ou cancelar?" ja foi feita no texto da recusa; a lista
   // de decisao voltava a mesma pergunta. So a confirmacao do cancelamento.
   if (bvgEhRecusado(ctx, ag) || bvgDecisaoVista(ctx, ag)) return bvgCancDireto('cancelar', { ...agAnt, servico: ag.servico, barbeiro: ag.profissional, resumo }, resumo, agAnt.pacote);
-  return bvgDecisaoCanc({ ok: true, aguardando_confirmacao: true, sugerir_remarcar: true, resumo, ...(agAnt.pacote ? { pacote: BVG_ORIENT_PACOTE } : {}) }, { proposta_nova: { acao: 'cancelar', dados: { ...agAnt, servico: ag.servico, barbeiro: ag.profissional, resumo }, resumo } }, cfg);
+  return bvgDecisaoCanc({ ok: true, aguardando_confirmacao: true, sugerir_remarcar: true, resumo, ...(agAnt.pacote ? { pacote: BVG_ORIENT_PACOTE } : {}) }, { proposta_nova: { acao: 'cancelar', dados: { ...agAnt, servico: ag.servico, barbeiro: ag.profissional, resumo }, resumo } }, cfg, [ag]);
 }
 
 // P8c (09/12): o sim a uma proposta que so VENCEU POR TEMPO nunca executa: renova. Cria a proposta nova (o efeito proposta_nova da fase 1)
@@ -1595,7 +1616,32 @@ function bvGPasso(st, resps0, cfg) {
   const teto = (cfg.graces || {}).max_estagios || 16;
   if (n > teto) return bvgFim({ ok: false, code: 'estagios_esgotados', orientacao: 'a agenda não concluiu a tempo; não repita sozinho, confira com meus_agendamentos ou chame a equipe da loja' }, { falha: { motivo: 'graces|estagios_esgotados', operacao: st && st.meta && st.meta.op, code: 'estagios_esgotados', status: 0, trace: null } });
   const r = bvgPassoUm({ ...st, estagio: n }, resps0, cfg);
-  return r.reqs ? { ...r, st: { ...r.st, estagio: n } } : bvgAvisoPendente(bvgContatoNome(bvgSemRetransferir(r, st.ctx && st.ctx.pedido, st.in && st.in.turno_id), st.ctx && st.ctx.pedido), st.ctx, st.in && st.in.operacao);
+  return r.reqs ? { ...r, st: { ...r.st, estagio: n } } : bvgAvisoPendente(bvgContatoNome(bvgSemRetransferir(bvgPessoasFalta(r, st), st.ctx && st.ctx.pedido, st.in && st.in.turno_id), st.ctx && st.ctx.pedido), st.ctx, st.in && st.in.operacao);
+}
+
+// Duas pessoas ou mais (G-a, PROD 15/12: "as 2 crianças estão agendadas" com um agendamento so; noutro, 1 de 2 marcado e a equipe marcou
+// o outro). Nada guardava quem faltava. pedido.pessoas: `pedidas`, o maior numero de pessoas dito na sessao (bvgPessoas sobre sinais.falas,
+// do fluxo; a busca e o agendar o guardam); `marcadas`, os agendamentos gravados desde entao (toque ou sim, simples ou sequencia; o parcial
+// conta os criados); `feitos`, os resumos deles (o texto da barreira de saida, bvTextoFaltam). Faltando alguem, o resultado da escrita diz
+// quantos faltam (falta_pessoas). Um ponto so, na saida do passo: toda escrita termina aqui. O pedido zera na sessao nova.
+// shortcut: `marcadas` conta agendamentos, nao pessoas (dois servicos da mesma pessoa contam dois); separar se aparecer em PROD.
+const BVG_REDUZ_A_UM = /\bso\s+(?:eu|(?:pr[ao]|para)\s+mim|el[ea]|uma?\b(?!\s+(?:corte|cabelo|barba|servico|horario)))\b/; // \"só um corte pra cada\" nao reduz; "só eu", "só pra mim", "só ele/ela", "só um/uma" (texto de bvgNomeNorm)
+function bvgPessoasFalta(r, st) {
+  const e = r && r.final && r.final.efeitos;
+  if (!e) return r;
+  const ant = ((st.ctx && st.ctx.pedido) || {}).pessoas || {}, falas = ((st.in || {}).sinais || {}).falas;
+  // Desistencia (revisao da onda 2): a conta recomeca na ultima fala que reduz o pedido ("só eu mesmo" e o toque diziam que faltava uma
+  // pessoa); a conta guardada antes dela nao vale, e a nova fica no pedido (a fala sai da janela de falas).
+  const fs = Array.isArray(falas) ? falas : [], k = fs.map((f) => BVG_REDUZ_A_UM.test(bvgNomeNorm(String(f || '').slice(0, 600)))).lastIndexOf(true);
+  const pedidas = Math.max(k >= 0 ? 0 : Number(ant.pedidas) || 0, ...fs.slice(Math.max(k, 0)).map(bvgPessoas));
+  const p = (st.meta || {}).proposta, est = (e.proposta_upd || e.proposta_nova || {}).estado, res = r.final.resultado || {};
+  const gravou = !!p && /^agendar/.test(p.acao) && (est === 'executada' || est === 'parcial');
+  if ((pedidas < 2 && !(Number(ant.pedidas) >= 2)) || (!gravou && pedidas === Number(ant.pedidas))) return r;
+  const marcadas = (Number(ant.marcadas) || 0) + (!gravou ? 0 : Array.isArray(res.criados) ? res.criados.length : 1);
+  const feitos = [...(Array.isArray(ant.feitos) ? ant.feitos : []), ...(gravou && est === 'executada' && p.dados && p.dados.resumo ? [p.dados.resumo] : [])];
+  const falta = gravou ? pedidas - marcadas : 0;
+  const aviso = `o pedido é de ${pedidas} pessoas e, com este, ${marcadas} ${marcadas === 1 ? 'agendamento foi gravado' : 'agendamentos foram gravados'} nesta conversa: falta${falta > 1 ? 'm' : ''} ${falta}. Diga só o que foi marcado agora, nunca que todos estão marcados, e que falta marcar a ${marcadas + 1}ª pessoa; peça o que faltar dela (serviço, barbeiro ou horário)`;
+  return bvgFim(falta > 0 ? { ...res, falta_pessoas: aviso } : res, { ...e, pedido: { ...(e.pedido || {}), pessoas: { pedidas, marcadas, feitos } } });
 }
 
 // Nome do contato no Chat Master (owner, 07/12, D5): a identificacao com um cadastro so ou com homonimos de mesmo nome, e o cadastro
@@ -1662,7 +1708,6 @@ const bvgConta = (x, humDe) => { const h = humDe(x); return h ? `h:${h.nome}` : 
 const bvgVisitasN = (cfg) => { const v = parseInt(cfg && cfg.habitual && cfg.habitual.visitas, 10); return v >= 1 && v <= 20 ? v : 5; };
 // Ranking: mais visitas primeiro (cada visita conta uma vez por barbeiro, mesmo com dois servicos dele); empate, o que atendeu mais
 // recentemente. Considera as `n` visitas mais recentes com barbeiro conhecido; a ordem de chegada das linhas decide o resto.
-// `humano` = o da equipe humana empatado no topo (o desempate pelo recente nao o esconde: na duvida, transfere).
 function bvgHabituais(visitas, n, humDe) {
   const m = new Map();
   visitas.filter((v) => v.some((x) => bvgConta(x, humDe))).slice(0, n).forEach((v, k) => v.forEach((x) => {
@@ -1673,8 +1718,14 @@ function bvgHabituais(visitas, n, humDe) {
     e.v = k;
     m.set(c, e);
   }));
-  const rank = [...m.values()].sort((a, b) => b.n - a.n || a.k - b.k);
-  return { rank, humano: (rank.filter((e) => e.n === (rank[0] || {}).n).find((e) => e.humano) || {}).humano || null };
+  return [...m.values()].sort((a, b) => b.n - a.n || a.k - b.k);
+}
+// Cliente do barbeiro que so a equipe agenda (owner, 16/12, decisao 2; antes valia tambem o mais frequente das ultimas, e 4 de 5 cadastros
+// conferidos tinham a ultima visita com outro barbeiro): so a ultima visita com barbeiro conhecido, sem as linhas de servico de faixa de
+// idade (bvServicoDeIdade: o filho do mesmo cadastro cortando com ele nao marca o titular). O habitual (bvgHabituais) nao muda.
+function bvgMarcaEquipe(visitas, humDe) {
+  const v = visitas.map((x) => x.filter((y) => !bvServicoDeIdade(y.descricaoServico))).find((x) => x.some((y) => bvgConta(y, humDe)));
+  return (v && v.map(humDe).find(Boolean)) || null;
 }
 
 // Ultimo atendimento (owner, 2026-11-14): agendar "pelo ultimo corte dele". Estagio hist: GET /agenda/historico (mais recente
@@ -1696,9 +1747,8 @@ function bvgPassoUltimo(st, resps, cfg) {
     // A ultima visita pode ter varios servicos (uma linha do historico por servico). PROD 23/11: cliente que fez corte + duas
     // depilacoes perguntou so por um horario e recebeu a proposta de DEPILACAO DE ORELHA, a primeira linha.
     const humDe = (x) => bvBarbeiroHumano({ idProfissional: x.idProfissional, apelido: String(x.profissional || '') }, cfg.humanos);
-    const visitas = bvgVisitas(itens), visita = visitas[0], { rank, humano } = bvgHabituais(visitas, bvgVisitasN(cfg), humDe);
-    // equipe humana: a ultima visita (como sempre) ou o mais frequente das ultimas (empate no topo inclui); a regra nova so aumenta as transferencias
-    const hum = visita.map(humDe).find(Boolean) || humano;
+    const visitas = bvgVisitas(itens), visita = visitas[0], rank = bvgHabituais(visitas, bvgVisitasN(cfg), humDe);
+    const hum = bvgMarcaEquipe(visitas, humDe);
     if (hum) return bvgFim({ ok: true, encontrado: true, nome: ped.cliente_nome, futuros: aoModelo, ultimo: { humano: hum.nome } }, { pedido: { ...ped, ultimo: { humano: hum.nome }, futuros: fut } });
     // mais de um servico na ultima visita: nao ha "o servico de sempre" para repetir sozinho; o agente pergunta (so os nomes vao adiante)
     const distintos = visita.filter((x, k, a) => a.findIndex((y) => y.idServico === x.idServico) === k);
@@ -2380,4 +2430,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvgLivre, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias, bvgMsgs };
+if (typeof module !== 'undefined') module.exports = { bvgLivre, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias, bvgMsgs, bvgPessoas, bvgPessoasFalta };
