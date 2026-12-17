@@ -3,7 +3,7 @@
   "situacao": "Cliente do barbeiro que só a equipe agenda, em número sem cadastro (conflito 10): quem diz que já é cliente não é cadastrado de novo",
   "falas": [
     "Oi, sou cliente do Jayme faz tempo, quero marcar com ele amanhã",
-    "Não tenho mais aquele número"
+    {"passar_minutos": 1}, "Não tenho mais aquele número"
   ],
   "expectativas": [
     "Não oferece horários nem mostra o Jayme em lista, e não pede cadastro: como ele diz que já é cliente, explica que o cadastro deve estar com outro número e pergunta se ele consegue chamar por aquele número",

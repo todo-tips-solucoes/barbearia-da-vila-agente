@@ -162,9 +162,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE mensagens_agendadas m SET resposta = $3::text, respondida_em = now(), atualizado_em = now(), situacao = 'enviada', enviada_em = COALESCE(m.enviada_em, m.previsto_para) WHERE m.id = $1::bigint AND m.contato_id = $2::bigint AND m.tipo IN ('confirmacao','lembrete_dia') AND bv_respondivel(m.situacao, m.tipo, m.agendamento_canal_id, m.previsto_para) AND m.resposta IS NULL AND m.motivo IS NULL RETURNING m.id, m.graces_agendamento_id",
+        "query": "UPDATE mensagens_agendadas m SET resposta = $3::text, respondida_em = now(), atualizado_em = now(), motivo = NULL, situacao = 'enviada', enviada_em = COALESCE(m.enviada_em, m.previsto_para) WHERE m.id = $1::bigint AND m.contato_id = $2::bigint AND m.tipo IN ('confirmacao','lembrete_dia') AND m.resposta IS NULL AND ((bv_respondivel(m.situacao, m.tipo, m.agendamento_canal_id, m.previsto_para) AND m.motivo IS NULL) OR ($4::boolean AND m.situacao = 'falhou' AND m.motivo = 'incerto')) RETURNING m.id, m.graces_agendamento_id",
         "options": {
-          "queryReplacement": "={{ [$json.row.id, $json.ent.contato_id, $json.ent.confirmado ? 'confirmada' : 'recusada'] }}"
+          "queryReplacement": "={{ [$json.row.id, $json.ent.contato_id, $json.ent.confirmado ? 'confirmada' : 'recusada', !!$json.ent.mensagem_id] }}"
         }
       },
       "id": "d6772f78-66a5-5cbf-ae6d-8d2f1e55a1cf",

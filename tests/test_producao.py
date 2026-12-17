@@ -98,13 +98,13 @@ class Liberacao(unittest.TestCase):  # producao liberada a todos (owner, 2026-10
         return n["parameters"]["jsCode"]
 
     def test_prod_so_o_owner_e_teste_todos(self):
-        self.assertIn("liberados: [] }", self.codigo_normalizar("producao"))
+        self.assertIn("liberados: [], internos: ", self.codigo_normalizar("producao"))
         for arq, no, chave in (("sub/bv-graces.json", "Planejar", "testeLiberado: "), ("sub/entregar-rajada.json", "Compor", "teste_liberado: ")):
             c = next(x for x in render(arq, "producao")["nodes"] if x["name"] == no)["parameters"]["jsCode"]
             self.assertIn(chave + "[].includes(", c)  # owner, 2026-11-15: barbeiro de teste fora de PROD para todos
             c = next(x for x in render(arq, "integracao")["nodes"] if x["name"] == no)["parameters"]["jsCode"]
             self.assertIn(chave + "[].includes(", c)
-        self.assertIn("liberados: [] }", self.codigo_normalizar("integracao"))
+        self.assertIn("liberados: [], internos: [], celular: bvMCelular }", self.codigo_normalizar("integracao"))  # G-f: no TESTE ninguem recebe o aviso
 
 
 class Alerta(unittest.TestCase):  # 3.6

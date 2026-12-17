@@ -858,12 +858,24 @@ def visitas_do_historico(itens):
     return visitas
 
 
+with open(os.path.join(RAIZ, "workflows", "shared", "agente.js"), encoding="utf-8") as _f:
+    _IDADE = re.search(r"const bvServicoDeIdade = \(nome\) => /(.+?)/\.test\(", _f.read())
+assert _IDADE, "bvServicoDeIdade mudou de forma em workflows/shared/agente.js"
+_IDADE = re.compile(_IDADE.group(1))
+
+
+def servico_de_idade(nome):
+    """`bvServicoDeIdade` (workflows/shared/agente.js), com o regex lido de la: o vocabulario do corte de faixa de idade e um so."""
+    return bool(_IDADE.search("".join(c for c in unicodedata.normalize("NFKD", str(nome or "")) if not unicodedata.combining(c)).lower()))
+
+
 def barbeiros_de_costume(itens, n, humanos=()):
     """Barbeiro de costume pelas `n` ultimas visitas. ESPELHO em Python da regra de workflows/shared/graces.js (`bvgVisitas`, `bvgHabituais`,
-    `bvgConta`): quem mudar uma lembre da outra (a suite nao executa o JS). `itens` = historico da Graces, mais recente primeiro, uma linha por servico;
+    `bvgConta`, `bvgMarcaEquipe`): quem mudar uma lembre da outra (a suite nao executa o JS). `itens` = historico da Graces, mais recente primeiro, uma linha por servico;
     visita = mesma comanda ou mesmo dia (dataAbertura) da primeira linha restante; cada visita conta uma vez por barbeiro; vence quem tem mais
     visitas e, no empate, quem atendeu mais recentemente. `humanos` = [{"id","nome"}] (graces.barbeiros_humanos), vistos tambem pelo nome.
-    Devolve (ranking [(apelido, visitas)], humano|None, visitas_consideradas); humano = o da ultima visita ou o empatado no topo (na duvida, transfere)."""
+    Devolve (ranking [(apelido, visitas)], humano|None, visitas_consideradas); humano (owner, 16/12) = o da ultima visita com barbeiro conhecido,
+    sem as linhas de corte de faixa de idade (o filho do mesmo cadastro nao marca o titular)."""
     def norm(t):
         return " " + re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFD", str(t or "").lower()).encode("ascii", "ignore").decode()).strip() + " "
     def chave(x):  # bvgConta: o humano numa chave so, os demais so pelo id
@@ -877,14 +889,13 @@ def barbeiros_de_costume(itens, n, humanos=()):
             c, hum = chave(x)
             if c is None:
                 continue
-            e = m.setdefault(c, dict(apelido=hum or str(x.get("profissional") or "").strip(), humano=hum, n=0, k=k, v=-1))
+            e = m.setdefault(c, dict(apelido=hum or str(x.get("profissional") or "").strip(), n=0, k=k, v=-1))
             if e["v"] != k:
                 e["n"] += 1
             e["v"] = k
     rank = sorted(m.values(), key=lambda e: (-e["n"], e["k"]))
-    topo = [e for e in rank if e["n"] == rank[0]["n"]] if rank else []
-    ultima = next((chave(x)[1] for x in (visitas[0] if visitas else []) if chave(x)[1]), None)
-    return [(e["apelido"], e["n"]) for e in rank], ultima or next((e["humano"] for e in topo if e["humano"]), None), len(validas)
+    adulto = next((a for a in ([x for x in v if not servico_de_idade(x.get("descricaoServico"))] for v in visitas) if any(chave(x)[0] for x in a)), [])
+    return [(e["apelido"], e["n"]) for e in rank], next((chave(x)[1] for x in adulto if chave(x)[1]), None), len(validas)
 
 
 def inicios_livres(grade, ocup):
@@ -897,7 +908,7 @@ def inicios_livres(grade, ocup):
 
 
 def referencia_graces(get=None):
-    """Fonte do K4/K6 da avaliadora (so leitura na Graces): servicos e precos, barbeiros reais, o nome do barbeiro de teste, funcionamento e a config loja."""
+    """Fonte do K4/K6 da avaliadora (so leitura na Graces): servicos e precos, barbeiros reais, o nome do barbeiro de teste; da config, funcionamento e loja."""
     get = get or sa.graces_get
     partes = []
     try:
@@ -951,10 +962,9 @@ def referencia_graces(get=None):
     except Exception:  # noqa: BLE001
         pass
     partes.append("Cliente sem cadastro (roteiros sem agenda, contato simulado): duvidas e horarios livres saem sem cadastro; o cadastro (nome completo, data de nascimento e como conheceu) so e pedido na hora de marcar um horario (quem pede um barbeiro que so a equipe agenda e transferido sem cadastro, a equipe cadastra; quem diz que ja e cliente segue a regra do numero do cadastro antes); o cadastro no TESTE nao vai a Graces")
-    try:
-        partes.append("Funcionamento: " + json.dumps(get("/agenda/configuracao").get("horarios"), ensure_ascii=False))
-    except Exception:  # noqa: BLE001
-        pass
+    # owner, 16/12: o horario da loja e o fixo da config, nao o da Graces; para marcar vale a grade de horarios-livres
+    partes.append("Funcionamento da loja (fixo; 1 = segunda ... 7 = domingo, [abre, fecha]; os horarios para marcar sao os da grade da Graces): "
+                  + json.dumps(sa.CFG["handoff"]["funcionamento"], ensure_ascii=False))
     partes.append("A lista de servicos vem com os mais pedidos primeiro (config, medido na agenda): " + ", ".join(sa.CFG["graces"].get("servicos_destaque", [])) + ". Dizer que sao os mais pedidos e correto.")
     partes.append("Loja: " + json.dumps(sa.CFG["loja"], ensure_ascii=False))
     return "\n".join(partes)[:8000]

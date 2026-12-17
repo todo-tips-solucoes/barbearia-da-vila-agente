@@ -7,7 +7,9 @@ Uso (da raiz): python3 -I scripts/gerar-carga-visitas.py clientes.xlsx [--inclui
 O periodo e o da linha "Periodo:" do proprio arquivo (toda data tem de estar dentro dele).
 --desde: so entram visitas desse dia em diante. --excluir ARQ: um celular por linha, de quem a equipe ja chamou a mao (fica de fora).
 Sem --incluir-equipe fica de fora quem teve a ultima visita com o barbeiro que so a equipe agenda (clausula petrea: o agente
-nunca o mostra nem agenda; o toque em "Agendar horario" desse cliente viraria transferencia, combinacao nunca medida).
+nunca o mostra nem agenda; o toque em "Agendar horario" desse cliente viraria transferencia, combinacao nunca medida). Desde 16/12
+(owner, decisao 2) vale a regra do agente (bvgMarcaEquipe): a ultima visita sem as linhas de corte de faixa de idade (bvServicoDeIdade,
+regex lido de workflows/shared/agente.js), para o corte do filho com ele nao tirar o titular.
 A regra do envio (dias_min, dias_max, teto, rampa, dias e horarios) vem de config/ambientes/producao.json desta arvore;
 --dias-max, --rampa e --dias-sem-envio so sobrescrevem, para simular.
 Sem --plano gera em relatorios/convite/ (fora do git: os dois primeiros tem celular e primeiro nome de cliente), ou em --saida DIR:
@@ -37,6 +39,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 import zoneinfo
@@ -45,6 +48,10 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 N = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main", "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
 CELULAR = r"55[1-9]\d9\d{8}"
 SO_EQUIPE = "jayme"  # como o relatorio escreve o barbeiro de graces.barbeiros_humanos
+with open(os.path.join(RAIZ, "workflows", "shared", "agente.js"), encoding="utf-8") as _f:
+    _IDADE = re.search(r"const bvServicoDeIdade = \(nome\) => /(.+?)/\.test\(", _f.read())
+assert _IDADE, "bvServicoDeIdade mudou de forma em workflows/shared/agente.js"
+IDADE = re.compile(_IDADE.group(1))  # corte de faixa de idade: o vocabulario do agente, uma definicao so
 # graces_agendamento_id = CHAVE + celular. O indice unico da tabela so vale para `pendente` (0010): rodar de novo nao duplica
 # porque o SQL apaga a carga anterior antes de inserir e o insert ainda pede NOT EXISTS da chave.
 CHAVE = "carga:"
@@ -119,7 +126,7 @@ def visitas(linhas, incluir_equipe=False, desde=None, excluir=frozenset()):
     cab = next(i for i, l in enumerate(linhas) if "Data comanda" in l and "Celular" in l)
     ix = {c: i for i, c in enumerate(linhas[cab])}
     de, ate = (datetime.datetime.strptime(str(x)[:10], "%d/%m/%Y").date() for x in next(l for l in linhas[:cab] if l and str(l[0] or "").startswith("Período"))[1:3])
-    ult, todas, fora, fora_do_periodo = {}, collections.defaultdict(set), collections.Counter(), 0
+    ult, adulto, todas, fora, fora_do_periodo = {}, {}, collections.defaultdict(set), collections.Counter(), 0
     for l in linhas[cab + 1:]:
         l = l + [None] * (len(ix) - len(l))
         tel = re.sub(r"\D", "", str(l[ix["Celular"]] or ""))
@@ -129,15 +136,19 @@ def visitas(linhas, incluir_equipe=False, desde=None, excluir=frozenset()):
         fora_do_periodo += not de <= dia <= ate
         todas[tel].add(dia)
         nome = (re.sub(r"[^\w' -]", " ", str(l[ix["Cliente"]] or "")).split() or [""])[0][:40]  # so o primeiro nome (LGPD: o minimo)
+        if tel not in ult or dia > ult[tel]["dia"]: ult[tel] = {"tel": tel, "dia": dia, "nome": nome}
+        serv = "".join(c for c in unicodedata.normalize("NFKD", str(l[ix["Serviço/Produto"]] or "")) if not unicodedata.combining(c)).lower()
+        if IDADE.search(serv): continue  # so a ultima visita de adulto marca o cliente do barbeiro da equipe (a visita = o dia)
         prof = str(l[ix["Profissional"]] or "").strip().lower()
-        if tel not in ult or dia > ult[tel]["dia"]: ult[tel] = {"tel": tel, "dia": dia, "nome": nome, "profs": {prof}}
-        elif dia == ult[tel]["dia"]: ult[tel]["profs"].add(prof)
+        if tel not in adulto or dia > adulto[tel]["dia"]: adulto[tel] = {"dia": dia, "profs": {prof}}
+        elif dia == adulto[tel]["dia"]: adulto[tel]["profs"].add(prof)
     assert not fora_do_periodo, f"{fora_do_periodo} linhas com data fora do Periodo do cabecalho ({de} a {ate})"
     if not incluir_equipe:
-        fora["ultima_visita_com_barbeiro_so_da_equipe"] = sum(SO_EQUIPE in v["profs"] for v in ult.values())
+        dele = {t for t in ult if SO_EQUIPE in adulto.get(t, {}).get("profs", ())}
+        fora["ultima_visita_com_barbeiro_so_da_equipe"] = len(dele)
         # se o relatorio mudar o rotulo do profissional, ninguem ficaria de fora em silencio
-        assert fora["ultima_visita_com_barbeiro_so_da_equipe"], f"nenhuma ultima visita com o barbeiro da equipe ('{SO_EQUIPE}'): o relatorio mudou o rotulo do profissional?"
-        ult = {t: v for t, v in ult.items() if SO_EQUIPE not in v["profs"]}
+        assert dele, f"nenhuma ultima visita com o barbeiro da equipe ('{SO_EQUIPE}'): o relatorio mudou o rotulo do profissional?"
+        ult = {t: v for t, v in ult.items() if t not in dele}
     if desde:
         fora["visita_antes_de_" + desde.isoformat()] = sum(v["dia"] < desde for v in ult.values())
         ult = {t: v for t, v in ult.items() if v["dia"] >= desde}
@@ -484,23 +495,27 @@ def plano_md(linhas, titulo):
 def autoteste():
     """Sem rede, sem banco e sem a planilha real: dados de brinquedo, o no versionado e a configuracao desta arvore."""
     D = datetime.date
-    cab = ["Cliente", "Data comanda", "Profissional", "Celular"]
+    cab = ["Cliente", "Data comanda", "Profissional", "Celular", "Serviço/Produto"]  # linha sem servico: corte de adulto
     L = [["Relatorio"], ["Período:", "01/10/2026", "30/11/2026"], cab,
          ["Ana Maria Souza", "05/10/2026", "Beto", "5511900000001"], ["Ana Maria Souza", "10/11/2026", "Beto", "(55) 11 90000-0001"],  # ultima: 10/11
          ["Caio", "01/10/2026", "Beto", "5511900000002"], ["Caio", "03/11/2026", "Jayme", "5511900000002"],  # ultima com o barbeiro da equipe
-         ["Davi", "20/10/2026", "Beto", "5511900000003"], ["Edu", "21/10/2026", "Beto", "11900000004"], ["Fabi", "xx", "Beto", "5511900000005"]]
+         ["Davi", "20/10/2026", "Beto", "5511900000003"], ["Edu", "21/10/2026", "Beto", "11900000004"], ["Fabi", "xx", "Beto", "5511900000005"],
+         # 16/12 (owner, decisao 2): o corte de faixa de idade nao marca; a visita e o dia, e o dia da ultima visita (qualquer uma) segue o do convite
+         ["Gil", "01/11/2026", "Beto", "5511900000006", "corte adulto"], ["Gil", "12/11/2026", "Jayme", "5511900000006", "Corte Infantil ate 11 anos"],  # fica, com 12/11
+         ["Hugo", "15/11/2026", "Beto", "5511900000007", "corte adulto"], ["Hugo", "15/11/2026", "Jayme", "5511900000007", "corte juvenil 12 a 17 anos"],  # fica
+         ["Ivo", "05/11/2026", "Jayme", "5511900000008", "corte adulto"], ["Ivo", "18/11/2026", "Beto", "5511900000008", "Corte Criança"]]  # sai
     vs, r, todas = visitas(L)
-    assert [(v["tel"][-1], v["dia"], v["nome"]) for v in vs] == [("3", D(2026, 10, 20), "Davi"), ("1", D(2026, 11, 10), "Ana")], vs
-    assert r == {"periodo": "2026-10-01 a 2026-11-30", "linhas": 7, "celulares": 2, "celular_fora_do_padrao": 1, "data_invalida": 1, "ultima_visita_com_barbeiro_so_da_equipe": 1}, r
-    assert {t[-1]: sorted(d.day for d in ds) for t, ds in todas.items()} == {"1": [5, 10], "2": [1, 3], "3": [20]}
-    assert [v["tel"][-1] for v in visitas(L, incluir_equipe=True)[0]] == ["3", "2", "1"]
+    assert [(v["tel"][-1], v["dia"], v["nome"]) for v in vs] == [("3", D(2026, 10, 20), "Davi"), ("1", D(2026, 11, 10), "Ana"), ("6", D(2026, 11, 12), "Gil"), ("7", D(2026, 11, 15), "Hugo")], vs
+    assert r == {"periodo": "2026-10-01 a 2026-11-30", "linhas": 13, "celulares": 4, "celular_fora_do_padrao": 1, "data_invalida": 1, "ultima_visita_com_barbeiro_so_da_equipe": 2}, r
+    assert {t[-1]: sorted(d.day for d in ds) for t, ds in todas.items()} == {"1": [5, 10], "2": [1, 3], "3": [20], "6": [1, 12], "7": [15], "8": [5, 18]}
+    assert [v["tel"][-1] for v in visitas(L, incluir_equipe=True)[0]] == ["3", "2", "1", "6", "7", "8"]
     vs, r, _ = visitas(L, desde=D(2026, 11, 1))
-    assert [v["tel"][-1] for v in vs] == ["1"] and r["visita_antes_de_2026-11-01"] == 1
+    assert [v["tel"][-1] for v in vs] == ["1", "6", "7"] and r["visita_antes_de_2026-11-01"] == 1
     try: visitas(L + [["Gil", "01/12/2026", "Beto", "5511900000006"]]); raise SystemExit("aceitou data fora do Periodo")
     except AssertionError as e: assert "fora do Periodo" in str(e)
     # --excluir: o 3 sai; o 2 ja estava fora pela equipe (nao conta); o 9 nao esta na planilha
     vs, r, _ = visitas(L, excluir=frozenset({"5511900000003", "5511900000002", "5511900000009"}))
-    assert [v["tel"][-1] for v in vs] == ["1"] and (r["ja_convidado_pela_equipe"], r["da_lista_de_excluir_fora_da_planilha"]) == (1, 1), r
+    assert [v["tel"][-1] for v in vs] == ["1", "6", "7"] and (r["ja_convidado_pela_equipe"], r["da_lista_de_excluir_fora_da_planilha"]) == (1, 1), r
     with tempfile.TemporaryDirectory() as pasta:
         arq = os.path.join(pasta, "lista.txt")
         with open(arq, "w", encoding="utf-8") as f: f.write("(55) 11 90000-0003\n\n5511900000002\n")
@@ -512,7 +527,7 @@ def autoteste():
     sem_rotulo = [l for l in L if "Jayme" not in l]
     try: visitas(sem_rotulo); raise SystemExit("aceitou planilha sem o barbeiro da equipe")
     except AssertionError as e: assert "rotulo" in str(e)
-    assert len(visitas(sem_rotulo, incluir_equipe=True)[0]) == 3
+    assert len(visitas(sem_rotulo, incluir_equipe=True)[0]) == 6
 
     cfg = {"dias_min": 30, "dias_max": 60, "dias_semana": [2, 3, 4, 5, 6], "hora_inicio": "10:00", "hora_fim": "18:00", "intervalo_min": 5,
            "max_por_dia": 3, "rampa": [1, 2], "dias_sem_envio": {D(2026, 12, 3)}, "falhas_max_hora": 3}

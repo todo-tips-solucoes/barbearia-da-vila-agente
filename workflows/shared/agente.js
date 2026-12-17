@@ -113,6 +113,8 @@ const bvListaCabe = (tipo, texto) => tipo !== 'barbeiro' || bvAssuntoPergunta(te
 const BV_FECHO_CONVITE = 'Quer que eu já veja um horário pra você?', BV_FECHO_DECISAO = 'O que você prefere?', BV_FECHO_LISTA = 'Qual fica melhor pra você?';
 const BV_FECHOS = [BV_FECHO_CONVITE, BV_FECHO_DECISAO, BV_FECHO_LISTA];
 const bvConvite = (cfg) => (cfg.textos && cfg.textos.convite_agendar) || BV_FECHO_CONVITE;
+// A ultima oracao abre com palavra de pergunta e termina em ":" (texto sem acento)
+const BV_ORACAO_PERGUNTA = /(?:^|[.!?]\s+)(?:qual|quais|quando|onde|como|quem|que|o que|quer|voce quer|deseja|gostaria)(?:\s[^.!?]*)?:\s*$/i;
 
 // Pergunta que fecha a lista quando o texto do modelo nao pergunta: lista de decisao pede a decisao, nao "qual fica melhor".
 const bvPerguntaDecisao = (tipo) => (/^(?:decisao_|modo_encadeamento$)/.test(String(tipo)) ? BV_FECHO_DECISAO : '');
@@ -148,12 +150,23 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   // horarios marcados do cliente, ele tocou no que queria mudar e ouviu "voce quer manter?").
   // Um agendamento so nao e escolha (PROD 14/12: "reconfirmar meu próximo agendamento" recebeu a lista de um item e "Qual fica melhor
   // pra você?"). O texto que cita o dia e a hora dele vai sem lista; o que nao cita e nao pergunta ("Seu próximo agendamento é:") leva a
-  // frase do agendamento (servico, dia e hora) no lugar da lista; o que pergunta ("Qual você quer remarcar?") segue com a lista.
+  // frase do agendamento (servico, dia e hora) no lugar da lista.
+  // Com pergunta tambem nao vai lista (PROD 15/12, G-c: "Para quinta-feira, qual horário?" com a lista do agendamento de quarta; o
+  // cliente leu como a unica opcao de quinta e desistiu de remarcar): a frase entra antes da pergunta, dita como o agendamento atual.
+  // So quando a lista sairia (bloco do modelo, oferta nova ou pergunta repetida): a oferta velha nao cola a frase em turno que nao a mostra.
+  // Citado = a hora dele no texto, com o dia ou sem ("hoje às 10h").
   const um = !aguardaConfirmacao && !!oferta && oferta.tipo === 'agendamento' && Array.isArray(oferta.itens) && oferta.itens.length === 1 && oferta.itens[0].valor && oferta.itens[0].valor.horaInicio ? oferta.itens[0].valor : null;
-  const umCitado = !!um && bvCitados(corpo).includes(bvParDe(um.horaInicio));
-  const umFrase = um && !umCitado && !corpo.includes('?') ? `${bvItemAgenda(um)}.` : '';
-  const semLista = (aguardaConfirmacao && !!oferta && ['horario', 'sequencia', 'agendamento'].includes(oferta.tipo)) || umCitado || !!umFrase;
-  const frases0 = bvFrases(umFrase ? `${corpo.trimEnd()} ${umFrase}` : corpo).map((f, i, todas) => { const g = semSoltas(f); return completar(semId(g), g !== f, todas[i + 1]); }).filter((f) => f && !(testeId && f.includes(testeId)) && (liberado || !BV_NOME_TESTE.test(f)) && !solta(f));
+  const umSairia = !!um && (idsModelo.length > 0 || ofertaNova || repetePergunta);
+  // Tambem o DD/MM ou o dia da semana dele (revisao da onda 2): "seu corte de quarta" ja diz qual e, e a frase sairia duplicada.
+  const [umSem, umDia] = um ? bvDiaSemana(um.horaInicio).split(', ') : ['', ''], corpoN = bvNormalizarDescricao(corpo).toLowerCase();
+  const umCitado = umSairia && (bvCitados(corpo).includes(bvParDe(um.horaInicio)) || [...corpo.matchAll(BV_HHMM)].some((m) => `${m[1].padStart(2, '0')}:${m[2] || '00'}` === String(um.horaInicio).slice(11, 16))
+    || [...corpo.matchAll(BV_DDMM)].some((m) => `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}` === umDia)
+    || new RegExp(`(?:^|[^a-z])${bvNormalizarDescricao(umSem).split('-')[0]}(?:$|[^a-z])`).test(corpoN));
+  const umFrase = umSairia && !umCitado ? (corpo.includes('?') ? `Seu agendamento atual é ${bvItemAgenda(um)}.` : `${bvItemAgenda(um)}.`) : '';
+  const semLista = (aguardaConfirmacao && !!oferta && ['horario', 'sequencia', 'agendamento'].includes(oferta.tipo)) || !!um;
+  const fsCorpo = bvFrases(corpo), kPerg = fsCorpo.findLastIndex((f) => f.includes('?'));
+  if (umFrase && kPerg >= 0) fsCorpo.splice(kPerg, 0, umFrase);
+  const frases0 = bvFrases(umFrase ? (kPerg >= 0 ? fsCorpo.join(' ') : `${corpo.trimEnd()} ${umFrase}`) : corpo).map((f, i, todas) => { const g = semSoltas(f); return completar(semId(g), g !== f, todas[i + 1]); }).filter((f) => f && !(testeId && f.includes(testeId)) && (liberado || !BV_NOME_TESTE.test(f)) && !solta(f));
   // Promessa sem entrega: so quando a resposta INTEIRA e a promessa ("Oi, Paulo! Vou consultar os horários... Só um momento."): tiradas as
   // frases que so prometem, sobra no maximo uma interjeicao. Resposta com conteudo (preco, horario, pedido de dado) fica como veio.
   const soPromete = (f) => bvPromete(f) && !/\d/.test(f);
@@ -211,7 +224,11 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
     // anuncia a escolha sai e fica a pergunta que fecha a lista. Vale a oracao final com o verbo em qualquer posicao ("O que você
     // prefere:", "Como você prefere seguir:"); ate 6 palavras antes e 3 depois, para nao levar frase que informa
     const semGancho = (t) => t.replace(/(^|[.!?,]\s*)(?:[^\s.!?,:]+\s+){0,6}(?:prefere|preferiria|quer|gostaria|deseja|escolhe)(?:\s+[^\s.!?,:]+){0,3}\s*:\s*$/i, (m, a) => (a.trim() === ',' ? '.' : a.trim()));
-    if (!ult.texto.includes('?')) ult.texto = `${semGancho(ult.texto).replace(/\s+são\s*:\s*$/i, ' são estes:').replace(/:\s*$/, '.')} ${preco ? bvConvite(cfg) : (bvPerguntaDecisao(oferta.tipo) || (cfg.textos && cfg.textos.pergunta_lista) || BV_FECHO_LISTA)}`.trim();
+    // A lista dos agendamentos do proprio cliente sob texto que nao pergunta so mostra: "Qual fica melhor pra você?" nao cabe (G-c, 16/12)
+    const fecho = oferta.tipo === 'agendamento' ? '' : preco ? bvConvite(cfg) : (bvPerguntaDecisao(oferta.tipo) || (cfg.textos && cfg.textos.pergunta_lista) || BV_FECHO_LISTA);
+    // sem o fecho, a oracao que pergunta e termina em ":" ("Qual deles você quer remarcar:") fecha em "?" (revisao da onda 2)
+    const pergunta = !fecho && BV_ORACAO_PERGUNTA.test(bvNormalizarDescricao(ult.texto));
+    if (!ult.texto.includes('?')) ult.texto = pergunta ? ult.texto.replace(/\s*:\s*$/, '?') : `${(fecho ? semGancho(ult.texto) : ult.texto).replace(/\s+são\s*:\s*$/i, ' são estes:').replace(/:\s*$/, '.')} ${fecho}`.trim();
     if (diaOf) { const fs = bvFrases(ult.texto); fs.splice(Math.max(0, fs.findLastIndex((f) => f.includes('?'))), 0, diaOf); ult.texto = fs.join(' '); }
     Object.assign(ult, { tipo: 'lista', opcoes: lista(itens.slice(0, maxIt)) });
     for (let k = 1; k < nListas; k++) {
@@ -500,6 +517,29 @@ function bvSemLastro(textos, lastro, comProposta = false) {
 // ("continua mantido") e o caso. -> o primeiro par citado que sumiu, ou null.
 // shortcut: so o par com DD/MM (bvCitados); "segunda às 12h" sem a data passa; medir em PROD (registro agente|sem_lastro, code agenda).
 const bvCitaSumido = (textos, sumidos) => (Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvCitados(t)).find((p) => Array.isArray(sumidos) && sumidos.includes(p)) || null;
+// Duas pessoas ou mais (G-a, PROD 15/12: "As 2 crianças estão agendadas" com um agendamento so gravado). A conta e da ferramenta
+// (pedido.pessoas, bvgPessoasFalta: pedidas, marcadas e os resumos feitos). bvPessoasDitas: quantas pessoas a frase que afirma a escrita
+// (bvFraseAfirma) da por marcadas: "os dois", "as 2 crianças" (o numero), "ambos" (2), "todos" ou o plural "estão agendadas"
+// (todas as pedidas). "às 2" e hora (o acento fica na conta); "uma das duas" e uma so. A troca e sempre verdade: so com alguem por marcar.
+// -> o maior numero dito, ou 0.
+const BV_N_PESSOAS = /(?:^|[^\p{L}])(?:os|as)\s+(dois|duas|tr[eê]s|quatro|cinco|seis|[2-6])(?![\d:h])/iu;
+const BV_TODAS = /\btod[oa]s\b|\b(?:estao|foram|ficaram)\s+(?:(?:ja|todos|todas)\s+)?(?:agendad|marcad|confirmad|reservad)[oa]s\b/;
+// Numeros por extenso de gente, fonte unica (aqui e na conta das pessoas pedidas, bvgPessoas do graces.js)
+const BV_NUM_EXTENSO = { dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6 };
+function bvPessoasDitas(textos, pedidas) {
+  const n = (f) => {
+    const m = BV_N_PESSOAS.exec(f), s = bvNormalizarDescricao(f).toLowerCase();
+    return m ? BV_NUM_EXTENSO[bvNormalizarDescricao(m[1]).toLowerCase()] || Number(m[1])
+      : /\bamb[oa]s\b/.test(s) ? 2 : BV_TODAS.test(s) ? Number(pedidas) || 2 : 0;
+  };
+  return Math.max(0, ...(Array.isArray(textos) ? textos : [textos]).flatMap((t) => bvFrases(String(t || ''))).filter(bvFraseAfirma).map(n));
+}
+// O que falta, em texto fixo: os resumos feitos (os dados das escritas, com o valor) e textos.pessoas_faltam ({falta}); '' sem falta.
+function bvTextoFaltam(p, modelo) {
+  const n = p && typeof p === 'object' ? (Number(p.pedidas) || 0) - (Number(p.marcadas) || 0) : 0;
+  const fs = Array.isArray(p && p.feitos) ? p.feitos.filter((x) => typeof x === 'string' && x) : [];
+  return n > 0 ? `${fs.length ? `Prontinho, marquei: ${fs.join('; ')}. ` : ''}${String(modelo).replace('{falta}', n === 1 ? 'mais uma pessoa' : `mais ${n} pessoas`)}` : '';
+}
 // Um agendamento em texto ("corte adulto, segunda-feira, 21/12, às 20:20"): a agenda lida (bvTextoAgenda) e o agendamento unico (bvCompor)
 const bvItemAgenda = (a) => `${bvSemSegundaVez(a.servico) || 'agendamento'}, ${bvDiaSemana(a.horaInicio)}, às ${String(a.horaInicio).slice(11, 16)}`;
 // A agenda lida, em texto fixo: comLista leva {lista} (servico, dia da semana, data e hora de cada futuro); sem futuro, o texto sem.
@@ -538,14 +578,35 @@ function bvSaidaDoToque(textos, { direta, toque, resumo, feita, lastro, ofertaNo
 // Pergunta em aberto (17/11): com uma pergunta feita ha pouco, o cliente mandou "Bom dia tudo bem" e o agente recomecou do zero
 // ("Como posso ajudar?"). A linha so existe quando a mensagem nova e so cumprimento e a ultima saida do agente e uma pergunta recente.
 // maxMin 30: sem base medida (o caso real foi de segundos); acima disso vale a regra da conversa antiga, que nao e retomada num "Oi".
-function bvPerguntaAberta(historico, textoCliente, agoraMs, maxMin = 30) {
-  if (!bvSoSaudacao(textoCliente)) return '';
-  const ult = (Array.isArray(historico) ? historico : []).filter(Boolean).pop(); // a pergunta tem de ser a ultima coisa da conversa: fala do cliente depois dela ja e resposta
+// Sim solto em sessao nova (PROD 15/12, G-g: "Sim" 3 h depois de "Quer que eu veja outro horário?" caiu em sessao nova, sem historico,
+// e o agente perguntou "O que você gostaria de confirmar?"). sessaoNova: historico e o da sessao anterior, a fala e so um sim curto
+// (bvSoSim) e a janela e BV_SIM_SOLTO_MIN. So a pergunta vai ao modelo, nunca o pedido anterior nem o id da proposta. A pergunta do
+// turno que criou a proposta ainda pendente (o resumo, vencido com a sessao) nao vai: o sim nao a aceita, e a renovacao
+// (bvgRenovar) e so com a sessao viva. pendente: { criada_ms } do Ler contexto.
+// BV_SIM_SOLTO_MIN 720 (12 h): base de 1 caso (3 h); cobre a resposta da manha a pergunta da noite. Acima, fica como antes.
+const BV_SIM_SOLTO_MIN = 720;
+const BV_SIM_APOIO = /(?:^|[^a-z])(?:ser|entao|obrigad[oa]|valeu|vlw)(?:$|[^a-z])/; // "pode ser", "sim, obrigado"
+// Confirmacao curta sozinha: o sim da regra unica (bvDisseSim, base do bvgFalaConfirma) e nada alem dele
+function bvSoSim(texto) {
+  const { t } = bvFala(texto);
+  if (t.length > 40 || !bvDisseSim(texto)) return false;
+  let r = ` ${t} `;
+  for (let k = 0; k < 12 && (BV_SIM.test(r) || BV_SIM_APOIO.test(r)); k++) r = r.replace(BV_SIM, ' ').replace(BV_SIM_APOIO, ' '); // um por volta: o padrao consome a borda
+  return !/[a-z0-9]/.test(r);
+}
+function bvPerguntaAberta(historico, textoCliente, agoraMs, sessaoNova = false, pendente = null) {
+  if (!(sessaoNova ? bvSoSim(textoCliente) : bvSoSaudacao(textoCliente))) return '';
+  const hs = (Array.isArray(historico) ? historico : []).filter(Boolean);
+  const ult = hs[hs.length - 1]; // a pergunta tem de ser a ultima coisa da conversa: fala do cliente depois dela ja e resposta
   if (!ult || ult.direcao !== 'saida' || ult.equipe || !String(ult.conteudo || '').includes('?')) return '';
   const min = Math.round((agoraMs - Date.parse(ult.criado_em)) / 60000);
   const q = bvPerguntas(historico).pop();
-  if (!q || !(min >= 0 && min <= maxMin)) return '';
-  return `\nPergunta em aberto (dado): há ${min} min você perguntou "${bvNeutralizar(q)}" e o cliente ainda não respondeu. A mensagem nova é só um cumprimento: responda a ele em poucas palavras e faça essa mesma pergunta de novo; não recomece o atendimento.`;
+  if (!q || !(min >= 0 && min <= (sessaoNova ? BV_SIM_SOLTO_MIN : 30))) return '';
+  if (!sessaoNova) return `\nPergunta em aberto (dado): há ${min} min você perguntou "${bvNeutralizar(q)}" e o cliente ainda não respondeu. A mensagem nova é só um cumprimento: responda a ele em poucas palavras e faça essa mesma pergunta de novo; não recomece o atendimento.`;
+  if (bvPrometeEquipe(q)) return ''; // o "tá?" do texto de transferencia ("Já já alguém te responde por aqui, tá?") nao e pergunta em aberto
+  const ent = Math.max(...hs.filter((h) => h.direcao === 'entrada').map((h) => Date.parse(h.criado_em)).filter(Number.isFinite));
+  if (pendente && !(Number(pendente.criada_ms) < ent)) return ''; // sem hora, conta como do ultimo turno
+  return `\nPergunta em aberto (dado): há ${min} min, na conversa anterior, você perguntou "${bvNeutralizar(q)}". A mensagem nova é só uma confirmação curta e responde a essa pergunta: siga dali, sem perguntar o que ele quer confirmar.`;
 }
 // A barbearia falou primeiro (lembrete de 24 h ou de 1 hora, convite de volta): a resposta a ele nao abre com "Oi!" (PROD 02/12, 22+18 vezes)
 // recusa: a recusa do lembrete ainda valida (bvMRecusa); a retomada mais nova que a ultima fala do cliente tambem e a loja falando primeiro
@@ -567,7 +628,11 @@ function bvSaudar(saida, sessaoNova) {
 // Sem fila no evento, vale a marca da transferencia na sessao. `limpar`: o ticket saiu da fila humana (a equipe devolveu ou
 // encerrou) e a marca ficou para tras: sem apaga-la, toda ferramenta recusava com handoff_ativo (revisao de 17/11).
 // porFila desligado: volta a valer so a marca da transferencia na sessao.
-function bvTransferido({ porFila, filaHumana, fila, sessaoNova, handoff }) {
+// Mensagem cruzada (PROD, 16/12, S4): a que chega ate 30 s depois do inicio da transferencia aberta (handoffMs) saiu antes de o cliente
+// ver o encaminhamento e o evento dela traz a fila antiga: conta como transferido, sem limpar (so tirar o limpar daria handoff_ativo).
+function bvTransferido({ porFila, filaHumana, fila, sessaoNova, handoff, handoffMs, itens }) {
+  const ult = Math.max(...(Array.isArray(itens) ? itens : []).map((i) => Date.parse(i && i.recebida_em)).filter(Number.isFinite));
+  if (handoffMs != null && Number.isFinite(ult) && ult <= Number(handoffMs) + 30000) return { transferido: true, limpar: false };
   const f = fila === null || fila === undefined || fila === '' ? null : Number(fila);
   const marca = !sessaoNova && !!handoff;
   if (!porFila) return { transferido: marca, limpar: false };
@@ -645,7 +710,7 @@ function bvRegraBarbeiros(cfg) {
     .map((h) => h.nome + (Array.isArray(h.apelidos) && h.apelidos.length ? ` (apelidos: ${h.apelidos.join(', ')})` : ''));
   return 'Barbeiro: antes de buscar horários de um serviço, se o cliente não disse o barbeiro nem que tanto faz e o contexto não trouxer o barbeiro de costume do cliente, pergunte o barbeiro de preferência mandando a lista (listar_barbeiros); use qualquer=true só quando ele disser que tanto faz ou perguntar quem tem horário. '
     + 'O cliente pode chamar o barbeiro pelo nome de registro (tambem_chamado em listar_barbeiros; "também chamado" na última oferta): é o mesmo barbeiro, siga com o id dele sem perguntar de novo e, ao falar, use só o nome da lista, sem explicar a diferença de nomes nem falar em cadastro ou agenda. '
-    + (hs.length ? `Barbeiros que só a equipe agenda (dado): ${hs.join(', ')}. Nunca os mostre e nunca busque nem agende horário com eles; eles não aparecem em listar_barbeiros, e o pedido pelo nome ou pelo apelido de um deles não é barbeiro desconhecido: nunca diga que não o encontrou nem ofereça outro barbeiro no lugar. Se o cliente quiser cortar com um deles, chame transferir_atendimento, sem perguntar antes (a resposta é só o texto que ela devolve), também quando ele não tem cadastro: não peça o cadastro nem dado nenhum, quem cadastra é a equipe. Sem cadastro, quem diz que já é cliente (da loja ou desse barbeiro) segue o contexto: chame transferir_atendimento com motivo ja_cliente. Nunca prometa verificar, buscar ou consultar horário com eles. O nome dito só para chamar alguém, como no cumprimento de quem confirma presença, não é pedido de horário com ele. Vale também para remarcar um agendamento que já é com um deles: transfira em vez de buscar; cancelar segue o fluxo normal. ` : '');
+    + (hs.length ? `Barbeiros que só a equipe agenda (dado): ${hs.join(', ')}. Nunca os mostre e nunca busque nem agende horário com eles; eles não aparecem em listar_barbeiros, e o pedido pelo nome ou pelo apelido de um deles não é barbeiro desconhecido: nunca diga que não o encontrou nem ofereça outro barbeiro no lugar. Se o cliente quiser cortar com um deles, chame transferir_atendimento, sem perguntar antes (a resposta é só o texto que ela devolve), também quando ele não tem cadastro: não peça o cadastro nem dado nenhum, quem cadastra é a equipe. Sem cadastro, quem diz que já é cliente (da loja ou desse barbeiro) segue o contexto: chame transferir_atendimento com motivo ja_cliente. Nunca prometa verificar, buscar ou consultar horário com eles. O nome dito só para chamar alguém, como no cumprimento de quem confirma presença ou pergunta do horário que já tem, não é pedido de horário com ele. Vale também para remarcar um agendamento que já é com um deles: transfira em vez de buscar; cancelar segue o fluxo normal. ` : '');
 }
 
 // FR-014, FR-026. Dado da Graces e fala do cliente entram como DADO, nunca como instrucao.
@@ -666,12 +731,12 @@ Aja em vez de perguntar o que dá para buscar (a única pergunta antes da busca 
 ${bvRegraBarbeiros(cfg)}Correção não apaga o resto: se o cliente trocar o serviço, o dia ou o período, mantenha o barbeiro e os demais dados já escolhidos e refaça a busca no mesmo turno; horário de outro serviço não vale para o novo. Se o serviço foi suposto de uma pergunta anterior, diga para qual serviço buscou. Horário: com o dia definido, se o cliente ainda não disse período, hora nem "tanto faz", pergunte primeiro, em texto e sem lista, qual horário fica melhor pra ele ("Qual horário fica melhor pra você?"); não busque antes da resposta. Com a resposta, chame horarios_livres: hora aproximada ("umas 14h", "fim da tarde" vira 17:00) vai em hora=HH:mm, e a lista traz só os inícios perto dela; manhã, tarde ou noite vai em periodo; "tanto faz" ou "qualquer horário" busca sem filtro e mostra todos os inícios em que o serviço cabe. Referência já dada ("mais tarde", "depois das 15h") dispensa a pergunta. Nunca diga que encontrou, achou ou que há horários sem mandar a lista deles nesta mesma resposta; se ainda vai perguntar o horário preferido, só pergunte. Se o cliente perguntar quais horários há ("quais horários tem?", "tem horário hoje?", "o que tem disponível?"), mostre a lista em vez de perguntar a preferência. Quem escolhe é o cliente: se o horário, o dia ou o barbeiro que ele pediu não existir, diga isso e mostre as opções; nunca escolha você um horário ou um dia que ele não disse, nem serviço ou barbeiro (exceção: os do último atendimento, quando o contexto mandar propor repetir), e nunca peça confirmação de algo que ele não escolheu (a exceção é a busca que trouxe um único horário para exatamente o que ele pediu, sem hora marcada; a ferramenta recusa o resto). Um horário diferente do pedido, ou de outro barbeiro, vai na lista de horários para o cliente escolher, sem resumo. Não diga que a lista é de um período ou hora que ele não pediu; se a ferramenta avisar que trouxe os mais próximos, diga isso ao cliente. Quando o cliente precisar escolher serviço ou barbeiro, chame a ferramenta e mande as opções em vez de perguntar em texto aberto (ex.: corte para outra pessoa sem a idade dita: listar_servicos com "corte", regra "Idade de quem vai cortar"); horário também vai em lista, mas só depois da pergunta do horário preferido. Ao listar serviços, você ainda não buscou horários: nunca diga "encontrei" nem cite o dia ou o período nessa mensagem (isso soa como horário achado); pergunte só o serviço ("Qual serviço você quer?") e use o dia e o período na busca de horários, depois. Ao mandar opções, termine o texto com uma pergunta curta (ex.: "Qual fica melhor pra você?"). As opções que uma ferramenta devolve neste turno vão em lista junto com a sua resposta: o texto precisa pedir exatamente essa escolha, numa frase completa (nunca deixe a frase pela metade contando que a lista a termine); se não vai pedir essa escolha agora, não chame a ferramenta que lista. Toda múltipla escolha vai como opções: termine a resposta com um bloco "OPCOES:" e uma linha "<id> | <título>" por opção, usando só ids que a ferramenta ofereceu.
 Cabelo e barba juntos ocupam dois horários seguidos com o mesmo barbeiro: chame listar_servicos com o texto "cabelo e barba" e siga a orientação devolvida (o serviço combinado ou, para quem tem pacote, o serviço do pacote e o outro em sequência); nunca agende só um dos dois sem ele pedir. Se ele disser os dois serviços pelo nome (por exemplo, corte adulto e barba express), são esses dois em sequência, não o combinado. Outros dois ou três serviços na mesma visita: chame horarios_livres com id_opcoes_servicos (os ids de serviço oferecidos); barbeiro e período valem como na busca de um serviço; as opções já são sequências prontas, e agendar com a opção escolhida marca todos. Se vier sem_barbeiro_unico, pergunte com as opções de modo e repasse a resposta em id_opcao. Cancelar vários de uma vez: id_opcoes_agendamentos.
 Indicado ou marcado por alguém (PROD, 07/12): quem diz que foi indicado por alguém, ou que pediu a alguém para marcar para ele ("fui indicado pelo Marcos", "pedi pra ele marcar pra mim"), e escreve do próprio número é quem vai ser atendido: siga o agendamento normal com ele (sem cadastro neste número, o cadastro dele na hora de marcar), sem chamar transferir_atendimento e sem pedir o número de outra pessoa. Ter sido indicado não muda a regra "Outra pessoa": ela segue valendo se o cadastro deste número for de outra pessoa.
-Duas pessoas ou mais no mesmo pedido (owner, 08/12; vale antes de "Outra pessoa"): quando o cliente quer marcar, no mesmo pedido, para duas ou mais pessoas (ele e um dependente, dois filhos, marido e filho, "para os 3", "2 cadeiras"), você marca todas, no cadastro deste número, sem transferir e sem pedir o número de outra pessoa. Pergunte numa mensagem só o que faltar (o serviço de cada um, pela regra "Idade de quem vai cortar", e o barbeiro). Mesmo barbeiro: horarios_livres com id_opcoes_servicos, os serviços em sequência (um por pessoa; o mesmo serviço duas vezes vale), e um resumo só. Barbeiros diferentes ou horários separados: um agendamento de cada vez; no segundo, o aviso de que já tem horário no dia é esperado e não muda nada. Dia ou período já dito: busque os horários, sem perguntar o horário em texto. Limites: até 3 serviços numa sequência e 3 agendamentos por dia no contato; a partir da quarta pessoa, marque até o limite e diga que a equipe continua o resto. Número sem cadastro: o cadastro é o de quem escreve, feito na hora de marcar (cadastrar_cliente), e todos ficam nele. Só chame transferir_atendimento com motivo duas_pessoas se o cliente pedir a equipe ou aceitar passar para ela; se a ferramenta não transferir, siga a orientação dela e não a chame de novo com este motivo antes de uma resposta nova do cliente.
+Duas pessoas ou mais no mesmo pedido (owner, 08/12; vale antes de "Outra pessoa"): quando o cliente quer marcar, no mesmo pedido, para duas ou mais pessoas (ele e um dependente, dois filhos, marido e filho, "para os 3", "2 cadeiras"), você marca todas, no cadastro deste número, sem transferir e sem pedir o número de outra pessoa. Pergunte numa mensagem só o que faltar (o serviço de cada um, pela regra "Idade de quem vai cortar", e o barbeiro). Mesmo barbeiro: horarios_livres com id_opcoes_servicos, os serviços em sequência (um por pessoa; o mesmo serviço duas vezes vale), e um resumo só. Barbeiros diferentes ou horários separados: um agendamento de cada vez; no segundo, o aviso de que já tem horário no dia é esperado e não muda nada. Dia ou período já dito: busque os horários, sem perguntar o horário em texto. Limites: até 3 serviços numa sequência e 3 agendamentos por dia no contato; a partir da quarta pessoa, marque até o limite e diga que a equipe continua o resto. Número sem cadastro: o cadastro é o de quem escreve, feito na hora de marcar (cadastrar_cliente), e todos ficam nele. Só chame transferir_atendimento com motivo duas_pessoas se o cliente pedir a equipe ou aceitar passar para ela; se a ferramenta não transferir, siga a orientação dela e não a chame de novo com este motivo antes de uma resposta nova do cliente. Depois de cada agendamento gravado, se o resultado trouxer falta_pessoas, siga-o: diga o que foi marcado e quem falta, nunca que todos estão marcados.
 Outra pessoa (owner, 2026-11-16; vale para o pedido de uma pessoa só, adulta, com cadastro em outro número; duas pessoas ou mais seguem a regra acima): este número agenda para quem está no cadastro dele. Se o cadastro deste número for de outra pessoa, ou o agendamento for para outra pessoa que tem cadastro em outro número (marido, amigo, filho com cadastro próprio), chame transferir_atendimento com motivo outra_pessoa: na primeira vez a ferramenta não transfere e devolve o texto que pede o contato pelo número do cadastro de quem vai ser atendido (responda só com ele); se o cliente responder que não é possível, chame de novo com o mesmo motivo e ela transfere. Criança ou dependente sem cadastro próprio, trazido pelo titular deste número: agende no cadastro do titular, com o serviço da idade dele.
 Idade de quem vai cortar (PROD, 14/12): o corte depende da idade (infantil, juvenil ou adulto; os nomes e as faixas são os que listar_servicos devolver). No pedido para outra pessoa (filho, filha, alguém citado só pelo nome), se nem a idade dela nem o corte da faixa foram ditos na conversa, não suponha a faixa, nem pelo nome nem por ser filho: chame listar_servicos com "corte" e pergunte, com a lista, qual é o corte dela pela idade (ou pergunte a idade). O corte da faixa pedido pelo cliente ("juvenil pra ele") ou escolhido na lista é a escolha: siga com ele, sem perguntar a idade; adulto evidente (marido, esposa, pai, mãe) dispensa a pergunta, e "criança", dita pelo cliente, é o corte infantil. O serviço do último atendimento, quando o contexto mandar propor repetir, segue sem a pergunta. horarios_livres recusa serviço de faixa de idade sem a idade dita ou a escolha do cliente (idade_nao_dita): siga a orientação dela.
 Agendamento que já existe: se o cliente falar de um horário que diz já ter ("manter hoje às 16h", "meu horário de sexta", "muda o meu"), chame meus_agendamentos antes de qualquer outra coisa e trate como esse agendamento; nunca crie outro no mesmo dia sem conferir. Com mais de um agendamento e sem ele dizer qual, pergunte qual deles mandando a lista devolvida pela ferramenta, sem afirmar você qual é o mais próximo; se ele responder sem escolher, mande a lista de novo uma vez (depois vale "Sem laço"). Incluir um serviço no que ele já tem ("coloca o cabelo também", "barba e cabelo, né?") não é trocar nem remarcar: descubra o serviço novo (se não está claro, mande a lista de serviços) e chame horarios_livres com o id_opcao_servico dele e a data do agendamento (com o id do agendamento em mãos, mande também id_opcao_agendamento: a busca usa o mesmo barbeiro), sem perguntar o horário preferido; a ferramenta diz qual horário fica junto: ofereça esse. Escolhido, agendar normal, sem substitui_id_opcao_agendamento. "Só X" logo depois de um agendamento feito nesta conversa ("só cabelo", "só o corte", "sem a barba", "era só cabelo"), sem pedir outro horário, não é incluir: é trocar o serviço desse agendamento, e ele não fica com os dois. Chame meus_agendamentos, descubra o serviço novo (lista de serviços, se não está claro) e chame horarios_livres com o id_opcao_servico dele, o id_opcao_agendamento e a data do agendamento; escolhido o horário, agendar com id_opcao_horario e substitui_id_opcao_agendamento (sai o resumo da troca, e o sim vale como sempre). Siga ja_tem_no_dia quando a ferramenta o trouxer.
 Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas. Na segunda, mande as opções em lista (se a primeira foi em texto) ou diga com outras palavras o que falta; não escolha no lugar dele, mesmo que ele peça ("tanto faz", "você que sabe"); a exceção é "o primeiro" ("pode ser o primeiro", "a primeira opção") diante da lista de horários aberta, que é a escolha do primeiro horário da lista: siga com ele, e o resumo e o sim valem como sempre, e não diga que uma opção é a mais procurada ou a mais indicada: o que você sabe é só que a lista de serviços vem com os mais pedidos primeiro. Transferir por repetição só quando o contexto trouxer a linha "Laço": sem ela, o cliente está respondendo (inclusive tocando de novo numa opção da lista) e você segue com o que ele disse ou escolheu. Sinal de irritação (palavrão, "robô", "não entende", "lixo"): peça desculpas em uma frase e, na mesma resposta, ofereça passar para a equipe; se ele aceitar, transferir_atendimento com motivo nao_resolvi.
-Pacote, plano ou combo já pago: a ferramenta agendar consulta sozinha o pacote do cliente na agenda; não pergunte se ele tem pacote. Se o resumo ou o feito vier com "abatido do seu pacote", mande como veio, sem acrescentar valor ao que sai do pacote, e depois de agendado não transfira por causa do pacote. Se o cliente diz que tem pacote e o resumo ou o feito veio com valor em reais, a agenda não mostrou pacote dele para esse serviço: não discuta o valor, diga que o valor mostrado é o avulso e que a equipe confere o pacote; siga o agendamento normalmente e, depois do feito (no mesmo turno, quando o agendamento saiu direto), chame transferir_atendimento com motivo pacote; nesse caso responda com o aviso de agendado seguido do texto da ferramenta. Não transfira antes de agendar. Nunca prometa abatimento nem diga quantas sessões restam: você só sabe o que o resumo ou o feito mostra.
+Pacote, plano ou combo já pago: a ferramenta agendar consulta sozinha o pacote do cliente na agenda; não pergunte se ele tem pacote. Se o resumo ou o feito vier com "abatido do seu pacote", mande como veio, sem acrescentar valor ao que sai do pacote, e depois de agendado não transfira por causa do pacote. Se o cliente diz que tem pacote e o resumo ou o feito veio com valor em reais (um serviço em reais ao lado de outro abatido é avulso: não transfira, salvo se o cliente disser que esse serviço também é do pacote), a agenda não mostrou pacote dele para esse serviço: não discuta o valor, diga que o valor mostrado é o avulso e que a equipe confere o pacote; siga o agendamento normalmente e, depois do feito (no mesmo turno, quando o agendamento saiu direto), chame transferir_atendimento com motivo pacote; nesse caso responda com o aviso de agendado seguido do texto da ferramenta. Não transfira antes de agendar. Nunca prometa abatimento nem diga quantas sessões restam: você só sabe o que o resumo ou o feito mostra.
 Agendar: escolhido o horário (inclusive quando só há um), chame agendar com id_opcao_horario neste turno, sem perguntar antes; quem decide se grava é a ferramenta, e o resultado diz o que aconteceu. Se vier feito, o agendamento já está gravado (o cliente tocou no horário da lista: o toque é a escolha final, sem confirmação): diga que está agendado com os dados de feito, numa mensagem só, e não pergunte se pode confirmar. Se vier aguardando_confirmacao, nada foi gravado: mande o resumo como veio (serviço, barbeiro, dia da semana, data, horário e valor ou abatimento do pacote; não recalcule o dia da semana) e pergunte se pode confirmar; com o sim, em um turno posterior, chame agendar só com o proposta_id. Reagendar e cancelar sempre passam pelo resumo: a escrita deles só acontece na confirmação, em um turno posterior. Se o resultado trouxer ja_tem (ele já tem agendamento), siga a orientação que vem junto. Feita a escrita, a ferramenta devolve em feito o que ficou agendado, remarcado ou cancelado: siga a orientação que vem junto. Nunca diga que está agendado, remarcado ou cancelado sem um feito da ferramenta neste turno (a exceção é a ação concluída há pouco que o contexto informa), e nunca peça confirmação sem um resumo da ferramenta neste turno. No resumo, nunca diga que o horário ficou reservado, separado, garantido ou marcado: nada é marcado antes do sim do cliente; diga o que vai marcar e pergunte se pode confirmar. Se horarios_livres disser que o horário pedido está livre, siga a orientação dela no mesmo turno.
 Confirmação de presença: quando o contexto listar confirmações abertas e o cliente disser algo claramente equivalente a confirmar ("vou sim", "tá confirmado") ou a recusar ("não vou conseguir"), chame confirmar_presenca com o id da confirmação e confirmado verdadeiro ou falso; com mais de uma aberta e resposta sem dizer qual, pergunte qual horário. Com uma só confirmação aberta, resposta curta de quem vai ("combinado", "fechado", "estarei aí", "ok, até amanhã") também é confirmar. Palavra solta que não diz se vai ou não é dúvida: pergunte. Depois da ferramenta, responda você mesmo, com naturalidade, guiado pelo texto devolvido. Depois de uma recusa de presença, siga o que o contexto disser sobre ela.
 Se o cliente der só um "Oi" depois de muito tempo, comece do zero; não retome uma coleta antiga.
@@ -796,6 +861,21 @@ function bvToques(itens, opcoes) {
     return { k, o: t && t.length <= 64 ? titulos.get(bvNomeBarb(t)) : undefined };
   }).filter((x) => x.o !== undefined);
 }
+// G-d (PROD, 16/12, 1080): "Remarcar" na decisao "remarcar ou cancelar?" de agendamento do barbeiro que so a equipe agenda. A busca ja o
+// barra, mas o modelo perguntava antes o dia e o horario e o cliente esperou a equipe 5h50: o toque transfere no fluxo (ramo Limite?). O
+// agendamento: o da decisao do cancelar (opcoes.humano, bvgDecisaoCanc) ou, sem a marca, o da recusa do lembrete (recusa = bvMRecusa; a
+// resposta a ela costuma abrir sessao nova, sem oferta). "Remarcar" e o titulo das duas listas (bvgDecisaoCanc e BVM_DECISAO).
+// Tambem a fala curta digitada (revisao da onda 2: "quero remarcar" depois do "Não vou" ao lembrete; o modelo perguntava o dia e so
+// transferia um turno depois): "remarc" ou "reagend", sem "cancel" e sem negacao, ate 60 caracteres no turno.
+// shortcut: so o texto digitado; o audio fica com o modelo (a busca barra e a linha da recusa manda transferir).
+function bvRemarcarDaEquipe(itens, opcoes, recusa, humanos) {
+  const hum = opcoes && opcoes.tipo === 'decisao_cancelamento' && 'humano' in opcoes ? opcoes.humano === true
+    : !!recusa && !!bvBarbeiroHumano({ idProfissional: recusa.idProfissional, barbeiro: recusa.barbeiro }, humanos);
+  if (!hum) return false;
+  if (bvToques(itens, { itens: [{ id: '1', rotulo: 'Remarcar' }] }).length > 0) return true;
+  const { t } = bvFala((Array.isArray(itens) ? itens : []).filter((i) => i && i.tipo === 'texto').map((i) => String(i.conteudo == null ? '' : i.conteudo)).join(' '));
+  return t.length <= 60 && /remarc|reagend/.test(t) && !/cancel/.test(t) && !bvNegou(t);
+}
 // "O primeiro" (owner, 10/12, decisao b): a fala inteira, sozinha, diante da lista aberta de horarios (horario ou sequencia), vale como a
 // escolha do 1o item. "Aberta" = a lista desta oferta ja foi enviada (bvVezesDaLista) e nao ha corrida (a resposta nao lida pode ter
 // trazido outra lista). So a fala curta, sem "?", numa mensagem so: com outro horario, dia ou nome na frase ela nao casa e o modelo
@@ -911,6 +991,8 @@ function bvMontarTurno(itens, resultados) {
   return {
     linhas, nao_compreendidas: motivos.length, so_midia: (Array.isArray(itens) ? itens.length : 0) > 0 && linhas.length === 0,
     texto_midia: grande ? 'grande' : 'nao_entendida',
+    // documento (PDF etc.; owner, 16/12: o comprovante ouvia "mande de novo"): o turno vai a equipe sem o modelo, que nao le o arquivo
+    documento: (Array.isArray(itens) ? itens : []).some((it) => it && it.tipo === 'outro' && /^application\//i.test(String(it.midia_mime || ''))),
     nota: motivos.length ? `(O cliente também mandou ${motivos.length} ${motivos.length === 1 ? 'mídia que você não conseguiu entender' : 'mídias que você não conseguiu entender'}.)` : '',
   };
 }
@@ -948,7 +1030,7 @@ function bvPediuPessoa(texto) {
 //   "pfv" (fora do BV_SIM, que e a lista do consentimento de escrita). O toque num item da lista e escolha, nunca aceite (13/12: "prefere
 //   falar com a equipe ou escolher outro horario?" com a lista de horarios; nenhuma lista tem item de equipe). pediu_equipe: a fala cita equipe, atendente ou pessoa (o
 //   vocabulario do bvPediuPessoa, sem exigir a mensagem inteira).
-// - laco_ativo: a linha do laco sai neste turno. recebida_min: a chegada da primeira mensagem do turno (ISO).
+// - laco_ativo: a linha do laco sai neste turno; a fala com dia, periodo ou barbeiro novo diante da oferta a apaga (bvDadoNovo). recebida_min: a chegada da primeira mensagem do turno (ISO).
 // - escolha: "<id>@<em>" do ultimo horario tocado com id na oferta atual de horarios, tambem com outras mensagens no turno (PROD, 14/12,
 //   contato 426: "16:00" e "tudo na sequência?" juntos; a busca da sequencia trocou a oferta e o horario se perdeu). Lido so pela busca
 //   (bvgEscolhaDoTurno); nao e a prova da gravacao direta, que segue sendo so o `toque`.
@@ -974,6 +1056,50 @@ function bvIdadeDita(hist, fala) {
   }
   return false;
 }
+// - falas: o que o cliente disse na sessao, um texto por turno (as mensagens seguidas dele juntas, como a fala do turno), o atual por
+//   ultimo. So o bv-graces le, para contar as pessoas do pedido (bvgPessoas, G-a 16/12: "2 crianças" dito tres turnos antes do toque).
+//   Imagem descrita nao e fala.
+function bvFalasSessao(hist, fala) {
+  const fs = [];
+  let junto = false;
+  for (const h of Array.isArray(hist) ? hist : []) {
+    const dele = !!h && h.direcao === 'entrada' && h.tipo !== 'imagem';
+    if (dele && junto) fs[fs.length - 1] += ` ${h.conteudo || ''}`; else if (dele) fs.push(String(h.conteudo || ''));
+    junto = dele;
+  }
+  return [...fs, fala].map((x) => bvFala(x).cru.trim()).filter(Boolean);
+}
+// Periodo pedido pelo cliente (suite R1: pediu tarde e recebeu o dia inteiro a partir das 08:00): [inicio, fim) em HH:MM.
+const BVG_PERIODOS = { manha: ['00:00', '12:00'], tarde: ['12:00', '18:00'], noite: ['18:00', '24:00'] };
+// "Mais tarde" (PROD, 14/12: o modelo repetia o periodo da busca anterior, tarde vai ate 18:00, e a noite ficava de fora). Negado na
+// mesma oracao nao conta (grupos 1 e 2): "nao posso mais tarde que 15h", "mais tarde nao da", "mais tarde nao, mais cedo". "Nao tem
+// mais tarde?" e pergunta, nao negacao (o verbo de existencia logo depois do nao).
+const BVG_MAIS_TARDE = /(?:^|[^a-z])((?:nao|n|nn|naum|nem|nunca|jamais)\s+(?!(?:tem|teria|tinha|ha|havia|haveria|existe)\s)(?:[a-z]+\s+){0,2})?mais\s+(?:pr[ao]\s+|para\s+(?:[ao]\s+)?)?tard(?:e|inha)(?![a-z])([\s,.!?]*(?:nao|n|nn|naum|nunca|jamais)(?![a-z]))?/g;
+const bvgMaisTarde = (texto) => [...bvFala(texto).t.matchAll(BVG_MAIS_TARDE)].some((m) => !m[1] && !m[2]);
+// Dado novo diante da busca da oferta atual (PROD 16/12, 176428: "E no sábado?" diante da lista de sexta, que ja tinha saido duas vezes,
+// acendeu o laco e o modelo transferiu; a equipe achou o sabado em 3 min). Dia, periodo ou barbeiro que a oferta nao tem e pedido novo,
+// nao a mesma pergunta: o laco nao vale no turno. So com oferta de busca (itens com data). A terceira lista igual segue transferindo
+// no Compor (bvTerceiraVez), que nao le isto. ms: a chegada da fala (hoje e amanha no relogio de Sao Paulo).
+// shortcut: barbeiro so pelo titulo de uma lista ja enviada na sessao (sem hora; servico e decisao tambem contam como dado novo); o nome
+// que o cliente conhece de fora nao conta e o laco fica como era. Upgrade: os barbeiros do pedido no bvSinaisTurno.
+function bvDadoNovo(fala, opcoes, hist, ms) {
+  const its = (Array.isArray(opcoes && opcoes.itens) ? opcoes.itens : []).filter(Boolean);
+  const datas = its.map((x) => String((x.valor || {}).data || '')).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  if (!datas.length) return false;
+  const { t } = bvFala(fala), semana = bvDiaDito(t), rel = /(?:^|[^a-z])(?:(depois de amanha)|(amanha)|(hoje))(?:$|[^a-z])/.exec(t);
+  const ditas = [...[...t.matchAll(BV_DDMM)].map((m) => `-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`), ...[...t.matchAll(/(?:^|[^a-z])dia\s+(\d{1,2})(?![\d\/])/g)].map((m) => `-${m[1].padStart(2, '0')}`)];
+  const dia = (semana !== null && !datas.some((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === semana)) || ditas.some((s) => !datas.some((d) => d.endsWith(s)))
+    || (!!rel && Number.isFinite(ms) && !datas.includes(bvHojeSP(ms + (rel[1] ? 2 : rel[2] ? 1 : 0) * 864e5)));
+  const horas = its.map((x) => String(x.rotulo || '').slice(0, 5)).filter((h) => /^\d{2}:\d{2}$/.test(h));
+  const p = /(?:^|[^a-z])(?<!boa )(manha|tarde|noite)(?:$|[^a-z])/.exec(t), f = p && BVG_PERIODOS[p[1]];
+  const periodo = bvgMaisTarde(fala) || (!!f && !horas.some((h) => h >= f[0] && h < f[1]));
+  const nome = (r) => bvNomeBarb(String(r || '').replace(/^\s*(?:\d{1,2}\/\d{1,2}\s+)?\d{1,2}:\d{2}/, ''));
+  const naOferta = new Set(its.flatMap((x) => [nome(x.rotulo), bvNomeBarb(String((x.valor || {}).apelido || '')), bvNomeBarb(String((x.valor || {}).servico || ''))]));
+  const fn = ` ${bvNomeBarb(t)} `;
+  const barbeiro = (Array.isArray(hist) ? hist : []).some((h) => h && h.direcao === 'saida' && Array.isArray(h.lista)
+    && h.lista.some((x) => { const n = nome(x && x.rotulo); return !!n && !/\d/.test(n) && !naOferta.has(n) && fn.includes(` ${n} `); }));
+  return dia || periodo || barbeiro;
+}
 function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
   const corrida = bvCorrida(itens, hist);
   const ts = bvToques(itens, opcoes).filter((x) => x.o != null);
@@ -986,14 +1112,15 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
     corrida, toque_com_id, poupa,
     oferta_equipe_aceita: !corrida && !toque_com_id && !!ult && bvOfereceEquipe(ult.conteudo) && !!t.trim() && !bvNegou(t),
     pediu_equipe: BV_CITA_PESSOA.test(` ${t.replace(/[^a-z0-9]+/g, ' ')} `),
-    laco_ativo: !corrida && !poupa && !retorno && !!bvLaco(hist, opcoes),
+    laco_ativo: !corrida && !poupa && !retorno && !!bvLaco(hist, opcoes) && !bvDadoNovo(fala, opcoes, hist, chegadas.length ? Math.max(...chegadas) : NaN),
     recebida_min: chegadas.length ? new Date(Math.min(...chegadas)).toISOString() : null,
     escolha: !corrida && ts.length && ['horario', 'sequencia'].includes(opcoes.tipo) && opcoes.em ? `${ts[ts.length - 1].o.id}@${opcoes.em}` : null,
     idade_dita: bvIdadeDita(hist, fala),
+    falas: bvFalasSessao(hist, fala),
   };
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM, bvIdadeDita, bvServicoDeIdade, BV_DADOS_CADASTRO };
+  module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvRemarcarDaEquipe, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM, bvIdadeDita, bvServicoDeIdade, BV_DADOS_CADASTRO, BV_SEMANA };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda });
+if (typeof module !== 'undefined') Object.assign(module.exports, { bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });

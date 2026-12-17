@@ -35,7 +35,7 @@ TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.
 def cfg(prefixo, banco, db=2, **extra):
     base = {"redis": {"prefixo": prefixo, "db": db}, "postgres": {"database": banco, "credencial_id": ""},
             "midia": dict(MIDIA), "workflows_sub": {"interpretar_midia": ""},
-            "handoff": {"funcionamento": {"1": ["12:00", "22:00"]}}, "textos": {"midia_nao_entendida": "x", "midia_grande": "y", "encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}, "outro_dia_dias": 6}}
+            "handoff": {"funcionamento": {"1": ["12:00", "22:00"]}, "encerrar_apos_min": 60, "segundo_aviso_min": 180}, "textos": {"midia_nao_entendida": "x", "midia_grande": "y", "encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c", "reaviso_equipe": "{nome} {telefone}", "documento": "d", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}, "outro_dia_dias": 6}}
     return {**base, **extra}
 
 
@@ -106,7 +106,7 @@ class T(unittest.TestCase):
             self.assertIs(c["convite"]["ativo"], True)  # ligado nos dois: em producao nasceu desligado e o owner ligou em 30/11/2026, com o texto aprovado
 
     def test_regras_do_encaminhamento(self):  # transferencia com a loja fechada, 10/12/2026
-        txt = {"encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c"}
+        txt = {"encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c", "documento": "d"}
         def erros(f=None, **t):
             return vr.regras_encaminhar("integracao", {"handoff": {"funcionamento": f if f is not None else {"1": ["12:00", "22:00"], "7": ["08:00", "18:00"]}}, "textos": {**txt, **t}})
         self.assertEqual(erros(), [])
@@ -115,9 +115,28 @@ class T(unittest.TestCase):
         self.assertTrue(vr.regras_encaminhar("producao", {"handoff": {}, "textos": txt}))
         self.assertTrue(erros(encaminhar_fechada="d'agua"))
         self.assertTrue(erros(encaminhar_aberta=""))
+        self.assertTrue(erros(documento="o recibo d'agua"))  # 16/12: o texto do documento vai entre aspas simples no bv-graces
         for ruim in ('diz "oi"', "barra \\ aqui", "duas\nlinhas"):
             self.assertTrue(erros(encaminhar_equipe=ruim), ruim)
         self.assertTrue(vr.regras_encaminhar("producao", {"handoff": {"funcionamento": {"1": ["08:00", "22:00"]}}, "textos": {"encaminhar_equipe": "a"}}))
+
+    def test_regras_do_segundo_aviso(self):  # segundo aviso do vigia ao barbeiro da equipe ja reavisado, 16/12/2026
+        TXT = {"reaviso_equipe": "Lembrete: {nome} ({telefone}) sem resposta."}
+        def erros(v, prazo=60, txt=TXT):
+            return vr.regras_segundo_aviso("integracao", {"handoff": {"segundo_aviso_min": v, "encerrar_apos_min": prazo}, "textos": txt})
+        for bom in (61, 180, 1440):
+            self.assertEqual(erros(bom), [])
+        for ruim in (60, 30, 1441, "180", 180.5, True, None):
+            self.assertIn("handoff.segundo_aviso_min", "\n".join(erros(ruim)), ruim)
+        self.assertTrue(vr.regras_segundo_aviso("producao", {"handoff": {}}))
+        for ruim in ({}, {"reaviso_equipe": ""}, {"reaviso_equipe": "Lembrete: {nome} sem resposta."}, {"reaviso_equipe": "Lembrete: {telefone}"},
+                     {"reaviso_equipe": 'diz "oi" {nome} {telefone}'}, {"reaviso_equipe": "d'agua {nome} {telefone}"}, {"reaviso_equipe": "duas\nlinhas {nome} {telefone}"}):
+            self.assertIn("textos.reaviso_equipe", "\n".join(erros(180, txt=ruim)), ruim)
+        for amb in ("integracao", "producao"):  # a chave existe e vale 180 nos dois ambientes
+            c = json.load(open(os.path.join(RAIZ, "config", "ambientes", amb + ".json"), encoding="utf-8"))
+            self.assertEqual(c["handoff"]["segundo_aviso_min"], 180)
+            self.assertNotEqual(c["textos"]["reaviso_equipe"], c["textos"]["aviso_equipe"])  # o reaviso diz que o cliente segue sem resposta
+            self.assertEqual(vr.regras_segundo_aviso(amb, c), [])
 
     def test_regras_do_habitual(self):  # barbeiro habitual pelos ultimos atendimentos, 26/11/2026
         def erros(v):

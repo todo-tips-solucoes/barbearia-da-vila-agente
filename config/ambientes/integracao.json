@@ -214,9 +214,11 @@
     "modo_diferentes": "Vou marcar cada serviço com um barbeiro diferente, no melhor horário de cada um.",
     "modo_separados": "Vou marcar cada serviço separado, em horários independentes.",
     "aviso_equipe": "Aviso automático, não precisa responder. Atendimento passado para a equipe pelo agente. Cliente: {nome}. WhatsApp: {telefone}",
+    "reaviso_equipe": "Lembrete automático: o cliente {nome} ({telefone}) foi passado à equipe e ainda está sem resposta.",
     "encaminhar_equipe": "Vou passar você para a equipe da barbearia, que resolve isso direitinho.",
     "encaminhar_aberta": "Já já alguém te responde por aqui, tá?",
     "encaminhar_fechada": "A equipe te responde assim que a loja abrir.",
+    "documento": "Recebi seu documento e já vou passar pra equipe conferir.",
     "confirmacao": "Oi! Passando pra confirmar seu horário: {servico} com {barbeiro}, {dia} às {hora}. Você consegue vir?",
     "lembrete": "Oi! Só lembrando que hoje, às {hora}, tem {servico} com {barbeiro} aqui na Barbearia da Vila. Te esperamos!",
     "pos": "Oi! Obrigado por ter vindo hoje. Espero que tenha gostado do {servico} com {barbeiro}. Se quiser marcar o próximo ou deixar um recado, é só me chamar por aqui.",
@@ -236,7 +238,8 @@
     "confirmacao_desatualizada_atual": "Esse lembrete ficou desatualizado. O que está marcado no seu cadastro agora: {lista}. Se quiser mudar alguma coisa, é só me falar.",
     "confirmacao_desatualizada_sem": "Esse lembrete ficou desatualizado e não encontrei horário marcado no seu cadastro. Quer que eu veja um horário pra você?",
     "sem_entrega": "Não consegui consultar agora. Pode me mandar de novo o que você precisa?",
-    "toque_sem_escrita": "Não consegui concluir esse agendamento agora. Pode tocar de novo no horário?"
+    "toque_sem_escrita": "Não consegui concluir esse agendamento agora. Pode tocar de novo no horário?",
+    "pessoas_faltam": "Agora falta marcar {falta}. Quer que eu veja os horários?"
   },
   "loja": {
     "endereco": "Av. Mascote, 867 - Vila Mascote, São Paulo SP, CEP 04363-000",
@@ -251,10 +254,11 @@
   },
   "handoff": {
     "setor_id": 78,
-    "funcionamento": {"1": ["12:00", "22:00"], "2": ["08:00", "22:00"], "3": ["08:00", "22:00"], "4": ["08:00", "22:00"], "5": ["08:00", "22:00"], "6": ["08:00", "22:00"], "7": ["08:00", "18:00"]},
+    "funcionamento": {"1": ["12:00", "21:00"], "2": ["09:20", "21:00"], "3": ["09:20", "21:00"], "4": ["09:20", "21:00"], "5": ["09:20", "21:00"], "6": ["09:20", "19:00"], "7": ["09:20", "15:00"]},
     "whatsapp_id": "160",
     "encerrar_ativo": false,
     "encerrar_apos_min": 60,
+    "segundo_aviso_min": 180,
     "encerrar_so_respondido": false,
     "silencio_por_fila": true,
     "silencio_por_mensagem": true,

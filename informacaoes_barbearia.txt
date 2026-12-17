@@ -9,16 +9,12 @@ Telefone/WhatsApp (11-97126-5299)
 
 Horário de funcionamento 
 
-Segunda 12:00 às 22:00
-Terça a sexta 8:00 às 22:00
-Sábado 8:00 às 19:30
-Domingo 8:00 às 16:00
+Segunda 12:00 às 21:00
+Terça a sexta 9:20 às 21:00
+Sábado 9:20 às 19:00
+Domingo 9:20 às 15:00
 
-(Corrigido em 2026-10-06 por decisão do operador: vale o horário cadastrado na
-Graces, lido por GET /agenda/configuracao em 2026-10-02 — ver
-docs/pendencias-operacionais.md §19. Texto anterior, substituído:
-Segunda 12:00 as 20:00 / Terça a sexta 9:00 as 21:00 / Sabado 9:00 as 19:00 /
-Domingo 9:00 as 15:00.)
+Fixo por decisão do owner em 16/12/2026 (config `handoff.funcionamento`); para agendar vale a grade da Graces.
 
 E-mail: contato@barbeariadavila.com.br
  

@@ -252,6 +252,15 @@ console.log('mensagens.test.js (decisao) ok');
   assert.equal(E([row({ futuro: false })], { mensagem_id: '3' }, cfg2).code, 'desatualizada');
   assert.equal(E([row({ resposta: 'confirmada' })], { mensagem_id: '3' }, cfg2).code, 'repetida');
   assert.equal(E([row({ id_profissional: 'real' })], { mensagem_id: '3' }, cfg2).code, 'fora_do_teste');
+  // 16/12: envio incerto (HTTP 0) cuja lista chegou. O toque com id prova a entrega e vale (confirmar ou recusar); titulo e sim digitado
+  // nao provam e seguem desatualizada. Incerta encerrada pela remarcacao (motivo trocado), passada ou outra falha de envio: desatualizada.
+  const incerta = row({ situacao: 'falhou', motivo: 'incerto' });
+  assert.deepEqual([E([incerta], { mensagem_id: '3', confirmado: true }, cfg2).acao, E([incerta], { mensagem_id: '3', confirmado: false }, cfg2).acao], ['claim', 'claim']);
+  assert.equal(E([incerta], sim, cfg2).code, 'desatualizada');
+  assert.equal(E([incerta], { ...sim, digitado: true }, cfg2).code, 'desatualizada');
+  for (const o of [{ motivo: 'reagendada' }, { motivo: 'recusada_canal' }, { futuro: false }, { id_profissional: 'real' }]) {
+    assert.notEqual(E([{ ...incerta, ...o }], { mensagem_id: '3', confirmado: true }, cfg2).acao, 'claim', JSON.stringify(o));
+  }
   // Graces
   // 200 com sucesso:false (08/12) nao confirma nem recusa nada; sem corpo ou com sucesso:true segue como antes
   assert.deepEqual(A(200, 0, true, { sucesso: false }), { code: 'falhou', status: 200 });
@@ -620,6 +629,13 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.match(nova, /sem ela, chame cancelar com id_opcao_agendamento rec e peça só a confirmação/);
   assert.ok(!nova.includes(rec.idAgenda) && !nova.includes('Jayme'));
   assert.match(m.bvMPromptConfirmacoes({ confirmacoes: [], pedido: { confirmacao_recusada: { ...rec, servico: null } } }, Date.now(), 120, String), /agendamento de horário de sábado/);
+  // revisao da onda 2 (16/12): recusa de agendamento do barbeiro que so a equipe agenda: a linha nao manda perguntar o dia, manda transferir
+  const HUM = [{ id: 'b623cd84-6068-4a57-9ce6-2f7d9a37a11e', nome: 'Jayme' }];
+  const doJ = m.bvMPromptConfirmacoes({ confirmacoes: [], pedido: { confirmacao_recusada: { ...rec, idProfissional: HUM[0].id } } }, Date.now(), 120, String, true, HUM);
+  assert.match(doJ, /Remarcar: esse agendamento só a equipe remarca; não pergunte o dia nem busque horário: chame transferir_atendimento com o motivo barbeiro_equipe\./);
+  assert.doesNotMatch(doJ, /pergunte o dia e o horário|Jayme/);
+  assert.match(doJ, /sem ela, chame cancelar com id_opcao_agendamento rec/); // cancelar segue o fluxo normal
+  assert.match(m.bvMPromptConfirmacoes({ confirmacoes: [], pedido: { confirmacao_recusada: { ...rec, idProfissional: 'outro' } } }, Date.now(), 120, String, true, HUM), /Remarcar: pergunte o dia e o horário/);
   // uma regra so para a validade da recusa (a linha acima e o no Sessao do entregar-rajada): 120 min a partir de `em`
   const t0 = Date.parse('2026-11-27T14:22:00Z'), pd = { confirmacao_recusada: { ...rec, em: '2026-11-27T14:22:00Z' } };
   assert.equal(m.bvMRecusa(pd, t0 + 119 * 60000, 120), pd.confirmacao_recusada);
@@ -675,9 +691,10 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   const linha = (motivo, depois, extra) => ({ contato_id: 9, ticket_id: 1, ultima_de: 'cliente', equipe_respondeu: true, depois, retorna: true, reavisa: false, motivo, ...extra });
   // o caso: a equipe mandou um audio, o cliente respondeu "pode ser 16:40" e perguntou de outro dia; 60 min sem resposta
   assert.deepEqual(P(linha('barbeiro_humano', '["?","?"]')), linha('barbeiro_humano', '["?","?"]', { retorna: false, reavisa: true }));
-  assert.equal(P(linha('barbeiro_humano_reavisado', '["?","?"]')), null); // ja reavisada: so fica (sem teto, como o M14)
+  assert.equal(P(linha('barbeiro_humano_reavisado', '["?","?"]')), null); // ja reavisada: so fica (o segundo aviso e do Filas paradas)
+  assert.equal(P(linha('barbeiro_humano_reavisado_2', '["?","?"]')), null); // 16/12: depois do segundo aviso tambem so fica, sem voltar ao agente
   for (const d of ['["Valeu"]', '["Obrigado!","ok"]', '["Pode ser sim"]', '["[sem_leitura]"]']) { // so agradeceu ou confirmou: encerramento calado, como antes
-    for (const mot of ['barbeiro_humano', 'barbeiro_humano_reavisado']) assert.deepEqual(P(linha(mot, d)), linha(mot, d), d + mot);
+    for (const mot of ['barbeiro_humano', 'barbeiro_humano_reavisado', 'barbeiro_humano_reavisado_2']) assert.deepEqual(P(linha(mot, d)), linha(mot, d), d + mot);
   }
   for (const mot of ['nao_resolvi', 'pediu_pessoa', 'barbeiro_equipe', 'duas_pessoas', null, undefined]) { // outros motivos e sem transferencia aberta: como antes
     assert.deepEqual(P(linha(mot, '["?"]')), linha(mot, '["?"]'), String(mot));
@@ -698,6 +715,9 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   const segurado = linha(null, '[]', { retorna: false, contato_id: 11 }); // segurados e reavisos nao contam na vaga: passam todos
   const vira = linha('barbeiro_humano', '["?"]', { contato_id: 12 }); // pediu de novo: vira reaviso e nao gasta a vaga
   assert.deepEqual(R([segurado, vira, segurado, outra]).map((x) => [x.k, x.l.retorna, x.l.reavisa]), [[0, false, false], [1, false, true], [2, false, false], [3, true, false]]);
+  // 16/12: a devolucao depois do reaviso (motivo de fora do barbeiro da equipe) usa a mesma vaga; a reavisada do barbeiro da equipe so fica
+  const devolve = (id) => linha('pediu_pessoa_reavisado', '["?"]', { contato_id: id, equipe_respondeu: false });
+  assert.deepEqual(R([fica, devolve(13), devolve(14), linha('barbeiro_humano_reavisado_2', '["?"]')]).map((x) => x.l.contato_id), [13]);
   assert.deepEqual(R([]), []);
   assert.deepEqual(R(null), []);
   console.log('mensagens.test.js rodada do vigia ok');
@@ -950,6 +970,15 @@ console.log('mensagens.test.js toque em lista do sistema ok');
   const { bvMSoAgradeceu: G, bvMServicos: S } = require('../workflows/shared/mensagens.js');
   for (const t of ['ok mto obrigado', 'Mto obrigada', 'mt obrigado', 'obg mto']) assert.equal(G([t]), true, t);
   for (const t of ['mto cedo', 'mto', 'mt bom', 'mto obrigado, e amanhã?', 'mto obrigado e amanhã 10h', 'mto obrigado, tem horário', 'ok mto tarde', 'ok mto mais tarde', 'muito tarde ok']) assert.equal(G([t]), false, t);
+  // S6 (16/12): "pra"/"aí" no fim e frases que juntam confirmacao e agradecimento fecham; cada frase precisa do seu agradecimento ou confirmacao
+  for (const t of ['obrigado aí', 'valeu pra', 'brigado. até mais', 'Valeu aí, até mais', 'muito obrigado pra vcs', 'obrigado, boa tarde', 'valeu, até amanhã', 'Obrigado, bom dia', 'valeu, boa noite']) for (const c of [false, true]) assert.equal(G([t], c), true, t + c);
+  // revisao (16/12): dia ou periodo solto ou depois de "pra"/"aí" e escolha do horario oferecido, nao fecho; so depois de cumprimento ou despedida
+  for (const t of ['pra amanhã, obrigado', 'Pra amanhã. Obrigado', 'ok pra amanhã', 'ok pra amanhã então', 'beleza pra amanhã', 'beleza, para amanhã então', 'Valeu pra amanhã', 'certo pra amanhã', 'blz pra tarde',
+    'ok pra noite', 'Obrigado. Ok pra tarde', 'Obrigado!\nPra amanhã', 'ok ai amanha', 'ok amanhã', 'Sim, pode ser. Ok pra amanhã', 'Pode ser. Ok amanhã', 'obrigado, dia',
+    'Valeu, boa. Amanhã', 'Ok boa amanhã', 'Show, boa, amanhã então', 'Valeu, boa. Tarde']) for (const c of [false, true]) assert.equal(G([t], c), false, t + c);
+  for (const t of ['Sim, pode ser. Muito obrigado, até amanhã', 'Pode ser! Obrigado aí', 'Ok. Pode ser sim']) assert.equal(G([t], true), true, t);
+  for (const t of ['obrigado, pode marcar pra amanhã?', 'valeu, mas e o sábado?', 'obrigado, pode marcar pra amanhã', 'valeu, mas e o sábado', 'Pode ser. Amanhã', 'Pode ser, amanhã', 'Sim, tarde', 'Sim. À tarde', 'obrigado aí. pode marcar', 'valeu pra. e amanhã']) for (const c of [false, true]) assert.equal(G([t], c), false, t + c);
+  assert.equal(G(['Sim, pode ser. Muito obrigado, até amanhã']), false); // sem o argumento, a confirmacao nao fecha
   // lembrete sem o "2a vez" apagado pela equipe (FR-005), em servico unico, em grupo e na seguidora
   const l = { id: 1, dados: { servico: 'corte adulto 2º vez', barbeiro: 'Kiel' } };
   assert.deepEqual(S(l), { servico: 'corte adulto', barbeiro: 'Kiel' });

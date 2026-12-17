@@ -2135,7 +2135,7 @@ Decisões do owner de 10/12 à noite ("sigo as recomendações": itens 11 a 17 e
 - **"Outro dia com ele" busca sozinho** (item 13, `outro-dia-busca-proximos`): no toque, `horarios_livres` procura em código, num estágio só, os próximos dias de funcionamento do mesmo barbeiro (`graces.outro_dia_dias`, 6; `bvgProximosDias`) e mostra o primeiro com horário.
 - **Cadastro em número antigo transfere no primeiro turno** (item 14, `ja-cliente-transfere-com-numero`): `ja_cliente` com a prova da fala (`numero_antigo`, derivada de `texto_cliente` no `bvGNormalizar`: telefone com DDD diferente deste WhatsApp, ou "não uso mais o número do cadastro" / "só uso este") transfere na primeira chamada (registro `encaminhar_equipe|ja_cliente|numero_antigo`); sem a prova, segue o pedido do número (R80).
 - **Janela de 30 s só para o cumprimento sozinho** (item 15, `janela-maior-so-cumprimento`): a rajada que abre a espera só com um cumprimento (`bvSoSaudacao`) espera `buffer.janela_saudacao_s` (30); o resto segue em 15 s, com o teto de 60 s; `execucao.timeout_s` passou a 335.
-- **Transferência com a loja fechada** (item 16, `transferencia-loja-fechada`): o texto é `textos.encaminhar_equipe` mais `encaminhar_aberta` ou `encaminhar_fechada` ("A equipe te responde assim que a loja abrir."), por `handoff.funcionamento` e pelos feriados de `convite.dias_sem_envio` (`bvMLojaAberta`); o eco das duas variantes é reconhecido como do agente (`bvEquipe`). O vigia só encerra ou reavisa com a loja aberta agora e no início do prazo. `handoff.funcionamento` é a segunda fonte do horário: mudou na Graces, mude aqui.
+- **Transferência com a loja fechada** (item 16, `transferencia-loja-fechada`): o texto é `textos.encaminhar_equipe` mais `encaminhar_aberta` ou `encaminhar_fechada` ("A equipe te responde assim que a loja abrir."), por `handoff.funcionamento` e pelos feriados de `convite.dias_sem_envio` (`bvMLojaAberta`); o eco das duas variantes é reconhecido como do agente (`bvEquipe`). O vigia só encerra ou reavisa com a loja aberta agora e no início do prazo. Desde 16/12, `handoff.funcionamento` é a fonte única do horário da loja, fixado pelo owner (seção de 16/12).
 - **Lembrete da série do balcão e convite sem o 9** (item 17, `conciliacao-serie-e-telefone`): a migração 0022 troca a chave das pendentes para `(graces_agendamento_id, tipo, inicio)`; cada ocorrência da série ganha lembrete, e o convite acha o contato de 12 dígitos por `bvMCelular`. Aplicar a 0022 antes do deploy, fora do horário de atendimento (o código anterior falha com o índice novo; ver `docs/infra.md`).
 - **Observabilidade** (item 19, `observabilidade-1012`): o `bv-vigia` apaga `falhas_agente` com mais de 90 dias; o `bv-alerta` avisa o lembrete de 1 h que não saiu (`lembrete_hora`); o vigia externo do n8n (`config/vps/barbearia-vigia-n8n.sh` e `.cron`) é instalado pelo owner no servidor.
 - **"Nós dois" e "o amigo dele" são duas pessoas** (D9, `duas-pessoas-nos-dois`): a prova `cita_duas_pessoas` passa a contar "nós N" e o par com amigo, primo, irmão ou colega "dele"; "nós dois vamos pensar" liga a prova, que só orienta, sem escrita (R83).
@@ -2214,6 +2214,12 @@ Pedido do owner em 14/12, pelo rito agêntico e pelos pilares (deduplicação, s
 
 **Ordem do deploy.** O script publica o `bv-graces` antes do `entregar-rajada`, que é o que a F2 e a F3 pedem (a operação `reler_agenda` precisa existir quando o `Identificar` a chamar). Com a F5, nos segundos entre os dois, a busca de corte infantil ou juvenil é recusada (`idade_nao_dita`) e nada é gravado; o modelo pergunta a idade.
 
+**Em PROD e decisões do owner (15/12).** As altas entraram na promoção 9 (#385, #386, 13:31 SP) e as médias na promoção 10 (#387, #388, 13:40 SP). O owner seguiu as quatro recomendações:
+1. F1: a barreira do "só X" vale para o serviço colado ou sobreposto, não para o dia inteiro.
+2. F2: a regra da terceira vez vale para todas as listas de decisão de busca, não só para "Barbeiros diferentes / Agendar separado".
+3. F5: "criança" dita pelo cliente prova o corte infantil.
+4. F5: o serviço do último atendimento (repetir e convite de volta) fica isento da pergunta da idade.
+
 ### 14/12: "só X" logo depois de marcar não vira um segundo agendamento (F1)
 
 **O caso (PROD, 14/12).**
@@ -2239,7 +2245,7 @@ A liberação sai com o resumo e o aviso de que ele já tem horário no dia, nun
 **A regra do sim** não mudou. Em 20 execuções com despedida na fala do sim, 19 eram confirmações legítimas: o defeito era a proposta existir.
 
 **Limites.**
-- Horário separado no mesmo dia (corte às 11:20 com o combinado às 14:40) segue como proposta, com o aviso de duplicidade. Estender a barreira ao dia todo é decisão do owner.
+- Horário separado no mesmo dia (corte às 11:20 com o combinado às 14:40) segue como proposta, com o aviso de duplicidade. Em 15/12 o owner manteve a barreira só para o colado ou sobreposto.
 - "obrigado meu filho" e "valeu menino" ainda contam como outra pessoa na fala do turno.
 - Com `graces.agendar_no_toque` desligada, o toque depois da recusa libera.
 - Futuro sem horário de fim (a Graces manda hoje) só barra o novo que chega até o início dele.
@@ -2373,13 +2379,127 @@ A liberação sai com o resumo e o aviso de que ele já tem horário no dia, nun
 - **Cadastro.** `BV_DADOS_CADASTRO` é um texto único nos três pontos. Diz que os dados são de quem escreve, o titular, mesmo quando o atendimento é de outra pessoa.
 - **Fluxo.** O nó "Ferramenta horarios_livres" do `entregar-rajada` recebe `sinais` por expressão, sem nó novo e sem campo novo.
 
-**Decisões para o owner ratificar** (tomadas na revisão para não quebrar o que está em PROD):
+**Decisões ratificadas pelo owner em 15/12** (tomadas na revisão para não quebrar o que está em PROD):
 - "criança" prova o infantil, o que mantém o R18;
 - o serviço do último atendimento fica isento da barreira.
 
 **Deploy.** Não há migração. O script publica o `bv-graces` antes do `entregar-rajada`, a ordem que a F2 e a F3 pedem. Nos segundos entre os dois, o `bv-graces` novo ainda não recebe `idade_dita` nos `sinais`: uma busca de serviço de faixa de idade sai como `idade_nao_dita` e o agente pergunta a idade, sem escrita nem outro efeito.
 
 **Medição (TESTE, 15/12).** Harness da F5 (caso e variante com duração): 6/6 antes e 6/6 depois do ajuste da faixa dita, sem a barreira precisar segurar busca. Depois do ajuste, os roteiros de idade passaram: R18, R61, R63–R66 e R83 em duas rodadas, R6 em uma.
+
+## 16/12: horário de funcionamento fixo, fora da Graces (decisão do owner)
+
+Na resposta à análise de transferências de 16/12, o owner fixou o horário da loja: "esse valor de funcionamento não deve vir da Graces [...]. Para efeito de agendamento, considerar os horários da Graces."
+
+- **Horário fixo**, em `handoff.funcionamento` ("1" = segunda … "7" = domingo), nos dois ambientes:
+  - segunda: 12:00–21:00;
+  - terça a sexta: 09:20–21:00;
+  - sábado: 09:20–19:00;
+  - domingo: 09:20–15:00.
+- **Uma fonte só.** A ferramenta `funcionamento` responde direto dessa config, sem `GET /agenda/configuracao`. A mesma config decide o texto da transferência com a loja fechada (`bvMLojaAberta`) e quando o vigia encerra. A avaliadora da suíte (K4) também lê o horário dela.
+- **Para agendar, nada muda.** `horarios_livres` e `bvgLivre` seguem a grade da Graces.
+- **Risco conhecido:** um horário da grade fora do horário fixo é oferecido mesmo assim. Em 16/12, só lendo, a Graces oferecia no domingo 20/12 o Pedro Henrique às 08:40 e o Rodrigo até 16:40, para corte adulto. A correção é na jornada do barbeiro na Graces.
+- **Deploy:** sem migração. Mudam a config e o código do `bv-graces` e do `entregar-rajada`.
+
+## 16/12: cliente que ficava sem ninguém (onda 1 da análise de transferências)
+
+O owner pediu em 16/12 uma análise profunda: o agente atende de forma integral, sem transferências indevidas? A análise (relatório em `relatorios/atendimentos/`, fora do git) mostrou que só 4 de 48 transferências eram evitáveis e que o buraco maior era o cliente que ficava sem ninguém. Esta onda segue as decisões do owner de 16/12. Cada frente foi feita por um especialista e revista por dois revisores (pilares e conversa), com ajustes até a aprovação.
+
+- **S2, a transferência aceita grava a fila humana.** O `Registrar handoff` grava `contatos.fila_id` só com 2xx da updateAPI, sem tocar `fila_interacao_em`. Antes disso, a transferência em que ninguém falava nunca era vista pelo vigia; eram 10 desde 01/12.
+- **Reaviso único, de qualquer motivo (decisão 3 do owner).** No `Filas paradas`, a transferência em que a equipe não falou depois do início (toda fala `equipe-%`, sem o limite de 24 h) recebe um reaviso, `textos.reaviso_equipe`, depois de `handoff.encerrar_apos_min` com a loja aberta. O motivo vira `X_reavisado` e fica registrado em `handoff|reaviso`.
+  - Nos motivos fora de `barbeiro_humano*`, o cliente que escreveu depois da transferência volta ao agente pelo turno de retorno, `encerrar_apos_min` depois da última entrada e do reaviso, na vaga de 1 por rodada. As mensagens desde a transferência vão junto.
+  - Quem não escreveu fica com a equipe.
+- **S3, 2º aviso do cliente do barbeiro que só a equipe agenda.** Ainda sem resposta, ele recebe um 2º aviso depois de `handoff.segundo_aviso_min` (180) com a loja aberta. Não há terceiro aviso. O motivo vira `barbeiro_humano_reavisado_2`, registrado em `handoff|segundo_aviso`.
+- **S4, a mensagem que cruza com a transferência, até 30 s, não desfaz nada.**
+  - O agente cala (`bvTransferido` com `handoff_ms`) e o handoff fica aberto.
+  - O `Upsert contato` mantém a fila humana (`cruzada`).
+  - Antes, a mensagem cruzada fechava o handoff como retorno e a equipe recebia aviso em dobro.
+- **S1 e decisão 4, o vigia encerra na fila do agente.** O `Encerrar atendimento` manda `queueId` = `chatmaster.queue_id` (107 em PROD; no TESTE, "0" vira `null`) e `userId: null`.
+  - O cliente que volta reabre na fila do agente e é atendido.
+  - O cliente do barbeiro que só a equipe agenda é transferido de novo, com o aviso.
+  - Antes, o chamado reabria na 106 e o agente calava: 9 chamados e 52 turnos mudos desde 01/12.
+  - Em 16/12, os setores 106 e 107 de PROD não tinham saudação, chatbot, fluxo, NPS nem "retornar ao atendente" (leitura por GET).
+- **S5, o segundo áudio da equipe conta.** A trava de eco do `Registrar equipe` compara só com a saída do agente (`mensagem_id_canal` fora de `equipe-%`). Como todo áudio vira "[áudio]", o segundo em 5 min era descartado.
+- **S6, agradecimentos.**
+  - O `bvMSoAgradeceu` aceita "pra", "para" e "aí" como apoio e avalia cada frase pelos dois ramos.
+  - Dia ou período só conta nos pares "bom dia", "boa tarde", "boa noite" e "até amanhã". Assim "ok pra amanhã" e "ok amanhã", respostas a um horário oferecido, deixaram de encerrar calado.
+- **O turno de retorno não zera a pausa da releitura.** O `Montar retorno` renova `ultima_entrada_em` só até 110 min atrás (`janela_recencia_min` − 10). A releitura da agenda depois da pausa (14/12) continua valendo.
+- **Fica de fora:**
+  - o reaviso de um chamado que a equipe fechou no painel sem falar (o `closed` do Chat Master segue descartado);
+  - as transferências abertas antes do deploy sem `fila_id = 106` não são vistas.
+- **Primeiro deploy.** Em 16/12, uma leitura de PROD previa 1 reaviso e até 3 segundos avisos na primeira rodada.
+- **Deploy.** Não há migração. No deploy entram `bv-graces`, `entregar-rajada`, `bv-recepcao` e `bv-vigia`. A S1 é medida antes na conexão 160.
+
+## 16/12: erros do agente sem transferência (onda 2 da análise de transferências)
+
+Segunda onda das decisões do owner de 16/12. Cada frente foi feita por um especialista e revista por dois revisores (pilares e conversa), com ajustes até a aprovação. Os casos são os da tabela "Defeitos do agente sem transferência" do relatório de 16/12, que fica fora do git.
+
+- **Duas pessoas não saem todas marcadas com menos gravadas** (G-a, casos 218 e 9511).
+  - O `pedido.pessoas` guarda `pedidas`, tiradas das falas da sessão (`sinais.falas`), e `marcadas`/`feitos`, atualizados a cada `agendar` gravado num ponto só (`bvgPessoasFalta`).
+  - Se falta alguém, o resultado traz `falta_pessoas`. No `Compor`, a frase que dá por marcadas mais pessoas do que as gravadas é trocada pelos resumos gravados mais `textos.pessoas_faltam`, com o registro `agente|sem_lastro` e o código `pessoas`.
+  - A desistência ("só eu", "só pra mim", "só ele/ela", "só um/uma") recomeça a conta. "Só um corte pra cada" não conta como desistência.
+  - A prova de duas pessoas passa a contar "N crianças".
+- **Marca de cliente do Jayme pela última visita** (decisão 2 do owner).
+  - O cliente do barbeiro que só a equipe agenda é só quem teve com ele a última visita, sem contar as linhas de corte infantil ou juvenil (`bvgMarcaEquipe`, vocabulário de `bvServicoDeIdade`).
+  - Sai o empate no topo das 5 últimas visitas. O habitual não muda.
+  - A carga do convite (`gerar-carga-visitas.py`) e o espelho da suíte seguem a mesma regra. Na planilha real, são 139 clientes do Jayme em vez de 157.
+- **"Remarcar" de agendamento do Jayme transfere** (G-d, caso 1080).
+  - Com a decisão de agendamento humano (`opcoes.humano`) ou com a recusa do lembrete, o toque em "Remarcar" ou a fala curta com "remarcar"/"reagendar", sem "cancelar" e sem negação, vai à equipe sem o modelo (`bvRemarcarDaEquipe`, ramo `Limite?`, motivo `barbeiro_equipe`, que vira `barbeiro_humano`).
+  - A linha da recusa do lembrete com barbeiro humano manda transferir.
+  - Cancelar o agendamento dele segue igual.
+- **"Corte masculino" busca os cortes** (G-e). Os qualificadores masculino, social, normal, simples e tradicional, sozinhos ou junto de "corte", viram `corte` (`BVG_CORTE_GENERICO`).
+- **Lembrete com envio incerto aceita o toque com id** (G-b, caso 9130). Só o toque com id prova que a lista chegou (`bvMConfEscolher`, `Reivindicar`). O título e o "sim" digitado seguem recusados. A remarcação ou o cancelamento pelo agente encerram a linha incerta (`Persistir`).
+- **Números internos ignorados** (G-f). A recepção descarta as mensagens dos números de `handoff.avisar_numeros` (`bvNormalizar`, por `bvMCelular`). A fala da equipe segue registrada.
+- **Comprovante em PDF vai à equipe** (G-h, decisão 5 do owner).
+  - O documento (`application/*`) vai à equipe sem passar pelo modelo, com o motivo `documento`, `textos.documento` e o texto de loja aberta ou fechada.
+  - O modelo não consegue usar o motivo `documento` por conta própria: sem `origem: 'fluxo'`, ele vira `nao_resolvi`.
+- **Lista de um agendamento vira frase** (G-c, caso 2538).
+  - A lista `agendamento` com um item só não sai mais. Vira "Seu agendamento atual é …" antes da pergunta, a menos que o texto já cite o agendamento.
+  - A lista de agendamentos sob um texto sem pergunta não ganha o fecho.
+  - Uma oração interrogativa terminada em ":" fecha com "?".
+- **"Sim" sozinho em sessão nova** (G-g, caso 8859).
+  - Um sim curto (`bvSoSim`) leva ao modelo a última pergunta da sessão anterior, como dado, por até 12 h (`bvPerguntaAberta`, `BV_SIM_SOLTO_MIN`).
+  - Não leva o pedido anterior nem o id da proposta.
+  - Não sai com o resumo pendente, com o texto de transferência nem quando a loja falou primeiro (lembrete, confirmação, convite, recusa ou retomada).
+- **Fica de fora:**
+  - o 2º toque depois de uma escrita vira texto livre, porque a lista morre depois da escrita;
+  - o título "Confirmo" que chega antes do id no lembrete incerto;
+  - "meus 2 filhos já cortaram" conta como pedido de 2.
+- **Deploy:** não há migração. O `bv-graces` vai antes do `entregar-rajada`, depois o `bv-confirmacao`, o `bv-recepcao` e o `bv-mensagens`.
+
+## 16/12: transferências evitáveis (onda 3 da análise de transferências)
+
+Terceira onda das decisões do owner de 16/12. Ela trata as três transferências que o agente podia ter evitado com as ferramentas que já tinha: os chamados 289, 291 e 296 da análise. Um especialista implementou e dois revisores revisaram, um pelos pilares e outro pela conversa, com ajustes até a aprovação.
+
+- **Quem cita o Jayme só para confirmar o horário que já tem recebe a resposta (289).** O cliente esperou 132 min por uma confirmação.
+  - Com um agendamento futuro com o barbeiro que só a equipe agenda, a fala que só pergunta sobre ele recebe o dia e a hora sem o nome, e o `transferir_atendimento` recusa com `responda_o_agendamento`. Exemplos: "confirma meu horário?", "que horas é?", "esqueci o dia".
+  - A regra é uma lista branca (`bvgSoConsulta`). A fala precisa citar o próprio horário e trazer uma pergunta sobre o que já existe (`BVG_PERGUNTA_EXISTE`), sem nenhuma palavra de pedido (`BVG_PEDE_HORARIO`). São palavras de pedido: mudar, passar, antecipar, mais cedo, não vou poder ir, hora dita, "tem" e outras.
+  - Se o cliente cita o Jayme, a trava só vale com um agendamento futuro com ele.
+  - **Na dúvida, transfere.** Horário novo, mudança, cancelamento, atraso, pedido da equipe e o sinal do fluxo seguem transferidos.
+  - Nada muda no filtro do Jayme nem nas barreiras de escrita.
+- **"E no sábado?" diante da lista repetida não é laço (291).** O `bvDadoNovo` apaga o `laco_ativo` quando a fala traz dia, período ou barbeiro novo diante da oferta. O barbeiro novo vale pelo título de uma lista já enviada.
+  - `BVG_PERIODOS` e `bvgMaisTarde` passaram ao `agente.js`.
+  - A terceira lista igual continua transferindo no `Compor`.
+  - "Tem às 19h?" segue contando como laço.
+- **Pacote já abatido não transfere sozinho (296).** Depois de uma escrita que abateu do pacote (`pedido.pacote_abatido`), o motivo `pacote` é recusado com `pacote_ja_abatido`. A exceção é quando o cliente fala do pacote (inclusive "saldo", "crédito", "restam" ou "sessões") ou pede a equipe.
+  - O prompt diz que um serviço em reais ao lado de outro abatido é avulso, salvo se o cliente disser que esse serviço também é do pacote.
+  - O cancelamento não marca o pacote.
+- **Registros:** `transferir_sem_sinal|barbeiro_equipe` e `transferir_sem_sinal|pacote`, com o code próprio. O prompt ganhou 182 caracteres.
+- **Fica para o owner:** responder o saldo do pacote com `GET /agenda/pacotes`, a mesma leitura do convite. Hoje o agente diz que não consegue ver.
+- **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
+
+## 17/12: a próxima pessoa não remarca a anterior (achado da medição das ondas 2 e 3)
+
+A medição da onda 2 no TESTE achou um defeito que já existia em PROD. O cliente marcava duas crianças, uma de cada vez. Depois de gravar a 1ª, ele pedia "a outra criança, com o mesmo barbeiro, logo depois desse horário". O modelo buscava com o agendamento da 1ª, e o código punha na oferta a marca `rec`, de remarcação. O toque virava `reagendar`, e o sim tirava a 1ª do horário sem marcar a 2ª (7 de 7). Um especialista implementou e dois revisores revisaram em quatro rodadas, um pelos pilares e outro pela conversa, até a aprovação.
+
+- **Quando vale:** falta alguém no pedido (`pedido.pessoas`) e o agendamento citado foi gravado nesta conversa (`pessoas.inicios`, que acompanha `reagendar` e `trocar_servico`). Fora disso, a busca com agendamento segue sendo remarcação. A recusa do lembrete (`rec`) e o barbeiro que só a equipe agenda ficam como eram.
+- **Decisão no código, pela fala** (`bvgProximaPessoa`, `bvgMudaDita`), com três listas num lugar só (`BVG_PROX_PROVA`, `BVG_MUDA_FORTE`, `BVG_MUDA_FRACA`):
+  - é remarcação (com o resumo e o sim) só quando a fala pede mudança sem negação. O verbo forte ("muda a dela", "remarca", "altera") sempre conta. O sinal fraco ("bota a da menina pras 19", "passa", "mais tarde") só conta sem prova da próxima pessoa ("a outra criança", "o segundo") e sem sequência dita ("logo depois", "em seguida");
+  - **na dúvida, agendamento novo.** É o erro menos danoso: a 1ª continua no horário, e o resumo avisa que ela já tem horário.
+- **A busca da próxima pessoa:** mesmo barbeiro, oferta sem `rec` e, com a sequência dita no mesmo dia, o fim da 1ª como hora mínima. O "Outro dia com ele" não leva essa hora. O serviço nunca é herdado: sem ele, sai `servico_nao_escolhido`, com o `a_partir` para a chamada seguinte.
+- **289 intacto:** o `BVG_PEDE_HORARIO` do `bvgSoConsulta` ficou igual byte a byte. A duplicação dos verbos é de propósito.
+- **Fica de fora:** "e o meu irmão, um pouco mais tarde" ainda sai como remarcação, protegida pelo resumo com o sim.
+- **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
