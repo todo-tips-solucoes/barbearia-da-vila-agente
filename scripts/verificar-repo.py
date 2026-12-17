@@ -151,6 +151,19 @@ def regras_encaminhar(amb, c):
     return erros
 
 
+def regras_segundo_aviso(amb, c):
+    """Reaviso e segundo aviso do vigia (owner, 16/12/2026): handoff.segundo_aviso_min, inteiro maior que encerrar_apos_min e ate 1440
+    (vai cru ao SQL), e textos.reaviso_equipe com {nome} e {telefone}, sem aspas, barra invertida nem quebra de linha (vai entre aspas no JS)."""
+    h, erros = c.get("handoff", {}), []
+    v, prazo = h.get("segundo_aviso_min"), h.get("encerrar_apos_min")
+    if isinstance(v, bool) or not isinstance(v, int) or not isinstance(prazo, int) or not prazo < v <= 1440:
+        erros.append(f"{amb}: handoff.segundo_aviso_min deve ser inteiro maior que handoff.encerrar_apos_min e ate 1440")
+    t = c.get("textos", {}).get("reaviso_equipe")
+    if not isinstance(t, str) or not t.strip() or re.search(r"['\"\\\n\r]", t) or "{nome}" not in t or "{telefone}" not in t:
+        erros.append(f"{amb}: textos.reaviso_equipe deve ter {{nome}} e {{telefone}}, sem apostrofo, aspas, barra invertida nem quebra de linha")
+    return erros
+
+
 def regras_habitual(amb, c):
     """Barbeiro habitual (26/11/2026): graces.habitual.visitas, inteiro entre 1 e 20 (1 = so a ultima visita)."""
     v = c.get("graces", {}).get("habitual", {}).get("visitas")
@@ -263,6 +276,7 @@ def verificar(cfgs, infra):
         erros += regras_rodizio(amb, c)
         erros += regras_habitual(amb, c)
         erros += regras_encaminhar(amb, c)
+        erros += regras_segundo_aviso(amb, c)
         erros += regras_outro_dia(amb, c)
         erros += regras_convite(amb, c)
     for a, c in cfgs.items():

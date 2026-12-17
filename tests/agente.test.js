@@ -502,6 +502,15 @@ console.log('agente.test.js retomada longa ok');
   assert.deepEqual(t({ handoff: true }), { transferido: true, limpar: false }); // sem fila no evento: vale a marca
   assert.deepEqual(t({ handoff: true, sessaoNova: true }), { transferido: false, limpar: false });
   assert.deepEqual(t({ porFila: false, fila: 106 }), { transferido: false, limpar: false }); // chave desligada: so a marca
+  // S4 (PROD, 16/12): a mensagem que cruzou com a transferencia grava a fila do agente; ate 30 s depois do inicio do handoff aberto, cala
+  const ini = Date.parse('2026-12-16T15:00:00.000Z'), em = (s) => ({ recebida_em: new Date(ini + s * 1000).toISOString() });
+  assert.deepEqual(t({ fila: 107, handoff: true, handoffMs: ini, itens: [em(-6)] }), { transferido: true, limpar: false });
+  assert.deepEqual(t({ fila: 107, handoff: true, handoffMs: String(ini), itens: [em(-8), em(30)] }), { transferido: true, limpar: false });
+  assert.deepEqual(t({ fila: 107, handoffMs: ini, itens: [em(5)], porFila: false }), { transferido: true, limpar: false });
+  assert.deepEqual(t({ fila: 107, handoff: true, handoffMs: ini, itens: [em(-8), em(31)] }), { transferido: false, limpar: true }); // escreveu depois: a equipe devolveu
+  assert.deepEqual(t({ fila: 107, handoff: true, handoffMs: ini, itens: [] }), { transferido: false, limpar: true });
+  assert.deepEqual(t({ fila: 107, handoff: true, handoffMs: ini, itens: [{ recebida_em: 'x' }] }), { transferido: false, limpar: true });
+  assert.deepEqual(t({ fila: 107, handoff: true, handoffMs: null, itens: [em(-6)] }), { transferido: false, limpar: true }); // sem handoff aberto: como antes
   assert.deepEqual(t({ porFila: false, fila: 107, handoff: true }), { transferido: true, limpar: false });
 
   const cfgC = { saida: { max_mensagens: 4, max_chars_mensagem: 300 }, lista: { max_itens: 10, max_titulo: 24 } };

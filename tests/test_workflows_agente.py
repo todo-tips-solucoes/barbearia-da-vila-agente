@@ -37,7 +37,10 @@ class BvGraces(unittest.TestCase):
         # item 26: toda transferencia grava o inicio em handoffs (uma aberta por contato), com o motivo so em letras
         rh = self.nos["Registrar handoff"]["parameters"]
         self.assertIn("INSERT INTO handoffs (contato_id, motivo) VALUES ($1::bigint, COALESCE(NULLIF(left(regexp_replace($3::text, '[^a-z_]', '', 'g'), 60), ''), 'nao_informado')) ON CONFLICT (contato_id) WHERE situacao = 'aberto' DO NOTHING", rh["query"])
-        self.assertTrue(rh["options"]["queryReplacement"].endswith("String(($('Efeitos').first().json.resultado || {}).motivo || '')] }}"))
+        self.assertTrue(rh["options"]["queryReplacement"].endswith("String(($('Efeitos').first().json.resultado || {}).motivo || ''), $('Efeitos').first().json.handoff.queueId] }}"))
+        # S2 (16/12): a transferencia aceita (2xx) grava a fila humana no contato, para o vigia ve-la; o prazo (fila_interacao_em) nao e tocado
+        self.assertIn("fl AS (UPDATE contatos SET fila_id = $4::int, atualizado_em = now() WHERE id = $1::bigint AND $2::int BETWEEN 200 AND 299 RETURNING 1)", rh["query"])
+        self.assertNotIn("fila_interacao_em", rh["query"])
         self.assertIn("ticket_id", self.nos["Contexto"]["parameters"]["query"])  # ticketId vem do estado, nunca do modelo
 
     def test_nome_do_contato_no_chat_master(self):  # owner, 07/12, D5: ramo linear depois do Efeitos, sem ciclo e sem derrubar o turno
@@ -442,8 +445,10 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertEqual(self._destinos("Silencio"), {0: ["Saidas"]})
         # fila humana (owner, 2026-11-16): silencio pelo ticket na fila; sem fila no evento, vale a marca da transferencia na sessao
         # a regra mora em bvTransferido (agente.js, testada em agente.test.js); o no so a chama
-        self.assertIn("const fh = bvTransferido({ porFila: '{{BV:handoff.silencio_por_fila}}' === 'True', filaHumana: {{BV:handoff.setor_id}}, fila: ctx.fila_id, sessaoNova: rec.sessaoNova, handoff: (ctx.pedido || {}).handoff });", self.nos["Decidir silencio"]["parameters"]["jsCode"])
+        self.assertIn("const fh = bvTransferido({ porFila: '{{BV:handoff.silencio_por_fila}}' === 'True', filaHumana: {{BV:handoff.setor_id}}, fila: ctx.fila_id, sessaoNova: rec.sessaoNova, handoff: (ctx.pedido || {}).handoff, handoffMs: ctx.handoff_ms, itens: ($('Gatilho').first().json || {}).itens });", self.nos["Decidir silencio"]["parameters"]["jsCode"])
         self.assertIn("transferido: fh.transferido, limpar_handoff: fh.limpar,", self.nos["Preparar"]["parameters"]["jsCode"])
+        # S4 (16/12): o inicio da transferencia aberta, para a mensagem que cruzou com ela (bvTransferido)
+        self.assertIn("(SELECT (extract(epoch from h.iniciado_em) * 1000)::bigint FROM handoffs h WHERE h.contato_id = x.cid AND h.situacao = 'aberto') AS handoff_ms FROM", self.nos["Ler contexto"]["parameters"]["query"])
         t = self.nos["Ferramenta transferir_atendimento"]["parameters"]
         self.assertEqual(t["workflowInputs"]["value"]["operacao"], "transferir_atendimento")
         self.assertEqual(self.wf["connections"]["Ferramenta transferir_atendimento"]["ai_tool"][0][0]["node"], "Agente")
@@ -597,8 +602,8 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("{{BV:agente.turnos_max_contato_hora}}", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertIn("{{BV:textos.humano}}", self.nos["Compor humano"]["parameters"]["jsCode"])
         # o fluxo do agente so escreve em handoffs para encerrar a transferencia no retorno (no Sessao); o inicio e do bv-graces.
-        # A outra mencao e a leitura da guarda da equipe no `Ler contexto` (P8b)
-        self.assertEqual(self.texto.count("handoffs"), 2)
+        # As outras mencoes sao leituras no `Ler contexto`: a guarda da equipe (P8b) e o inicio da transferencia aberta (S4, 16/12)
+        self.assertEqual(self.texto.count("handoffs"), 3)
 
     def test_concluir_turno_e_resposta(self):  # 5.1.4
         q = self.nos["Concluir turno"]["parameters"]["query"]
@@ -1020,7 +1025,7 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         ctx = self.graces["Contexto"]["parameters"]["query"]
         self.assertEqual((ctx.count(guarda), ler.count(guarda)), (2, 1))  # no Contexto: o v e o `sem_equipe` do i (P8c); sem terceira copia
         self.assertEqual(ctx.count("handoffs"), 2)  # a guarda do v e a coluna `sem_equipe` do i (P8c: vencida por tempo ou invalidada pela equipe)
-        self.assertEqual(ler.count("handoffs"), 1)
+        self.assertEqual(ler.count("handoffs"), 2)  # a guarda e o handoff_ms (S4, 16/12: inicio da transferencia aberta)
         # a retomada (bv-mensagens) le a proposta em pauta duas vezes (o gatilho e o texto); as duas com a mesma guarda
         men = json.load(open(os.path.join(RAIZ, "workflows/bv-mensagens.json"), encoding="utf-8"))
         men = next(n for n in men["nodes"] if n["name"] == "Reivindicar retomadas")["parameters"]["query"]
