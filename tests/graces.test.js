@@ -4355,6 +4355,16 @@ console.log('graces.test.js segunda analise ok');
   for (const [o, ctx] of [[{ toque: undefined }, {}], [{ toque: '1@2026-12-04T14:00:00.000Z' }, {}], [{}, { opcoes: { ...of, tipo: 'barbeiro' } }], [{}, { opcoes: { ...of, em: undefined } }]]) {
     assert.notEqual(cod(hl(o, ctx)), 'ja_tocou', JSON.stringify([o, ctx])); // sem toque, toque de outra oferta, oferta de outro tipo ou sem carimbo: busca
   }
+  // item de sequencia tocado sem a prova (sinais.escolha; PROD 17/12 e 18/12, contatos 994 e 3788): a busca de um servico so trocaria a
+  // oferta e o agendar sairia de um servico, sem a outra pessoa. Nada e buscado e a orientacao manda o agendar da sequencia
+  const esc = (id, em = EM) => JSON.stringify({ escolha: `${id}@${em}` });
+  const js = hl({ toque: undefined, sinais: esc('2'), id_opcao_servico: undefined }, { opcoes: sqo });
+  assert.deepEqual([js.reqs, cod(js), js.final.efeitos.falha.motivo], [undefined, 'ja_tocou', 'graces|toque_sem_busca']);
+  assert.match(js.final.resultado.orientacao, /"12:00" da lista \(id 2\).*id_opcao_horario 2, com agendar \(os serviços da sequência vão juntos num resumo só\)$/);
+  assert.doesNotMatch(js.final.resultado.orientacao, /linha do toque/);
+  for (const [o, ctx] of [[{ toque: undefined, sinais: esc('2') }, {}], [{ toque: undefined, sinais: esc('2', '2026-12-04T14:00:00.000Z') }, { opcoes: sqo }], [{ toque: undefined }, { opcoes: sqo }]]) {
+    assert.notEqual(cod(hl(o, ctx)), 'ja_tocou', JSON.stringify([o, ctx])); // escolha em lista de horarios (como antes), de outra oferta, ou sem escolha: busca
+  }
   assert.deepEqual(resumo(plano({ id_opcao_horario: '2', toque: undefined })), HOJE); // sem toque o id do modelo segue pelo resumo
   assert.deepEqual(resumo(plano({ toque: '1@2026-12-04T14:00:00.000Z' })), HOJE);
   assert.deepEqual(resumo(plano({ toque: '1@undefined' }, { opcoes: { ...of, em: undefined } })), HOJE);
@@ -4496,6 +4506,70 @@ console.log('graces.test.js segunda analise ok');
     // a contagem: o maior numero dito, mais quem escreve quando o numero e so dos outros; sem numero, 2; sem a prova, 0
     for (const [f, n] of [['2 crianças', 2], ['queria marcar 2 horários pra mim e pro meu amigo', 2], ['pra mim e meus dois filhos', 3], ['Nós 3 queremos horário', 3], ['somos 3, tem horário?', 3],
       ['horário para 3 pessoas', 3], ['pros 3', 3], ['eu e meu filho', 2], ['pro meu filho de 10 anos', 0], ['tem corte para crianças?', 0], ['tenho 2 crianças', 0], ['pode ser às 3', 0], ['14:00', 0]]) assert.equal(g.bvgPessoas(f), n, f);
+    // D2 (owner, 18/12): "N cortes" numa fala e outra pessoa citada em qualquer fala da sessao valem N; sem outra pessoa, nao (o agente
+    // pergunta, e a resposta que a cita prova). Falas reais de PROD (nomes trocados)
+    const pedidasDe = (...fs) => { const x = g.bvgPessoasFalta(fim2(null, { busca: 1 }), st2('horarios_livres', { falas: fs })).final.efeitos.pedido; return x.pessoas ? x.pessoas.pedidas : 0; };
+    for (const [fs, n] of [
+      [['Oi tudo bem? Queria marcar dois cortes hoje às 19', 'Sim Para o meu pai', 'corte adulto'], 2], // 3788
+      [['2 cortes', '1 corte adulto pra mim 1 juvenil pro meu irmão'], 2], // 3832
+      [['2 crianças e 1 adulto'], 3], [['1 adulto e 2 crianças'], 3], // 8731: a soma dos grupos, nao o maior numero
+      [['Criança São 2 Ana e Bia'], 2], // 3851
+      [['quero três cortes amanhã', 'pra mim, meu filho e meu sobrinho'], 3], [['queria dois horários', 'um pra mim e outro pra minha esposa'], 2],
+      [['duas barbas', 'pro meu irmão'], 2], [['dois cortes', 'vai mais alguém comigo'], 2],
+      // nao provam: sem outra pessoa, pacote, cancelar, remarcar, cabelo e barba de uma pessoa, "N servicos", hora, dois nomes sem numero (280)
+      [['Queria marcar dois cortes hoje às 19'], 0], [['Queria marcar dois cortes hoje às 19', 'Sim'], 0], [['tenho dois cortes no pacote', 'pro meu filho'], 0],
+      [['quero desmarcar os dois cortes', 'do meu filho'], 0], [['faltam dois cortes do meu plano', 'pro meu pai'], 0], [['marca dois horários, sábado e domingo', 'pra mim'], 0],
+      [['quero remarcar dois horários', 'do meu filho'], 0], [['pode cancelar os 2 horários', 'do meu pai'], 0], [['quero dois horários seguidos', 'cabelo e barba pro meu filho'], 0],
+      [['quero 2 serviços pro meu filho'], 0], [['são 2 horas?', 'pro meu filho'], 0], [['são 2 e meia', 'pro meu filho'], 0], [['são 2 da tarde', 'pro meu filho'], 0],
+      [['Ana e Bia, com o Pedro'], 0]]) assert.equal(pedidasDe(...fs), n, JSON.stringify(fs));
+
+    // D1 (owner, 18/12; PROD 18/12, contato 3788): dois horarios tocados no mesmo turno com duas pessoas por marcar. O resumo do 1o guarda o
+    // outro (pessoas.proximos, com o que a escrita apaga); a escrita entrega o guardado ao modelo, com o barbeiro dele no pedido, e registra
+    const F3788 = ['Queria marcar dois cortes hoje às 19', 'Para o meu pai'], PR = '44444444-4444-4444-8444-444444444444';
+    const ofB = { ...of, itens: [of.itens[0], { ...of.itens[1], rotulo: '14:40 Black', valor: { ...of.itens[1].valor, idProfissional: 'black', apelido: 'Black' } }] };
+    const sin = (fs, ts = ['1', '2']) => JSON.stringify({ falas: fs, toques: ts.map((x) => `${x}@${EM}`) });
+    const resumo1 = (o, ctx = {}) => passo(plano({ toque: undefined, ...o }, { opcoes: ofB, ...ctx }), [ok([])]).final;
+    const r1 = resumo1({ sinais: sin([...F3788, '14:00 14:40 Black']) });
+    assert.deepEqual([r1.resultado.aguardando_confirmacao, r1.efeitos.proposta_nova.acao, r1.efeitos.proposta_nova.dados.hora], [true, 'agendar', '14:00']);
+    assert.match(r1.resultado.proximos_tocados, /^o cliente tocou em mais de um horário e o pedido é de 2 pessoas: este resumo é de uma delas, e "14:40 Black" fica guardado para a próxima, marcado depois do sim deste/);
+    assert.deepEqual(r1.efeitos.pedido.pessoas, { pedidas: 2, marcadas: 0, feitos: [], proximos: [{ rotulo: '14:40 Black', data: D, hora: '14:40', idProfissional: 'black', apelido: 'Black', servico: 'corte adulto' }] });
+    // sem duas pessoas, com o id fora dos tocados, com um toque so ou com quem ja esta marcado: nada guardado (o Preparar manda o ultimo)
+    for (const [o, ctx] of [[{ sinais: sin(['14:00 14:40 Black']) }, {}], [{ sinais: sin(F3788, ['2', '3']) }, {}], [{ sinais: sin(F3788, ['1']) }, {}],
+      [{ sinais: sin(F3788) }, { pedido: ped({ pessoas: { pedidas: 2, marcadas: 1, feitos: [R1] } }) }]]) {
+      const x = resumo1(o, ctx);
+      assert.deepEqual([x.resultado.proximos_tocados, ((x.efeitos.pedido || {}).pessoas || {}).proximos], [undefined, undefined], JSON.stringify(o));
+    }
+    // o sim ("Pode", turno seguinte): grava o 1o e entrega o guardado, sem esperar a cobranca do cliente
+    const sim = (pessoas) => {
+      let q = plano({ toque: undefined, id_opcao_horario: undefined, proposta_id: PR, turno_id: T1, sinais: JSON.stringify({ falas: [...F3788, 'Pode'] }) },
+        { pedido: ped({ pessoas }), proposta: { id: PR, acao: 'agendar', dados: r1.efeitos.proposta_nova.dados } });
+      for (let k = 0; q.reqs && k < 6; k++) q = passo(q, q.reqs.map((x) => (x.m === 'POST' ? ok({ sucesso: true, idAgenda: 'n9' }) : x.path === '/agenda/horarios-livres' ? ok({ horarios: ['14:00'] }) : ok([]))));
+      return q.final;
+    };
+    const w = sim(r1.efeitos.pedido.pessoas), RK = 'corte adulto com Kiel em quinta-feira, 10/12 às 14:00 (R$ 90,00)';
+    assert.match(w.resultado.falta_pessoas, /falta 1\. .*a 2ª pessoa; o horário que o cliente já tocou para ela é 14:40 com Black em quinta-feira, 10\/12 \(era da lista de corte adulto, mas o serviço é o dela\)\. Na mesma resposta, sem esperar o cliente pedir: .*data 2026-12-10 e hora 14:40 \(o barbeiro já fica Black\)/);
+    assert.deepEqual([w.efeitos.pedido.barbeiro, w.efeitos.pedido.barbeiro_ag], [{ idProfissional: 'black', apelido: 'Black' }, null]);
+    assert.deepEqual(w.efeitos.pedido.pessoas, { pedidas: 2, marcadas: 1, feitos: [RK], inicios: ['2026-12-10T14:00'] }); // o guardado saiu: foi entregue
+    // registro do que ficou faltando (D, 18/12): quantos de quantos; a escrita que completa nao registra
+    assert.deepEqual(w.efeitos.falha, { motivo: 'graces|falta_pessoas', operacao: 'agendar', code: '1_de_2', status: 0, trace: null });
+    const w2 = g.bvgPessoasFalta(fim2('executada'), st2('agendar', { falas: F3788 }, w.efeitos.pedido.pessoas, { acao: 'agendar', dados: { resumo: R1 } })).final;
+    assert.deepEqual([w2.resultado.falta_pessoas, w2.efeitos.falha, w2.efeitos.pedido.barbeiro, w2.efeitos.pedido.pessoas.marcadas], [undefined, undefined, undefined, 2]);
+    // sem guardado, o aviso de sempre (e o barbeiro do pedido fica como estava)
+    const w3 = sim({ pedidas: 2, marcadas: 0, feitos: [] });
+    assert.match(w3.resultado.falta_pessoas, /a 2ª pessoa; peça o que faltar dela \(serviço, barbeiro ou horário\)$/);
+    assert.equal(w3.efeitos.pedido.barbeiro, undefined);
+
+    // a 2a pessoa no mesmo barbeiro, colada e com o mesmo servico: nao e duplicidade nem servico contido, e o resumo nao diz "você já
+    // tem esse horário" (PROD 18/12, 3788). Sem ninguem por marcar, as barreiras de sempre
+    const fK = { idAgenda: 'n9', horaInicio: `${D}T14:00:00`, fim: '14:40', idProfissional: 'kiel', idServico: 'sv-corte', servico: 'corte adulto' };
+    const seg = (pessoas) => { const q = plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ futuros: [fK], ...(pessoas ? { pessoas } : {}) }) }); return (q.reqs ? passo(q, [ok([])]) : q).final.resultado; };
+    const r2 = seg({ pedidas: 2, marcadas: 1, feitos: [RK], inicios: [`${D}T14:00`] });
+    assert.deepEqual([r2.aguardando_confirmacao, r2.ja_tem, r2.code], [true, undefined, undefined]);
+    for (const ps of [null, { pedidas: 2, marcadas: 2, feitos: [RK, RK], inicios: [`${D}T14:00`] }]) assert.equal(seg(ps).code, 'servico_incluso', JSON.stringify(ps));
+    // a duplicidade cita o agendamento pelo nome, com dia e hora, e nunca "esse horário"
+    const r3 = passo(plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ futuros: [{ ...fK, horaInicio: '2026-12-11T09:00:00', fim: '09:40' }] }) }), [ok([])]).final.resultado;
+    assert.equal(r3.ja_tem, 'corte adulto em sexta-feira, 11/12 às 09:00');
+    assert.match(r3.orientacao, /^o cliente já tem corte adulto em sexta-feira, 11\/12 às 09:00: mande o resumo normalmente, diga em uma frase que ele já tem corte adulto em sexta-feira, 11\/12 às 09:00 marcado \(cite esse dia e essa hora, nunca "esse horário"\)/);
   }
   console.log('graces.test.js toque que agenda ok');
 }

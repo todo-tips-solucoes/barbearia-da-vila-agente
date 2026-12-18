@@ -1048,6 +1048,16 @@ console.log('agente.test.js retomada longa ok');
   // o caso de PROD: "Esse", "18:00 Black", "18:40 Black" no mesmo turno
   assert.match(linha(it('Esse', '18:00 Black', '18:40 Black'), of()), /^\nO cliente tocou em mais de uma opção da lista neste turno \(dado\): vale a última, "18:40 Black" \(id 2\)\. Siga com ela, sem perguntar de novo/);
   assert.match(linha(it('18:00 Black', '18:40 Black', '18:00 Black'), of('sequencia')), /vale a última, "18:00 Black" \(id 1\)/); // A, B, A: vale o ultimo
+  // D1 (owner, 18/12; PROD 18/12, contato 3788): sem duas pessoas, vale a ultima, mas a resposta diz qual ficou e pergunta pelo outro
+  assert.match(linha(it('Esse', '18:00 Black', '18:40 Black'), of()), /sem perguntar de novo qual ele quer; na resposta, diga qual ficou e pergunte se ele queria também "18:00 Black" \(id 1\), e para quem \(se a ferramenta disser que ficou guardado para outra pessoa do pedido, siga a ferramenta\)\.$/);
+  // com duas pessoas ou mais por marcar, todos valem: o 1o vai ao resumo e os outros ficam para as proximas
+  const d1 = (itens, faltam, o = of()) => ag.bvEscolhaNaLista(itens, o, '', [], faltam).linha;
+  assert.equal(d1(it('18:40 Black', '19:20 Black'), 2), '\nO cliente tocou em mais de um horário da lista neste turno (dado): "18:40 Black" (id 2) e "19:20 Black" (id 3). O pedido tem 2 pessoas por marcar: todos valem, um agendamento de cada vez. Chame agendar com id_opcao_horario 2 neste turno, sem buscar de novo; mande o resumo, diga que o outro horário fica para a próxima pessoa e pergunte só se pode confirmar este. Depois do sim, a ferramenta diz qual é o próximo.');
+  assert.match(d1(it('18:00 Black', '18:40 Black', '19:20 Black', '18:40 Black'), 3), /: "18:00 Black" \(id 1\), "18:40 Black" \(id 2\) e "19:20 Black" \(id 3\)\. O pedido tem 3 pessoas .*id_opcao_horario 1 .*os outros horários ficam para as próximas pessoas/);
+  for (const [itens, faltam, o] of [[it('18:40 Black', '19:20 Black'), 1, of()], [it('18:40 Black', '19:20 Black'), 0, of()], [it('18:40 Black', '19:20 Black'), 2, of('sequencia')]]) {
+    assert.match(d1(itens, faltam, o), /vale a última/, JSON.stringify([faltam, o.tipo])); // 1 pessoa so, sem pedido ou lista de sequencia: a ultima
+  }
+  assert.deepEqual([d1(it('18:40 Black'), 2), d1(it('18:40 Black', 'ops, é o das 18:00'), 2)], ['', '']); // um toque, ou fala depois: como antes
   // um toque so, ou o mesmo item duas vezes: escolheu, sem linha a mais (a "Ultima oferta" ja leva os ids)
   assert.deepEqual([linha(it('18:40 Black'), of()), linha(it('18:40 Black', '18:40 black '), of())], ['', '']);
   // caixa, acento e pontuacao em volta do titulo nao impedem o toque
@@ -1383,6 +1393,9 @@ console.log('agente.test.js retomada longa ok');
   assert.deepEqual(tx('Tenho estes horários.', { ...ofD, itens: [{ id: '1', rotulo: '15:00', valor: { data: '2026-12-10', hora: '15:00' } }] }), ['Tenho estes horários. Horários para quinta-feira, 10/12. Qual fica melhor pra você?']);
   const ofS = { tipo: 'sequencia', completa: true, itens: [{ id: '1', rotulo: '10:00 Kiel', valor: { data: '2026-12-10', itens: [{ servico: 'corte adulto', hora: '10:00' }, { servico: 'barba', hora: '10:40' }] } }] };
   assert.deepEqual(tx('Tenho estas opções com o Kiel.', ofS), ['Tenho estas opções com o Kiel. Horários de corte adulto + barba para quinta-feira, 10/12. Qual fica melhor pra você?']);
+  // f (PROD 17/12, contato 994): dois servicos iguais (duas pessoas) aparecem os dois, nao um so
+  const ofS2 = { ...ofS, itens: [{ ...ofS.itens[0], valor: { data: '2026-12-10', itens: [{ servico: 'corte adulto', hora: '10:00' }, { servico: 'corte adulto', hora: '10:40' }] } }] };
+  assert.deepEqual(tx('Tenho estas opções com o Kiel.', ofS2), ['Tenho estas opções com o Kiel. Horários de corte adulto + corte adulto para quinta-feira, 10/12. Qual fica melhor pra você?']);
   // resumo (sem lista), lista de outro tipo e oferta sem data: nada e acrescentado
   assert.deepEqual(tx('Corte adulto com Kiel amanhã às 15:00. Posso confirmar?', ofD, true), ['Corte adulto com Kiel amanhã às 15:00. Posso confirmar?']);
   assert.deepEqual(tx('Qual serviço você quer?', { tipo: 'servico', itens: [{ id: 's1', rotulo: 'corte adulto', valor: { data: '2026-12-10' } }] }), ['Qual serviço você quer?']);
@@ -1476,6 +1489,12 @@ console.log('agente.test.js retomada longa ok');
   assert.equal(sinais({ itens: misto, hist: hLista, opcoes: { ...ofH, tipo: 'barbeiro' }, fala: 'x' }).escolha, null); // nao e horario
   assert.equal(sinais({ itens: toque('14:40', '2026-12-07T15:10:10.000Z'), hist: hLista, opcoes: ofH, fala: '14:40' }).escolha, null); // corrida
   assert.equal(comLista('pode ser').escolha, null);
+  // toques (D1, 18/12): todos os itens tocados no turno, com o carimbo da oferta, quando sao mais de um; o bv-graces guarda os outros
+  const ofT = { ...ofH, itens: [...ofH.itens, { id: '3', rotulo: '19:20 Black' }] }, dois2 = [...toque('14:00', '2026-12-07T15:11:00.000Z'), ...toque('19:20 Black', '2026-12-07T15:11:02.000Z')];
+  assert.deepEqual(sinais({ itens: dois2, hist: hLista, opcoes: ofT, fala: 'x' }).toques, ['1@2026-12-07T15:10:20.000Z', '3@2026-12-07T15:10:20.000Z']);
+  for (const [itens, o] of [[toque('14:00', '2026-12-07T15:11:00.000Z'), ofT], [dois2, { ...ofT, em: undefined }], [dois2, { ...ofT, tipo: 'servico' }], [[...toque('14:00', '2026-12-07T15:10:10.000Z'), ...toque('19:20 Black', '2026-12-07T15:10:11.000Z')], ofT]]) {
+    assert.equal(sinais({ itens, hist: hLista, opcoes: o, fala: 'x' }).toques, undefined); // um toque, sem carimbo, outro tipo ou corrida
+  }
   assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null, escolha: null, idade_dita: false, falas: [] });
   // falas (G-a, 16/12): um texto por turno do cliente na sessao (as mensagens seguidas juntas), o atual por ultimo; imagem descrita e
   // fala da equipe nao entram, e a marca do audio sai. O bv-graces conta as pessoas sobre elas (bvgPessoas)
@@ -1728,6 +1747,20 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.equal(bvTextoFaltam({ pedidas: 3, marcadas: 1, feitos: ['a', 'b'] }, M), 'Prontinho, marquei: a; b. Ainda falta marcar mais 2 pessoas. Quer que eu veja os horários?');
   assert.equal(bvTextoFaltam({ pedidas: 2, marcadas: 1 }, M), 'Ainda falta marcar mais uma pessoa. Quer que eu veja os horários?'); // so o parcial: sem resumo
   for (const p of [{ pedidas: 2, marcadas: 2, feitos: ['a'] }, { pedidas: 2, marcadas: 3 }, null, undefined, 'x', 5, {}]) assert.equal(bvTextoFaltam(p, M), '', JSON.stringify(p));
+  // barreira do Compor (e, 18/12; PROD 18/12, contato 3788): a escrita deste turno deixou gente por marcar e o texto nao fala disso
+  const msg = (...t) => t.map((texto, k) => ({ n: k + 1, tipo: 'texto', texto }));
+  const P3788 = { pedidas: 2, marcadas: 1, feitos: ['corte com maquina com Kiel em sexta-feira, 18/12 às 18:40 (R$ 70,00)'] };
+  const calada = a.bvFaltaCalada(msg('Prontinho! Marquei seu corte com o Kiel hoje às 18:40.'), P3788, 0, M, cfg1);
+  assert.deepEqual(calada.map((m) => [m.n, m.texto]), [[1, 'Prontinho! Marquei seu corte com o Kiel hoje às 18:40.'], [2, 'Ainda falta marcar mais uma pessoa. Quer que eu veja os horários?']]); // o que foi marcado o modelo ja disse
+  assert.ok(bvPessoasDitas(calada.map((m) => m.texto), 2) < 2); // o texto acrescentado nao afirma as duas marcadas
+  // o modelo ja falou da pessoa que falta: nada muda
+  for (const t of ['Marquei o seu às 18:40. Agora falta o do seu pai: qual serviço ele vai fazer?', 'Pronto, o primeiro está marcado. Vamos ver o da segunda pessoa?', 'Feito! E para o outro corte, qual serviço?', 'Agora o seu pai: corte adulto às 19:20 com o Black, pode ser?'])
+    assert.equal(a.bvFaltaCalada(msg(t), P3788, 0, M, cfg1).length, 1, t);
+  // sem escrita neste turno, ou ninguem faltando: nada muda
+  for (const [p, antes] of [[P3788, 1], [{ ...P3788, marcadas: 2 }, 1], [null, 0], [{ pedidas: 0, marcadas: 1 }, 0]]) assert.equal(a.bvFaltaCalada(msg('Marquei.'), p, antes, M, cfg1).length, 1, JSON.stringify([p, antes]));
+  // no limite de mensagens, vai no fim da ultima
+  const cheia = a.bvFaltaCalada(msg('a', 'b', 'c', 'Marquei.'), P3788, 0, M, cfg1);
+  assert.deepEqual([cheia.length, cheia[3].texto], [4, 'Marquei. Ainda falta marcar mais uma pessoa. Quer que eu veja os horários?']);
   console.log('agente.test.js duas pessoas marcadas ok');
 }
 
