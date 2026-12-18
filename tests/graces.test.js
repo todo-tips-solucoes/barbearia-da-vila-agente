@@ -5720,6 +5720,13 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   for (const fs of [[FALAS[3]], ['Pode ser com dois barbeiros diferentes, mas tem que ser juntos, ao mesmo tempo'], ['os dois juntos às 19'], ['pode ser no mesmo horário, cada um com um barbeiro'], ['dá pra ser na mesma hora?'], ['ao mesmo tempo', 'pode ser'], ['simultâneo']]) assert.equal(g.bvgJuntos(fs), true, fs.join(' | '));
   for (const fs of [['não precisa ser ao mesmo tempo'], [FALAS[3], 'Então pode ser em horários diferentes mas começando às 19?'], ['pode ser um depois do outro'], ['os dois com o mesmo barbeiro'],
     ['ele vai junto'], ['marca o meu junto com o dele'], ['pode ser com barbeiros diferentes'], ['ao mesmo tempo ou um depois do outro, tanto faz'], ['dois horários seguidos'], [], undefined]) assert.equal(g.bvgJuntos(fs), false, String(fs));
+  // recuo (revisao 18/12): a fala mais recente que nega o juntos ou pede a sequencia desliga, e a antiga nao religa
+  for (const r of ['ah, não precisa ser ao mesmo tempo', 'não precisa ser juntos, pode ser seguido', 'um após o outro', 'seguido', 'um de cada vez', 'em seguida', 'não precisa ser simultâneo',
+    'primeiro eu e depois ele', 'nem precisa ser junto']) assert.equal(g.bvgJuntos(['eu e meu filho, ao mesmo tempo', r]), false, r);
+  for (const r of ['queremos cortar simultaneamente', 'ao msm tempo', 'os dois no mesmo horário, pode ser seguido de barba depois pra mim']) assert.equal(g.bvgJuntos(['eu e meu filho', r]), true, r);
+  // "juntos" fora do arranjo das pessoas: cabelo e barba, pagamento, preco, remarcacao (a fala nao conta; a anterior segue valendo)
+  for (const r of ['posso pagar os dois juntos no pix?', 'pra mim cabelo e barba juntos, pro meu filho corte infantil', 'ao mesmo tempo eu queria saber o preço',
+    'pode fazer cabelo e barba no mesmo horário?', 'remarca pro sábado no mesmo horário']) assert.deepEqual([g.bvgJuntos([r]), g.bvgJuntos(['eu e meu filho, juntos', r])], [false, true], r);
   assert.equal(entS({ operacao: 'horarios_livres', data: '2026-12-18', sinais: sinais() }).juntos, true); // derivado na normalizacao, das falas do fluxo
   assert.equal(g.bvGNormalizar({ ...base, ambiente: 'producao', operacao: 'horarios_livres', data: '2026-12-18', juntos: true }, cS).resultado.code, 'campo_desconhecido'); // nunca do modelo
 
@@ -5762,6 +5769,15 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual([off.resultado.total, off.efeitos.pedido.juntos_avisado], [0, true]);
   assert.match(off.resultado.orientacao, /ainda não é marcado por aqui; nada foi buscado/);
   assert.equal(etapa(busca({}, { ...ped, juntos_avisado: true }, cOff)), 'enc_prof');
+  // a idade vem antes do aviso (revisao 18/12): sem ela, a pergunta da idade sai primeiro e o aviso fica para a busca seguinte
+  const INF = 'aaaa0003-0000-4000-8000-000000000003', comInf = { ...ped, servicos_vistos: [...vistos, { id: 's3', idServico: INF, nome: 'Corte Infantil', preco: 60 }] };
+  assert.equal(busca({ id_opcoes_servicos: ['s1', 's3'] }, comInf, cOff).final.resultado.code, 'idade_nao_dita');
+  // faixa de cada um (17/12): a crianca fica com o de costume dela, tambem com o filho primeiro; o pai, com o dele
+  const fx = { ...comInf, ultimo: { ...ped.ultimo, rank: [P], idade: { rank: [K], barbeiro: { idProfissional: K, apelido: 'Kiel' } } } }, gx = { [P]: ['18:00'], [K]: ['18:00'], [B]: ['18:00'] };
+  for (const ids of [['s3', 's1'], ['s1', 's3']]) {
+    const it = rodar(busca({ id_opcoes_servicos: ids, sinais: JSON.stringify({ falas: ['eu e meu filho, ao mesmo tempo'], idade_dita: true }) }, fx), loja(gx)).f.efeitos.opcoes.itens[0].valor.itens;
+    assert.deepEqual(it.map((z) => [z.servico, z.apelido, !!z.indicado]).sort(), [['Corte Infantil', 'Kiel', false], ['corte adulto', 'Pedro Henrique', false]], ids.join());
+  }
   // barreiras de sempre: o cliente do barbeiro que so a equipe agenda vai para a equipe antes de buscar
   assert.equal(busca({}, { ...ped, ultimo: { ...ped.ultimo, humano: 'Jayme' } }).final.resultado.code, 'encaminhar_equipe');
 
@@ -5788,9 +5804,12 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   // o 2o recusado depois do 1o gravado (A15, se a Graces nao aceitar dois no mesmo cadastro): o 1o fica, nada e recriado nem cancelado
   fim = g.bvGPasso(w2.st, [ok({ sucesso: false, mensagem: 'Cliente já possui agendamento neste horário' })], cS).final;
   assert.deepEqual([fim.efeitos.proposta_upd.estado, fim.resultado.criados, fim.efeitos.falha.motivo], ['parcial', [{ servico: 'corte com maquina', hora: '18:40' }], 'conjunto_parcial']);
-  assert.match(fim.resultado.orientacao, /^conjunto parcial ao mesmo tempo: .* outro barbeiro às 18:40 para o que faltou .* ou se prefere a equipe$/);
+  assert.match(fim.resultado.orientacao, /^conjunto parcial ao mesmo tempo: a agenda não aceitou dois horários juntos .* logo em seguida \(horarios_livres do serviço que faltou, com a_partir 19:20\) ou se prefere a equipe$/);
   assert.equal(fim.efeitos.pedido.pessoas.marcadas, 1);
   assert.match(fim.resultado.falta_pessoas, /falta 1/);
+  // outra recusa (o horario do barbeiro foi tomado): outro barbeiro no mesmo inicio, ou a equipe
+  fim = g.bvGPasso(w2.st, [ok({ sucesso: false, mensagem: 'Horário indisponível' })], cS).final;
+  assert.match(fim.resultado.orientacao, /^conjunto parcial ao mesmo tempo: .* outro barbeiro às 18:40 para o que faltou .* ou se prefere a equipe$/);
   // TESTE (redirecionar_escrita): as duas escritas vao ao unico barbeiro de teste, no mesmo inicio; a Graces recusaria a 2a. Por isso o
   // roteiro da suite para no resumo (pendentes: 1) e a escrita real e provada pela sonda D18 (ou por um 2o barbeiro de teste)
   assert.ok(f2S({ ...cfg, simultaneo: true }).reqs.every((q) => q.qs.idProfissional === TESTE));
