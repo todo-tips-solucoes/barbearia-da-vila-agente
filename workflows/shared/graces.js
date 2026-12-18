@@ -1146,8 +1146,10 @@ function bvgPlanoUm(i, ctx0, cfg) {
       if (i.qualquer && !i.id_opcao_barbeiro && !listados) return chamar([{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], { etapa: 'ag_prof', servico: s, qualquer: true, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir });
       // Barbeiro de costume (owner, 17/12, D1 e D3): vale para qualquer servico que ele faca, pelo ranking da faixa do servico; o primeiro
       // do ranking que faz. O do ultimo corte ja foi conferido na identificacao; os listados deste servico tambem; senao, um estagio le quem faz.
-      // R88 (TESTE, 18/12): o barbeiro escolhido na sessao vale na faixa do servico em que foi escolhido; o do filho nao passa ao pedido do pai
-      const escFaixa = ctx.pedido.barbeiro && !(ctx.pedido.servico && !!bvServicoDeIdade(ctx.pedido.servico.nome) !== !!idadeS) ? ctx.pedido.barbeiro : null;
+      // R88 (TESTE, 18/12): o barbeiro escolhido na sessao vale na faixa do servico em que foi escolhido; o do filho nao passa ao pedido do pai.
+      // R18 (18/12): o que o cliente pediu pelo nome vale tambem na outra faixa ("O Pedro tem?" para a crianca, depois "na verdade e pra mim")
+      const pb = ctx.pedido.barbeiro, outraFaixa = !!pb && !!ctx.pedido.servico && !!bvServicoDeIdade(ctx.pedido.servico.nome) !== !!idadeS;
+      const escFaixa = pb && (!outraFaixa || bvgBarbeiroDito(pb, ctx, i.sinais)) ? pb : null;
       const livre = !escFaixa && !bAg && !i.qualquer && !i.id_opcao_barbeiro, rk = livre ? bvgCostumeDe(ult, idadeS) : [];
       const hab = !livre ? null : ult.barbeiro && ult.servico && ult.servico.idServico === s.idServico ? ult.barbeiro : !rk.length ? null
         : listados ? rk.map((id) => ctx.pedido.barbeiros.find((b) => b.idProfissional === id)).find(Boolean) || null : undefined;
@@ -1846,6 +1848,10 @@ function bvgMarcaEquipe(visitas, humDe, idade = false) {
 const BVG_RELER = { reler: true };
 // Sem barbeiro escolhido nem de costume que faca o servico (owner, 17/12): "qualquer" so quando o cliente diz que tanto faz (regra do prompt)
 const BVG_SEM_BARBEIRO = 'pergunte com qual barbeiro, mandando a lista (listar_barbeiros)';
+// R18 (18/12): o cliente pediu este barbeiro pelo nome numa fala da sessao (sinais.falas, do fluxo; nunca do modelo): apelido, o primeiro
+// nome dele ou o nome de registro (tambem_chamado da lista)
+const bvgBarbeiroDito = (b, ctx, sn) => { const fs = Array.isArray((sn || {}).falas) ? sn.falas : [], l = (ctx.pedido.barbeiros || []).find((x) => x.idProfissional === b.idProfissional) || {};
+  return !!bvBarbeiroHumano({ nome: fs.join(' ') }, [{ nome: b.apelido, apelidos: [String(b.apelido || '').trim().split(/\s+/)[0], l.tambem_chamado].filter(Boolean) }]); };
 // ids do ranking da faixa; o pedido de antes de 17/12 (sem rank) vale pelo barbeiro gravado
 const bvgCostumeDe = (u, idade) => { const x = u || {}; return idade ? ((x.idade || {}).humano ? [] : (x.idade || {}).rank || []) : Array.isArray(x.rank) ? x.rank : x.barbeiro && x.barbeiro.idProfissional ? [x.barbeiro.idProfissional] : []; };
 

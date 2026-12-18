@@ -5418,6 +5418,14 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult' }, { servico: CIs, barbeiro: { idProfissional: 'bk', apelido: 'Kiel' } })), ['bp', 'bp']);
   assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'si', sinais: IDADE }, { servico: CIs, barbeiro: { idProfissional: 'bk', apelido: 'Kiel' } })), ['bk', 'bk']);
   assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'sb' }, { servico: { idServico: SV.CA[0], nome: 'corte adulto', opcao_id: 'sa' }, barbeiro: { idProfissional: 'bk', apelido: 'Kiel' } })), ['bk', 'bk']);
+  // R18 (18/12): o barbeiro que o cliente pediu pelo nome na sessao vale tambem na outra faixa; a fala vem do fluxo (sinais.falas)
+  const KIEL = { servico: CIs, barbeiro: { idProfissional: 'bk', apelido: 'Kiel' } }, falas = (...f) => JSON.stringify({ falas: f });
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas('Vocês atendem criança?', 'O Kiel tem?', 'corte adulto') }, KIEL)), ['bk', 'bk']);
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas('o kiel tem horario?') }, { ...KIEL, barbeiro: { idProfissional: 'bk', apelido: 'Kiel Souza ' } })), ['bk', 'bk']); // o primeiro nome do apelido
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas('O Ezequiel tem?') }, { ...KIEL, barbeiros: [{ opcao_id: '1', idProfissional: 'bk', apelido: 'Kiel', tambem_chamado: 'Ezequiel' }] })), ['bk', 'bk']);
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas('Quero marcar o corte do meu filho de 8 anos', 'E pra mim também') }, KIEL)), ['bp', 'bp']); // R88: sem o nome, o de costume
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas('O Kielzinho tem?') }, KIEL)), ['bp', 'bp']); // palavra inteira
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: '{"falas":"O Kiel tem?"}' }, KIEL)), ['bp', 'bp']); // falas fora do formato: como sem fala
 
   // D6 e S1: a crianca do cadastro com a equipe -> o pedido de crianca vai para a equipe, sem consulta, em todos os caminhos
   const EQ = { ...ULT, idade: { rank: [], humano: 'Jayme' } }, enc = (r) => r.final && r.final.resultado.code === 'encaminhar_equipe' && !r.reqs;
