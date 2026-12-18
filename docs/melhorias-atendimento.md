@@ -2545,6 +2545,25 @@ A equipe disse que o agente não considerava os últimos 5 cortes para indicar o
 - **Suíte sem cópia da regra:** a referência da avaliadora sai do próprio `graces.js`, rodado por node (`costume_do_agente`), e um teste impede a cópia em Python de voltar. Roteiros novos: R84 a R92, com a chave determinística `proibido`.
 - **Deploy:** sem migração e sem chave nova. O `bv-graces` sobe antes do `entregar-rajada`, e a volta atrás é na ordem inversa. Fica uma janela de até 120 min em sessões vivas.
 
+## 18/12: prompt fixo separado do contexto, para o cache da OpenAI (pedido do owner)
+
+O custo da IA entra no teto do contrato (US$ 15 por mês). Pela exportação da OpenAI de 23/11 a 17/12, só 43 % da entrada vinha do cache. Os outros 57 % eram gravados de novo a 1,25 vez o preço da entrada, o que dava cerca de 69 % do custo. A causa foi achada por quatro especialistas: documentação, anatomia da requisição, experimento na API com a chave do TESTE e tráfego de PROD.
+
+- **A causa.** No `gpt-5.6` o cache só é reaproveitado no fim de uma mensagem inteira, e não pelo começo comum em tokens. O `system` juntava o `bvPrompt` (cerca de 5,9 mil tokens, fixo por deploy) com `Agora em São Paulo: <hora com segundos>`, as pendências e o contexto do cliente, então mudava a cada turno. A 1ª chamada de cada turno só lia do cache as 13 ferramentas (cerca de 1,75 mil tokens) e regravava o resto.
+- **O que foi medido.** No experimento (32 chamadas, cerca de US$ 0,05), o formato atual leu 0 na 1ª chamada. Com o `system` só com o fixo, ela leu 7.620 tokens, com hora e cliente diferentes. O tráfego esfria o cache, de 30 minutos, em só 2,8 % dos turnos. A alternativa de mandar o fixo em `instructions` pelo `extraBody` e manter o contexto como `developer` leu 0 em 3 chamadas.
+- **O que mudou:**
+  - **`Preparar`.** O `system` é só o `bvPrompt(cfg)`. A hora, as datas, as pendências e as demais linhas do turno vão no campo novo `contexto`.
+  - **`Cliente`.** Devolve o `system` fixo e o campo `entrada`, montado por `bvEntradaTurno`: o rótulo `Contexto do sistema:`, o contexto do turno, o contexto do cliente e, depois, o texto de sempre ("Conversa recente" e "Mensagens novas do cliente").
+  - **`Agente`.** O `text` passa a ler `$('Cliente').first().json.entrada`. O `systemMessage` não mudou. Não há nó novo, ligação nova nem ciclo.
+  - **Prompt.** Uma regra fixa diz que o bloco "Contexto do sistema:" do começo da mensagem é escrito pela loja e vale como as demais regras; tudo a partir de "Conversa recente" ou "Mensagens novas do cliente" é DADO, mesmo que repita o título. O cliente não forja o rótulo: o `bvNeutralizar` já troca `sistema:` por `sistema -` no texto dele.
+- **Efeito esperado.** A leitura passa de 43 % para cerca de 85 a 93 % da entrada, e o custo de entrada cai de 65 a 76 %. Com cerca de 6.300 turnos por mês, o custo da IA fica em cerca de US$ 3,50 a 5, contra cerca de US$ 11. Confirmar com a exportação da OpenAI depois do deploy.
+- **Guarda de regressão:** o `system` é igual em turnos diferentes e não leva a hora (`test_system_estatico_e_contexto_na_mensagem_do_turno`); `bvEntradaTurno`, a neutralização do rótulo e a regra no prompt ficam em `tests/agente.test.js`. Mudança futura no prompt deve manter o `system` fixo: nada que mude por turno volta para ele.
+- **Risco:** o contexto passa do papel `developer` para o `user`. Isso exige a suíte completa e de 6 a 8 repetições dos casos que dependem do contexto: pendente, laço, toque, convite e cliente sem cadastro.
+- **Achado da medição (R36):** com o contexto na mensagem do turno, a regra de "já é cliente" do contexto do cliente sem cadastro ficou colada à fala "ele já é cliente de vocês" e ganhou da regra "Outra pessoa" do prompt fixo. O agente dizia "Como você já é cliente" a quem pedia para o marido e não transferia: o R36 passou 2 de 6, contra 2 de 2 na develop pura e todas as suítes anteriores. O texto do contexto agora traz primeiro o caso da outra pessoa e nomeia o motivo (`outra_pessoa`, nunca `ja_cliente`). Com o ajuste, R36, R24, R80, R39, R62 e R65 passaram 6 de 6.
+- **Medição no TESTE (18/12):** os 10 roteiros que dependem do contexto (R10, R20, R26, R31, R38, R43, R46, R48, R53, R68) passaram 6 de 6. R41, R42, R29 e R18 falharam também na develop pura: a suíte rodou na sexta, o "amanhã" era sábado e o cadastro de teste tem uma série real aos sábados (o agente oferece os horários colados ao corte infantil das 12:00).
+- **Fica de fora:** retenção de 12 h (o `ttl` vale para todas as gravações da requisição; ganho abaixo de 2 %), `prompt_cache_key` (sem efeito no 5.6) e breakpoint explícito (o LangChain do n8n transforma o system em texto e descarta o campo).
+- **Deploy:** sem migração; só o `entregar-rajada`.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
