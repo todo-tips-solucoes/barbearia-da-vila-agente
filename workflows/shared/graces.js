@@ -1160,7 +1160,8 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // D3 (TESTE 18/12, R99: 2 de 3): com o "juntos" dito depois da sequencia oferecida, o modelo buscava um servico so e o pai ficava de
       // fora. O servico esta entre os da sequencia oferecida no mesmo dia (pedido.servicos) e eles cabem nas pessoas: busca todos juntos
       const seqJ = !ag && ctx.opcoes.tipo === 'sequencia' && (ctx.opcoes.itens || []).some((x) => (x.valor || {}).data === i.data) ? ctx.pedido.servicos : null;
-      if (cfg.simultaneo && Array.isArray(seqJ) && seqJ.some((x) => x && x.idServico === s.idServico) && juntosEm(seqJ)) return encMesmo(seqJ, true);
+      // so com o juntos na fala do turno (revisao 18/12): "meu pai desistiu, vê só o meu" busca um servico
+      if (cfg.simultaneo && Array.isArray(seqJ) && seqJ.some((x) => x && x.idServico === s.idServico) && juntosEm(seqJ) && bvgJuntos((i.sinais.falas || []).slice(-1))) return encMesmo(seqJ, true);
       // R88 (TESTE, 18/12, 7 de 8): sem o servico dito, o pedido do proprio cliente ("e pra mim também") herdava o corte infantil da busca
       // da crianca, com o barbeiro dela, e o toque o marcaria. Servico de faixa herdado so vale com a crianca na fala do turno.
       if (!ag && !i.id_opcao_servico && !i.servico_nome && i.turno_sem_crianca && bvServicoDeIdade(s.nome)) {

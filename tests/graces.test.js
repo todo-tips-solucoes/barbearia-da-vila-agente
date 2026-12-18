@@ -5781,7 +5781,8 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual([tJ.f.resultado.aguardando_confirmacao, tJ.f.efeitos.proposta_nova.acao, tJ.log.some((q) => q.m === 'POST')], [true, 'agendar_conjunto', false]);
   for (const t of [toq(FALAS.slice(0, 3)), toq(FALAS, { ...cS, simultaneo: false })]) assert.deepEqual([!!t.f.resultado.aguardando_confirmacao, t.log.filter((q) => q.m === 'POST').length], [false, 2]);
   // sem o juntos, em outro dia ou com a chave desligada, um servico segue um servico
-  for (const p of [um(FALAS.slice(0, 3)), um(FALAS, '2026-12-19'), g.bvGPlano(entS({ operacao: 'horarios_livres', data: '2026-12-18', hora: '19:00', id_opcao_servico: 's2', sinais: sinais() }, { ...cS, simultaneo: false }), { pedido: { ...c99.pedido, juntos_avisado: true }, opcoes: c99.opcoes }, { ...cS, simultaneo: false })]) {
+  // revisao 18/12: o juntos vale so na fala do turno; quem desiste de uma pessoa sem palavra de recuo busca um servico
+  for (const p of [um([...FALAS, 'meu pai desistiu, vê só o meu às 19']), um([...FALAS, 'deixa o do meu pai pra depois, vê o meu primeiro']), um(FALAS.slice(0, 3)), um(FALAS, '2026-12-19'), g.bvGPlano(entS({ operacao: 'horarios_livres', data: '2026-12-18', hora: '19:00', id_opcao_servico: 's2', sinais: sinais() }, { ...cS, simultaneo: false }), { pedido: { ...c99.pedido, juntos_avisado: true }, opcoes: c99.opcoes }, { ...cS, simultaneo: false })]) {
     assert.ok(p.reqs && !p.st.meta.enc && !p.st.meta.juntos, JSON.stringify(p.st && p.st.meta));
     assert.deepEqual([...new Set(p.reqs.map((q) => q.qs && q.qs.idServico).filter(Boolean))], [MAQ]); // so o servico da chamada
   }
