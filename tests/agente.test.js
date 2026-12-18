@@ -1049,7 +1049,7 @@ console.log('agente.test.js retomada longa ok');
   assert.match(linha(it('Esse', '18:00 Black', '18:40 Black'), of()), /^\nO cliente tocou em mais de uma opção da lista neste turno \(dado\): vale a última, "18:40 Black" \(id 2\)\. Siga com ela, sem perguntar de novo/);
   assert.match(linha(it('18:00 Black', '18:40 Black', '18:00 Black'), of('sequencia')), /vale a última, "18:00 Black" \(id 1\)/); // A, B, A: vale o ultimo
   // D1 (owner, 18/12; PROD 18/12, contato 3788): sem duas pessoas, vale a ultima, mas a resposta diz qual ficou e pergunta pelo outro
-  assert.match(linha(it('Esse', '18:00 Black', '18:40 Black'), of()), /sem perguntar de novo qual ele quer; na resposta, diga qual ficou e pergunte se ele queria também "18:00 Black" \(id 1\), e para quem \(se a ferramenta disser que ficou guardado para outra pessoa do pedido, siga a ferramenta\)\.$/);
+  assert.match(linha(it('Esse', '18:00 Black', '18:40 Black'), of()), /sem perguntar de novo qual ele quer; na resposta, diga qual ficou e, em afirmação, sem outra pergunta, que se ele queria também "18:00 Black" \(id 1\) para outra pessoa é só dizer para quem; a única pergunta da mensagem é a de confirmar \(se a ferramenta disser que ficou guardado para outra pessoa do pedido, siga a ferramenta\)\.$/);
   // com duas pessoas ou mais por marcar, todos valem: o 1o vai ao resumo e os outros ficam para as proximas
   const d1 = (itens, faltam, o = of()) => ag.bvEscolhaNaLista(itens, o, '', [], faltam).linha;
   assert.equal(d1(it('18:40 Black', '19:20 Black'), 2), '\nO cliente tocou em mais de um horário da lista neste turno (dado): "18:40 Black" (id 2) e "19:20 Black" (id 3). O pedido tem 2 pessoas por marcar: todos valem, um agendamento de cada vez. Chame agendar com id_opcao_horario 2 neste turno, sem buscar de novo; mande o resumo, diga que o outro horário fica para a próxima pessoa e pergunte só se pode confirmar este. Depois do sim, a ferramenta diz qual é o próximo.');
@@ -1059,7 +1059,7 @@ console.log('agente.test.js retomada longa ok');
   }
   assert.deepEqual([d1(it('18:40 Black'), 2), d1(it('18:40 Black', 'ops, é o das 18:00'), 2)], ['', '']); // um toque, ou fala depois: como antes
   // revisao 18/12: mais tocados que pessoas, ou lista de remarcacao (`rec`, que vai a reagendar): vale a ultima e o modelo pergunta
-  assert.match(d1(it('18:00 Black', '18:40 Black', '19:20 Black'), 2), /vale a última, "19:20 Black" \(id 3\).*também "18:00 Black" \(id 1\) e "18:40 Black" \(id 2\), e para quem/);
+  assert.match(d1(it('18:00 Black', '18:40 Black', '19:20 Black'), 2), /vale a última, "19:20 Black" \(id 3\).*também "18:00 Black" \(id 1\) e "18:40 Black" \(id 2\) para outra pessoa é só dizer para quem/);
   const ofRec = { tipo: 'horario', itens: of().itens.map((x) => ({ ...x, valor: { rec: { idAgenda: 'a1' } } })) };
   assert.match(d1(it('18:40 Black', '19:20 Black'), 2, ofRec), /vale a última/);
   assert.doesNotMatch(d1(it('18:40 Black', '19:20 Black'), 2, ofRec), /Chame agendar/);

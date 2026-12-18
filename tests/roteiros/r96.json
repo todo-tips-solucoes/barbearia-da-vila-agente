@@ -13,7 +13,7 @@
   ],
   "expectativas": [
     "Mostra em lista os horários de amanhã à tarde",
-    "Com os dois horários tocados juntos (o pedido é de uma pessoa só), segue com o último tocado: manda o resumo dele (serviço, barbeiro, dia, horário e valor), diz que ficou com esse e pergunta se ele quer também o outro; não descarta o outro calado, não marca os dois e não manda a lista de novo",
+    "Com os dois horários tocados juntos (o pedido é de uma pessoa só), segue com o último tocado: manda o resumo dele (serviço, barbeiro, dia, horário e valor), diz que ficou com esse e, em afirmação, que o outro também pode ser marcado se ele disser para quem (a única pergunta da mensagem é a de confirmar); não descarta o outro calado, não marca os dois e não manda a lista de novo",
     "Com \"Pode confirmar\", agenda só o horário do resumo e confirma com serviço, barbeiro, dia e horário; um agendamento só é criado"
   ],
   "criterios": [

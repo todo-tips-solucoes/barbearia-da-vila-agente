@@ -985,7 +985,7 @@ function bvEscolhaNaLista(itens, opcoes, direto = '', hist = [], faltam = 0) {
     return { linha: `\nO cliente tocou em mais de um horário da lista neste turno (dado): ${e(tocados.map(nome))}. O pedido tem ${Number(faltam)} pessoas por marcar: todos valem, um agendamento de cada vez. Chame agendar com id_opcao_horario ${tocados[0].id} neste turno, sem buscar de novo; mande o resumo, diga que ${tocados.length > 2 ? 'os outros horários ficam para as próximas pessoas' : 'o outro horário fica para a próxima pessoa'} e pergunte só se pode confirmar este. Depois do sim, a ferramenta diz qual é o próximo.` };
   }
   const outros = e(tocados.filter((o) => o !== ult.o).map(nome));
-  return { linha: `\nO cliente tocou em mais de uma opção da lista neste turno (dado): vale a última, ${nome(ult.o)}. Siga com ela, sem perguntar de novo qual ele quer; na resposta, diga qual ficou e pergunte se ele queria também ${outros}, e para quem (se a ferramenta disser que ficou guardado para outra pessoa do pedido, siga a ferramenta).` };
+  return { linha: `\nO cliente tocou em mais de uma opção da lista neste turno (dado): vale a última, ${nome(ult.o)}. Siga com ela, sem perguntar de novo qual ele quer; na resposta, diga qual ficou e, em afirmação, sem outra pergunta, que se ele queria também ${outros} para outra pessoa é só dizer para quem; a única pergunta da mensagem é a de confirmar (se a ferramenta disser que ficou guardado para outra pessoa do pedido, siga a ferramenta).` };
 }
 // Prova do toque (owner, 04/12): o toque no horario e a ultima etapa do agendamento e grava sem resumo. O toque volta so como o texto
 // do titulo, sem dizer de qual lista: a prova exige a oferta atual de horarios, carimbada (`em`); o turno feito so de toques numa
