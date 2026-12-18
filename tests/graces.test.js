@@ -241,8 +241,22 @@ assert.equal(g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_barbeiro
     const f = g.bvGPlano(entrada({ operacao: 'funcionamento' }), ctxOp({}, {}), { ...cfg, handoff: { funcionamento: require(`../config/ambientes/${amb}.json`).handoff.funcionamento } });
     assert.equal(f.reqs, undefined, amb); // nenhum request
     assert.deepEqual(f.final.resultado.horarios, dono, amb);
-    assert.match(f.final.resultado.orientacao, /horário de funcionamento da loja; os horários para marcar vêm de horarios_livres: não use este horário para recusar/);
+    // owner, 17/12: o horario da loja nao limita a marcacao; pergunta so sobre a loja nao puxa agenda de barbeiro
+    assert.match(f.final.resultado.orientacao, /^este é o horário de funcionamento da loja; não limita a marcação \(os horários para marcar vêm de horarios_livres\)\. Pergunta só sobre o horário da loja \(abre, fecha, está aberto agora\): responda com ele, sem falar de agenda de barbeiro\. Dia fora da lista/);
   }
+  // owner, 17/12: o horario da loja nao filtra a oferta; vale a grade da Graces. Domingo 20/12 (fixo 09:20-15:00): Kiel abre 08:40, Rodrigo vai ate 16:40
+  const c2 = { ...cfg, handoff: { funcionamento: require('../config/ambientes/producao.json').handoff.funcionamento } };
+  const [ab, fe] = c2.handoff.funcionamento['7'];
+  assert.ok(ab > '08:40' && fe < '16:00'); // premissa: 08:40, 16:00 e 16:40 ficam fora do fixo de domingo
+  const gR = ok({ minutos: 40, funcionamento: { horaInicio: '08:00', horaFim: '18:00' }, horarios: ['14:00', '16:00', '16:40'] });
+  const gK = ok({ minutos: 40, funcionamento: { horaInicio: '08:00', horaFim: '18:00' }, horarios: ['08:40', '09:20'] });
+  const dom = (o) => { const pl = g.bvGPlano(entrada({ operacao: 'horarios_livres', qualquer: true, data: '2026-12-20', ...o }), ctxH, c2); return g.bvGPasso(pl.st, [gR, gK, ok({ horarios: [] }), ok({ horarios: [] })], c2).final.resultado; };
+  const horas = (o) => dom(o).opcoes.map((x) => x.hora);
+  assert.deepEqual(horas({}), ['08:40', '09:20', '14:00', '16:00', '16:40']);
+  assert.deepEqual(horas({ periodo: 'manha' }), ['08:40', '09:20']);
+  assert.deepEqual(horas({ periodo: 'tarde', texto_cliente: 'tem mais tarde?' }), ['14:00', '16:00', '16:40']);
+  assert.deepEqual(horas({ hora: '15:00', texto_cliente: 'depois das 15h' }), ['16:00', '16:40']);
+  assert.equal(dom({ hora: '16:40' }).horario_pedido_livre, '2');
   for (const c of [cfg, { ...cfg, handoff: { funcionamento: {} } }, { ...cfg, handoff: { funcionamento: { 1: ['12:00'], 2: 'x' } } }]) {
     const v = g.bvGPlano(entrada({ operacao: 'funcionamento' }), ctxOp({}, {}), c);
     assert.equal(v.reqs, undefined);
