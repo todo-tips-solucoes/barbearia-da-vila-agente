@@ -480,7 +480,9 @@ console.log('agente.test.js itens 7 a 9 ok');
     const varios = txt({ rank: ['id-Kiel'], servicos: ['corte adulto', 'barba design'], barbeiro: B('Kiel') });
     assert.match(varios, /repetir os mesmos, corte adulto e barba design com o Kiel, que costuma te atender/);
     const crianca = txt({ rank: ['id-Kiel'], servico: { nome: 'corte adulto' }, barbeiro: B('Kiel'), idade: { rank: ['id-Black'], barbeiro: B('Black') } });
-    assert.match(crianca, /Corte de criança neste cadastro \(dado\): barbeiro de costume das crianças, Black\. .*proponha com o Black, que costuma fazer o corte das crianças do seu cadastro/);
+    assert.match(crianca, /Corte de criança neste cadastro \(dado\): barbeiro de costume das crianças, Black\. .*Proponha com o Black, que costuma fazer o corte das crianças do seu cadastro/);
+    assert.match(crianca, /com a idade dita, o serviço é o corte da faixa dela .*sem perguntar qual corte/); // R88 no TESTE, 18/12: perguntava qual corte ao filho de 8 anos
+    assert.match(crianca, /Esse barbeiro vale só para a criança: no pedido para o próprio cliente, não o use/); // R88, rodada 4: o pai saiu com o Kiel
     const equipe = txt({ rank: ['id-Kiel'], servico: { nome: 'corte adulto' }, barbeiro: B('Kiel'), idade: { rank: [], humano: 'Jayme' } });
     assert.match(equipe, /as crianças costumam cortar com um barbeiro que só a equipe agenda\. Pedido de horário para criança ou adolescente: chame transferir_atendimento/);
     assert.doesNotMatch(equipe, /Jayme|proponha com o (?!Kiel)/); // o nome do barbeiro da equipe nao vai ao modelo; nada de propor horario para a crianca
