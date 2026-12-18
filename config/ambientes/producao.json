@@ -135,7 +135,8 @@
       "visitas": 5
     },
     "agendar_no_toque": true,
-    "confirma_ate_dias": 3
+    "confirma_ate_dias": 3,
+    "simultaneo": false
   },
   "textos": {
     "contingencia": "Opa, tive um probleminha aqui agora. Pode me mandar de novo daqui a pouquinho?",

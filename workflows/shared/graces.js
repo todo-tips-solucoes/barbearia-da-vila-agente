@@ -197,6 +197,7 @@ function bvGNormalizar(raw, cfg) {
     if (bvBarbeiroHumano({ nome: v.texto_cliente }, cfg.humanos)) v.cita_barbeiro_humano = true; // prova do motivo barbeiro_humano (M14); derivado da fala
     if (bvgNumeroAntigo(v.texto_cliente, v.telefone)) v.numero_antigo = true; // prova do ja_cliente com numero antigo; derivado da fala, nao entra de fora
   }
+  if (v.operacao === 'horarios_livres' && bvgJuntos(v.sinais.falas)) v.juntos = true; // D3: derivado das falas do fluxo; nao esta em BVG_CAMPOS
   if (v.operacao === 'horarios_livres' && v.texto_cliente !== undefined) { // derivados da fala (bvDiaDito; os dois ultimos para bvgProximaPessoa); nao estao em BVG_CAMPOS
     const d = bvDiaDito(v.texto_cliente), { t } = bvFala(v.texto_cliente);
     if (d !== null) v.dia_dito = d;
@@ -454,6 +455,22 @@ const bvgMudaDita = (t) => bvgNaoNegado(BVG_MUDA_FORTE, t) || (!BVG_PROX_PROVA.t
 // "logo depois", "dps", "em seguida", "na sequência", "logo após", "depois dele/dela/desse/dessa/do horário dela": a sequencia do
 // agendamento, a hora minima da proxima pessoa. "Depois do almoço/da escola/do trabalho" nao e (nem "logo depois do almoço").
 const BVG_SEQ_AG = /(?:^|[^a-z])(?:logo\s+(?:depois|dps|apos)(?!\s+d[aeo]s?\s)|(?:logo\s+)?(?:depois|dps|apos)\s+(?:(?:d(?:ess|est|aquel)[ea]s?|disso|disto)|(?:(?:d[oa]s?|[oa]s?)\s+)?(?:del[ea]s?|horario|corte|primeir[oa]|outr[oa]|ultim[oa]|irma[o]?|filh[oa]|menin[oa]|crianca))|(?:logo\s+)?em\s+seguida|na\s+sequencia)(?![a-z])/;
+// "Ao mesmo tempo" (D3, owner 18/12): duas pessoas ou mais no mesmo inicio, cada uma com um barbeiro. Prova do fluxo (sinais.falas, nunca
+// do modelo). Vale a fala mais recente da sessao que fala do arranjo: "ao mesmo tempo", "juntos" ou "no mesmo horario" liga; "um depois do
+// outro", "em sequencia", "horarios diferentes", "separados" ou "o mesmo barbeiro" desliga; as duas na mesma fala desligam (tanto faz =
+// a sequencia de hoje). Negada ("nao precisa ser ao mesmo tempo") nao conta. "Junto" no singular ("ele vai junto") e "barbeiros
+// diferentes" sozinho (o modo em sequencia, FR-012) ficam de fora. Pessoas e servicos sao conferidos na busca (bvgPedidas).
+const BVG_JUNTOS = /(?:^|[^a-z])(?:a?o\s+mesmo\s+tempo|simultane[ao]s?|junt(?:inh)?[oa]s|(?:n[oa]\s+)?mesm[oa]\s+(?:horario|hora)|lado\s+a\s+lado)(?![a-z])/g;
+const BVG_SEPARADOS = /(?:^|[^a-z])(?:uma?\s+depois\s+d[oa]\s+outr[oa]|(?:em|na)\s+sequencia|seguid[oa]s|horarios?\s+diferentes|separad[oa]s?|(?:o\s+)?mesmo\s+barbeiro)(?![a-z])/g;
+const bvgJuntos = (falas) => {
+  for (const f of [...(Array.isArray(falas) ? falas : [])].reverse()) {
+    const { t } = bvFala(f), j = bvgNaoNegado(BVG_JUNTOS, t), s = bvgNaoNegado(BVG_SEPARADOS, t);
+    if (j || s) return j && !s;
+  }
+  return false;
+};
+// Itens de um mesmo inicio (D3): a oferta, a proposta e o conjunto gravado de "ao mesmo tempo" (a sequencia sempre anda no tempo)
+const bvgJunto = (its) => Array.isArray(its) && its.length > 1 && its.every((x) => x && x.hora === its[0].hora && x.data === its[0].data);
 const bvgSoConsulta = (texto) => { const { t } = bvFala(texto); return BVG_CONSULTA.test(t) && BVG_PERGUNTA_EXISTE.test(t) && !BVG_PEDE_HORARIO.test(t); };
 // A fala fala do pacote ("foi o último do pacote?", "quantas sessões tenho?", "qual meu saldo?"): a transferencia pelo pacote segue (296, abaixo)
 const bvgCitaPacote = (texto) => /(?:^|[^a-z])(?:pacotes?|sess(?:ao|oes)|plano|combo|saldo|creditos?|resta|restam|falta|faltam)(?:$|[^a-z])/.test(bvFala(texto).t);
@@ -1089,8 +1106,13 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // Sequencia (owner, 24/11: "cabelo e barba de manha com o Pedro" trazia o dia inteiro de todos os barbeiros): periodo e barbeiro
       // escolhido valem como na busca de um servico. esc = o barbeiro que o cliente escolheu (opcao informada ou o da conversa; nunca
       // o habitual); qualquer=true busca todos. Barbeiro so da equipe: encaminha (clausula petrea). Nao vale para barbeiros diferentes.
-      const encPlano = (etapa, ss, esc = null, hab = null) => chamar(ss.map((x) => ({ m: 'GET', path: '/servicos/profissionais', qs: { idServico: x.idServico } })), { enc: true, etapa, servicos: ss, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, esc, hab });
-      const encMesmo = (ss, idade = false) => {
+      const encPlano = (etapa, ss, esc = null, hab = null, juntos = false) => chamar(ss.map((x) => ({ m: 'GET', path: '/servicos/profissionais', qs: { idServico: x.idServico } })), { enc: true, etapa, servicos: ss, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, esc, hab, ...(juntos ? { juntos: true } : {}) });
+      // D3 (owner, 18/12): "ao mesmo tempo" dito (i.juntos, das falas do fluxo), duas pessoas ou mais e um servico por pessoa (cabelo e
+      // barba juntos de uma pessoa so nao passa). Com a chave desligada (graces.simultaneo), a busca segue como hoje (aviso abaixo).
+      const juntosEm = (ss) => !!i.juntos && ss.length >= 2 && ss.length <= bvgPedidas(ctx.pedido.pessoas, i.sinais.falas);
+      // juntos: as mesmas barreiras (clausula petrea, D6, idade, barbeiro listado) e os mesmos preferidos (escolhido, de costume); a busca
+      // vai ao modo de barbeiros diferentes com o mesmo inicio para todos (bvgDifProf/bvgDifGrade)
+      const encMesmo = (ss, idade = false, juntos = false) => {
         const b = i.qualquer ? null : bvgBarbeiroDe(i, ctx, ctx.pedido.barbeiro);
         if (bvBarbeiroHumano(b, cfg.humanos)) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg);
         const crianca = ss.some((x) => bvServicoDeIdade(x.nome));
@@ -1099,8 +1121,11 @@ function bvgPlanoUm(i, ctx0, cfg) {
         if (semIdade) return semIdade;
         // a oferta guardada aqui e a de servicos: "mande a lista de novo" (opcao_desconhecida) nao diz qual lista
         if (!i.qualquer && (i.id_opcao_barbeiro || b) && !bvFiltrarBarbeiros([b], cfg.testeId, cfg.testeLiberado, cfg.humanos).length) return bvgFim(bvgRecusa('barbeiro_nao_listado', 'o barbeiro informado não veio da lista de barbeiros e nada foi consultado: chame listar_barbeiros com id_opcao_servico de um dos serviços e repita esta busca com o id_opcao_barbeiro da lista; se o cliente não pediu barbeiro, busque sem barbeiro'));
-        return encPlano('enc_prof', ss, b && { idProfissional: b.idProfissional, apelido: b.apelido }, b || i.qualquer ? null : bvgCostumeDe(ctx.pedido.ultimo, ss.every((x) => bvServicoDeIdade(x.nome)))); // pai e filho: o adulto
+        return encPlano(juntos ? 'dif_prof' : 'enc_prof', ss, b && { idProfissional: b.idProfissional, apelido: b.apelido }, b || i.qualquer ? null : bvgCostumeDe(ctx.pedido.ultimo, ss.every((x) => bvServicoDeIdade(x.nome))), juntos); // pai e filho: o adulto
       };
+      // Chave desligada (PROD ate a sonda D18): uma vez por sessao, nada e buscado e o modelo diz a verdade (D3-c); depois, a sequencia de hoje
+      const juntosDesligado = (ss) => juntosEm(ss) && !cfg.simultaneo && !ctx.pedido.juntos_avisado
+        && bvgFim({ ok: true, total: 0, orientacao: 'o cliente pediu os horários ao mesmo tempo, cada pessoa com um barbeiro, e isso ainda não é marcado por aqui; nada foi buscado. Diga isso em uma frase e pergunte se pode ser um depois do outro com o mesmo barbeiro (se ele topar, chame horarios_livres de novo com os mesmos serviços); se ele quiser mesmo ao mesmo tempo, ofereça a equipe em pergunta curta e separada e, com o sim, chame transferir_atendimento com motivo duas_pessoas' }, { pedido: { juntos_avisado: true } });
       if (i.id_opcao) { // FR-012: resposta do cliente a modo_encadeamento (barbeiros diferentes | separados); nunca escolhida pelo modelo
         const modo = bvgResolver(i.id_opcao, 'modo_encadeamento', ctx);
         const ss = ctx.pedido.servicos;
@@ -1109,7 +1134,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
         // guardada ja nao e a de servicos, e id_opcoes_servicos nao resolveria)
         if (modo === 'outro_dia') {
           if (!i.data || i.data === ctx.pedido.seq_dia) return bvgFim({ ok: true, orientacao: 'pergunte qual outro dia ele prefere; com a resposta, chame horarios_livres com este mesmo id_opcao e a data nova' });
-          return encMesmo(ss);
+          return encMesmo(ss, false, juntosEm(ss) && !!cfg.simultaneo);
         }
         if (modo === 'separados') {
           return bvgFim({ ok: true, modo: 'separados', servicos: ss.map((x) => ({ id: x.opcao_id, nome: x.nome })), orientacao: `agende um serviço por vez: comece por ${ss[0].nome} (listar_barbeiros com id_opcao_servico ${ss[0].opcao_id}) e, depois de agendado, siga para o próximo` }, { opcoes: {}, pedido: { modo_encadeamento: 'separados', servico: ss[0] } });
@@ -1126,7 +1151,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
         if (ss.some((x) => !x) && ctx.opcoes.tipo === 'modo_encadeamento' && Array.isArray(ctx.pedido.servicos) && ctx.pedido.servicos.length === i.id_opcoes_servicos.length) ss = ctx.pedido.servicos;
         if (ss.some((x) => !x)) return bvgFim(bvgOpcaoInvalida());
         if (ss.some((x) => bvSegundaVez(x.nome))) return bvgFim(bvgNaoOferecido());
-        return encMesmo(ss, true);
+        return juntosDesligado(ss) || encMesmo(ss, true, juntosEm(ss) && !!cfg.simultaneo);
       }
       const ag = i.id_opcao_agendamento ? bvgResolver(i.id_opcao_agendamento, 'agendamento', ctx) : null;
       if (ag) i.rec = bvgMarcaRec(ag); // derivado aqui, nao entra de fora (BVG_CAMPOS): toda busca de remarcacao marca a oferta com o agendamento dela
@@ -1354,8 +1379,9 @@ function bvgPropor(prop, resps) {
   if (acao === 'agendar_conjunto') { // FR-008: um POST por servico, em sequencia, confirmados num unico resumo
     const itens = dados.itens.map(marca);
     const mesmo = itens.every((x) => x.idProfissional === itens[0].idProfissional);
-    const resumo = mesmo ? `${itens.map((x) => `${x.servico} às ${x.hora}${bvgValor(x)}`).join(' + ')} com ${itens[0].barbeiro} em ${bvgDiaSem(itens[0].data)}`
-      : `${itens.map((x) => `${x.servico} às ${x.hora} com ${x.barbeiro}${bvgValor(x)}`).join(' + ')} em ${bvgDiaSem(itens[0].data)}`;
+    const resumo = bvgJunto(itens) ? `${itens.map((x) => `${x.servico} com ${x.barbeiro}${bvgValor(x)}`).join(' + ')}, ao mesmo tempo, em ${bvgDiaSem(itens[0].data)} às ${itens[0].hora}` // D3
+      : mesmo ? `${itens.map((x) => `${x.servico} às ${x.hora}${bvgValor(x)}`).join(' + ')} com ${itens[0].barbeiro} em ${bvgDiaSem(itens[0].data)}`
+        : `${itens.map((x) => `${x.servico} às ${x.hora} com ${x.barbeiro}${bvgValor(x)}`).join(' + ')} em ${bvgDiaSem(itens[0].data)}`;
     d = { ...dados, itens, resumo };
   } else {
     const x = marca(dados);
@@ -1483,7 +1509,8 @@ function bvgFase1(i, ctx, cfg, chamar) {
     if (soTeste && sq.itens.some((x) => x.idProfissional !== cfg.testeId)) return bvgFim(fora);
     if (sq.itens.some((x) => bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido());
     const itens = sq.itens.map((x, k) => ({ ordem: k + 1, idServico: x.idServico, servico: x.servico, idProfissional: x.idProfissional, barbeiro: x.apelido, data: sq.data, hora: x.hora, minutos: x.minutos, valor: x.valor, ...(x.indicado ? { indicado: true } : {}) }));
-    return bvgProporPacote(chamar, 'agendar_conjunto', { idCliente: ctx.pedido.idCliente, itens }, bvgJaTem(ctx.pedido, itens), bvgTocou(i, ctx, cfg, sq.data));
+    // D3-b: "ao mesmo tempo" sai sempre pelo resumo e o sim, tambem no toque (dois barbeiros e duas cadeiras de uma vez)
+    return bvgProporPacote(chamar, 'agendar_conjunto', { idCliente: ctx.pedido.idCliente, itens }, bvgJaTem(ctx.pedido, itens), !bvgJunto(itens) && bvgTocou(i, ctx, cfg, sq.data));
   }
   if (i.operacao === 'cancelar' && i.id_opcoes_agendamentos) {
     const ags = i.id_opcoes_agendamentos.map((x) => bvgResolver(x, 'agendamento', ctx));
@@ -1769,14 +1796,17 @@ function bvGPasso(st, resps0, cfg) {
 // escrita diz quantos faltam (falta_pessoas). Um ponto so, na saida do passo: toda escrita termina aqui. O pedido zera na sessao nova.
 // shortcut: `marcadas` conta agendamentos, nao pessoas (dois servicos da mesma pessoa contam dois); separar se aparecer em PROD.
 const BVG_REDUZ_A_UM = /\bso\s+(?:eu|(?:pr[ao]|para)\s+mim|el[ea]|uma?\b(?!\s+(?:corte|cabelo|barba|servico|horario)))\b/; // \"só um corte pra cada\" nao reduz; "só eu", "só pra mim", "só ele/ela", "só um/uma" (texto de bvgNomeNorm)
+// Pessoas pedidas na sessao: a conta guardada (ant = pedido.pessoas) e a das falas do fluxo (bvgPessoasSessao). Desistencia (revisao da
+// onda 2): a conta recomeca na ultima fala que reduz o pedido ("só eu mesmo" e o toque diziam que faltava uma pessoa); a conta guardada
+// antes dela nao vale, e a nova fica no pedido (a fala sai da janela de falas). Uma conta so: cobranca (abaixo) e "ao mesmo tempo" (D3).
+const bvgPedidas = (ant, falas) => {
+  const fs = Array.isArray(falas) ? falas : [], k = fs.map((f) => BVG_REDUZ_A_UM.test(bvgNomeNorm(String(f || '').slice(0, 600)))).lastIndexOf(true);
+  return Math.max(k >= 0 ? 0 : Number((ant || {}).pedidas) || 0, bvgPessoasSessao(fs.slice(Math.max(k, 0))));
+};
 function bvgPessoasFalta(r, st) {
   const e = r && r.final && r.final.efeitos;
   if (!e) return r;
-  const ant = ((st.ctx && st.ctx.pedido) || {}).pessoas || {}, falas = ((st.in || {}).sinais || {}).falas;
-  // Desistencia (revisao da onda 2): a conta recomeca na ultima fala que reduz o pedido ("só eu mesmo" e o toque diziam que faltava uma
-  // pessoa); a conta guardada antes dela nao vale, e a nova fica no pedido (a fala sai da janela de falas).
-  const fs = Array.isArray(falas) ? falas : [], k = fs.map((f) => BVG_REDUZ_A_UM.test(bvgNomeNorm(String(f || '').slice(0, 600)))).lastIndexOf(true);
-  const pedidas = Math.max(k >= 0 ? 0 : Number(ant.pedidas) || 0, bvgPessoasSessao(fs.slice(Math.max(k, 0))));
+  const ant = ((st.ctx && st.ctx.pedido) || {}).pessoas || {}, pedidas = bvgPedidas(ant, ((st.in || {}).sinais || {}).falas);
   const p = (st.meta || {}).proposta, est = (e.proposta_upd || e.proposta_nova || {}).estado, res = r.final.resultado || {};
   const gravou = !!p && /^agendar/.test(p.acao) && (est === 'executada' || est === 'parcial');
   const d = (p && p.dados) || {}, velho = p && est === 'executada' && /^(reagendar|trocar_servico)$/.test(p.acao) ? String((p.acao === 'trocar_servico' ? d.antigo || {} : d).horaInicio).slice(0, 16) : null;
@@ -2299,9 +2329,10 @@ function bvgSeqsDoPedido(seqs, meta, cfg, esc) {
   const outros = base.length > 0 && !pedida(base[0]); // os niveis nao se misturam: ou todas sao do pedido, ou nenhuma
   // o que falta vem do dia (seqs); o que a lista traz, dos itens entregues (com hora pedida, `its` e so um trecho da base)
   let o = '';
-  if (outros && !esc) o = `sem horário para os serviços em sequência ${quando}: diga isso ao cliente; a lista traz ${its.length < base.length ? 'outros' : 'os'} horários do dia`;
+  const arr = meta.juntos ? 'ao mesmo tempo' : 'em sequência'; // D3: o mesmo texto para os dois arranjos
+  if (outros && !esc) o = `sem horário para os serviços ${arr} ${quando}: diga isso ao cliente; a lista traz ${its.length < base.length ? 'outros' : 'os'} horários do dia`;
   else if (outros) {
-    const falta = meta.naoFaz ? 'não faz todos os serviços pedidos' : `não tem horário para os serviços em sequência ${bvgQuando(meta, seqs.some(dele))}`;
+    const falta = meta.naoFaz ? 'não faz todos os serviços pedidos' : `não tem horário para os serviços ${arr} ${bvgQuando(meta, seqs.some(dele))}`;
     const lista = its.some(dele) ? `a lista traz os horários dele em outro horário do dia${its.some((q) => !dele(q)) ? ` e os de outros barbeiros ${quando}` : ''}`
       : `os horários da lista são de outros barbeiros${its.some((q) => !noP(q.hora)) ? `, em outro horário do dia (${quando} não há com ninguém)` : ''}`;
     o = `${esc.apelido} ${falta}: diga isso ao cliente; ${lista}${!meta.esc && meta.costume && !its.some(dele) ? `; se ele preferir outro dia com ${esc.apelido}, pergunte o dia` : ''}`;
@@ -2401,15 +2432,28 @@ function bvgDifProf(st, resps, cfg) {
   const { meta } = st;
   const n = meta.servicos.length;
   const teto = Math.max(1, Math.floor(((cfg.graces || {}).max_consultas_estagio || 20) / (2 * n)));
-  const sets = meta.servicos.map((_, k) => bvgBarbeiros(resps[k].body, cfg, st.ctx.rodizio, 'id').slice(0, teto));
+  // juntos (D3): o escolhido e o de costume vem antes da fila da vez, antes do teto (so os preferidos; sem eles, a fila como sempre)
+  const pref = bvgPreferidos(meta), ord = (bs) => [...pref.map((id) => bs.find((b) => b.id === id)).filter(Boolean), ...bs.filter((b) => !pref.includes(b.id))];
+  const sets = meta.servicos.map((_, k) => ord(bvgBarbeiros(resps[k].body, cfg, st.ctx.rodizio, 'id')).slice(0, teto));
   if (sets.some((x) => !x.length)) return bvgFim(bvgRecusa('sem_barbeiro_servico', 'nenhum barbeiro disponível para um dos serviços; ofereça chamar a equipe da loja'));
   const reqs = bvgReqsLivre(sets.flatMap((bs, k) => bs.map((b) => ({ idServico: meta.servicos[k].idServico, idProfissional: b.id, data: meta.data }))));
   return { reqs, st: { ...st, meta: { ...meta, etapa: 'dif_grade', sets } } };
 }
 
+// Preferidos do "ao mesmo tempo" (D3): o barbeiro escolhido e o ranking de costume (encMesmo). Fora do juntos, nenhum (a fila como sempre).
+const bvgPreferidos = (meta) => (meta.juntos ? [meta.esc && meta.esc.idProfissional, ...(meta.hab || [])].filter(Boolean) : []);
+// Mesmo inicio, um barbeiro diferente por servico (D3): tenta na ordem de cada set (preferidos, depois a fila da vez) e volta atras quando
+// um servico fica sem barbeiro livre (ate 3 servicos e 5 barbeiros por servico). -> as grades escolhidas, na ordem dos servicos, ou null.
+const bvgCasaJuntos = (grades, t, k = 0, usados = []) => (k === grades.length ? [] : grades[k].filter((g) => g.minutos > 0 && g.cabe(t) && !usados.includes(g.b.id))
+  .reduce((r, g) => r || ((resto) => resto && [g, ...resto])(bvgCasaJuntos(grades, t, k + 1, [...usados, g.b.id])), null));
+// Titulo do item (lista.max_titulo, 24): "18:40 Kiel e Black"; longo, so os primeiros nomes ("Pedro Henrique" = "Pedro"), depois com "+"
+// ("18:40 Kiel+Black+Pedro"); ainda longo, quantos sao (os nomes seguem em opcoes.barbeiros para o modelo dizer)
+const bvgRotuloBarbeiros = (hora, nomes, max) => { const pn = nomes.map((x) => String(x).split(' ')[0]), e = (ns) => (ns.length > 1 ? `${ns.slice(0, -1).join(', ')} e ${ns[ns.length - 1]}` : ns[0]);
+  return [e(nomes), e(pn), pn.join('+')].map((r) => `${hora} ${r}`).find((r) => r.length <= max) || `${hora} ${nomes.length} barbeiros`; };
 function bvgDifGrade(st, resps, cfg) {
   const { meta } = st;
-  const pedido = { servicos: meta.servicos.map((s, k) => ({ opcao_id: s.opcao_id || String(k + 1), idServico: s.idServico, nome: s.nome, preco: s.preco })), modo_encadeamento: 'barbeiros_diferentes' };
+  const n = meta.servicos.length, juntos = !!meta.juntos, pref = bvgPreferidos(meta);
+  const pedido = { servicos: meta.servicos.map((s, k) => ({ opcao_id: s.opcao_id || String(k + 1), idServico: s.idServico, nome: s.nome, preco: s.preco })), modo_encadeamento: juntos ? 'simultaneo' : 'barbeiros_diferentes' };
   let o = 0;
   const G = meta.sets.reduce((a, bs) => a + bs.length, 0); // grades primeiro, depois as ocupacoes na mesma ordem
   const grades = meta.sets.map((bs) => bs.map((b) => { const liv = bvgLivre(resps[o].body || {}, resps[G + o]); o++; return { b, ...liv }; }));
@@ -2417,23 +2461,27 @@ function bvgDifGrade(st, resps, cfg) {
   const seqs = [];
   inicios.forEach((ini) => {
     let t = ini;
-    const itens = [];
-    for (let k = 0; k < meta.servicos.length; k++) {
-      const g = grades[k].find((x) => x.minutos > 0 && x.cabe(t));
+    const itens = [], gs = juntos ? bvgCasaJuntos(grades, ini) || [] : null; // juntos: todos comecam em `ini`
+    for (let k = 0; k < n; k++) {
+      const g = gs ? gs[k] : grades[k].find((x) => x.minutos > 0 && x.cabe(t));
       if (!g) break;
       const s = meta.servicos[k];
-      itens.push({ idServico: s.idServico, servico: s.nome, idProfissional: g.b.id, apelido: g.b.apelido, hora: t, minutos: g.minutos, valor: s.preco, indicado: true });
-      t = bvgSomaMin(t, g.minutos);
+      // indicado: posto pelo sistema (fila da vez); o escolhido e o de costume do juntos nao contam na fila
+      itens.push({ idServico: s.idServico, servico: s.nome, idProfissional: g.b.id, apelido: g.b.apelido, hora: t, minutos: g.minutos, valor: s.preco, ...(pref.includes(g.b.id) ? {} : { indicado: true }) });
+      if (!gs) t = bvgSomaMin(t, g.minutos);
     }
-    if (itens.length === meta.servicos.length) seqs.push({ hora: ini, apelidos: [...new Set(itens.map((x) => x.apelido))], valor: { data: meta.data, itens } });
+    if (itens.length === n) seqs.push({ hora: ini, apelidos: [...new Set(itens.map((x) => x.apelido))], valor: { data: meta.data, itens } });
   });
+  const arranjo = juntos ? `nenhum horário nesse dia em que os ${n} comecem juntos, cada um com um barbeiro` : 'nenhuma sequência cabe nesse dia, nem com barbeiros diferentes';
   if (!seqs.length) { // as alternativas vao em lista (principio X), como as do barbeiro sem horario; a resposta volta por id_opcao
     const alt = bvMontarOferta('modo_encadeamento', [{ rotulo: 'Outro dia', valor: 'outro_dia' }, { rotulo: 'Agendar separado', valor: 'separados' }], cfg);
-    return bvgFim({ ok: true, data: meta.data, total: 0, completa: true, opcoes: alt.itens.map((x) => ({ id: x.id, rotulo: x.rotulo })), orientacao: 'nenhuma sequência cabe nesse dia, nem com barbeiros diferentes. Diga isso e pergunte o que ele prefere; as opções vão em lista junto' }, { opcoes: alt, pedido: { ...pedido, seq_dia: meta.data } });
+    return bvgFim({ ok: true, data: meta.data, total: 0, completa: true, opcoes: alt.itens.map((x) => ({ id: x.id, rotulo: x.rotulo })), orientacao: `${arranjo}. Diga isso e pergunte o que ele prefere; as opções vão em lista junto` }, { opcoes: alt, pedido: { ...pedido, seq_dia: meta.data } });
   }
+  // shortcut: o barbeiro escolhido so vai a frente no juntos (nao filtra a lista nem diz "ele nao tem"); filtrar se o cliente estranhar em PROD
   const sel = bvgSeqsDoPedido(seqs, meta, cfg, null); // o barbeiro escolhido nao vale aqui: cada servico pode ser com um
-  const of = bvMontarOferta('sequencia', sel.itens.map((q) => ({ rotulo: `${q.hora} ${q.apelidos.join(' e ')}`, valor: q.valor })), cfg, true);
-  return bvgFim({ ok: true, data: meta.data, total: sel.itens.length, completa: true, barbeiros_diferentes: true, opcoes: of.itens.map((x) => ({ id: x.id, hora: x.valor.itens[0].hora, barbeiros: x.valor.itens.map((i) => i.apelido) })), orientacao: sel.orientacao },
+  const of = bvMontarOferta('sequencia', sel.itens.map((q) => ({ rotulo: bvgRotuloBarbeiros(q.hora, q.apelidos, (cfg.lista || {}).max_titulo || 24), valor: q.valor })), cfg, true);
+  const oj = juntos ? `cada opção é um horário em que os ${n} começam juntos, cada um com um barbeiro (em barbeiros, na ordem dos serviços pedidos): diga isso com os nomes e pergunte qual horário ele prefere` : '';
+  return bvgFim({ ok: true, data: meta.data, total: sel.itens.length, completa: true, ...(juntos ? { simultaneo: true } : { barbeiros_diferentes: true }), opcoes: of.itens.map((x) => ({ id: x.id, hora: x.valor.itens[0].hora, barbeiros: x.valor.itens.map((i) => i.apelido) })), orientacao: [sel.orientacao, oj].filter(Boolean).join('; ') || undefined },
     { opcoes: of, pedido: { ...pedido, busca: bvgBuscaSeq(st, of.itens.length, sel) } });
 }
 
@@ -2460,7 +2508,9 @@ function bvgPassoConjunto(st, r0, cfg) {
   if (e.incerto) return fim('incerta', { ok: false, code: 'incerta', orientacao: 'a agenda não respondeu num dos itens; avise o cliente, não repita e confira com meus_agendamentos' }, { falha: { ...falha, motivo: 'graces|escrita_incerta' } });
   if (!criados.length) return fim('falhou', { ok: false, code: e.code, orientacao: e.orientacao }, { falha });
   // FR-009/FR-011: CONFLITO no meio nao recria nem cancela o que foi criado; recarregar a grade so dos servicos que faltaram
-  const orientacao = 'conjunto parcial: diga o que foi agendado e o que não foi; não recrie nem cancele o que existe; ofereça nova tentativa só para o que faltou (horarios_livres do serviço restante)';
+  const orientacao = bvgJunto(itens) // D3: o que faltou era no mesmo inicio; o que ficou nao sai sem o cliente pedir (FR-009/FR-011)
+    ? `conjunto parcial ao mesmo tempo: diga o que foi agendado e o que não foi; não recrie nem cancele o que existe. Pergunte, numa pergunta só, se ele quer que você veja outro barbeiro às ${itens[0].hora} para o que faltou (horarios_livres do serviço que faltou, com qualquer=true e hora ${itens[0].hora}) ou se prefere a equipe`
+    : 'conjunto parcial: diga o que foi agendado e o que não foi; não recrie nem cancele o que existe; ofereça nova tentativa só para o que faltou (horarios_livres do serviço restante)';
   const pend = itens.filter((_, j) => !res[j] || res[j].estado !== 'criado').map((x) => ({ idServico: x.idServico, nome: x.servico, preco: x.valor }));
   return fim('parcial', { ok: false, code: 'conjunto_parcial', orientacao }, { falha, opcoes: {}, pedido: { horario: null, faltantes: cancela ? null : pend } });
 }
@@ -2649,4 +2699,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvgAbateu, bvgLivre, bvgReqsCliente, bvgEscolhaDoTurno, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias, bvgMsgs, bvgPessoas, bvgPessoasFalta };
+if (typeof module !== 'undefined') module.exports = { bvgAbateu, bvgLivre, bvgReqsCliente, bvgEscolhaDoTurno, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias, bvgMsgs, bvgPessoas, bvgPessoasFalta, bvgJuntos, bvgJunto, bvgPedidas, bvgCasaJuntos, bvgRotuloBarbeiros };

@@ -1533,8 +1533,11 @@ console.log('agente.test.js retomada longa ok');
   // sem pedir o numero de ninguem; a regra vem antes da "Outra pessoa", que fica para o pedido de uma pessoa so, com cadastro em outro numero
   for (const re of [/Duas pessoas ou mais no mesmo pedido \(owner, 08\/12; vale antes de "Outra pessoa"\): quando o cliente quer marcar, no mesmo pedido, para duas ou mais pessoas \(ele e um dependente, dois filhos, marido e filho, "para os 3", "2 cadeiras"\), você marca todas, no cadastro deste número, sem transferir e sem pedir o número de outra pessoa\./,
     /Pergunte numa mensagem só o que faltar \(o serviço de cada um, pela regra "Idade de quem vai cortar", e o barbeiro\)\./,
-    /Mesmo barbeiro: horarios_livres com id_opcoes_servicos, os serviços em sequência \(um por pessoa; o mesmo serviço duas vezes vale\), e um resumo só\./,
-    /Barbeiros diferentes ou horários separados: um agendamento de cada vez; no segundo, o aviso de que já tem horário no dia é esperado e não muda nada\./,
+    // D3 (owner, 18/12): o arranjo e da ferramenta, pela fala do cliente (sequencia ou ao mesmo tempo com barbeiros diferentes)
+    /Com o serviço de cada um, chame horarios_livres com id_opcoes_servicos \(um por pessoa, o de quem escreve primeiro; o mesmo serviço duas vezes vale\) e um resumo só: quem decide o arranjo é a ferramenta, pela fala do cliente/,
+    /se ele pediu ao mesmo tempo, juntos ou no mesmo horário, todos no mesmo início com barbeiros diferentes \(simultaneo\)/,
+    /nunca diga que há ou não há horário ao mesmo tempo sem essa busca\./,
+    /Horários separados, ou um de cada vez quando ele pedir: um agendamento de cada vez; no segundo, o aviso de que já tem horário no dia é esperado e não muda nada\./,
     /Dia ou período já dito: busque os horários, sem perguntar o horário em texto\./,
     /Número sem cadastro: o cadastro é o de quem escreve, feito na hora de marcar \(cadastrar_cliente\), e todos ficam nele\./,
     /Só chame transferir_atendimento com motivo duas_pessoas se o cliente pedir a equipe ou aceitar passar para ela; se a ferramenta não transferir, siga a orientação dela e não a chame de novo com este motivo antes de uma resposta nova do cliente\./,
