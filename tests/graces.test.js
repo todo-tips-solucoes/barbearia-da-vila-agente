@@ -5406,6 +5406,14 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   const listados = { servico: { idServico: SV.BD[0], nome: 'barba design', opcao_id: 'sb' }, barbeiros: [{ opcao_id: '1', idProfissional: 'bk', apelido: 'Kiel' }, { opcao_id: '2', idProfissional: 'bb', apelido: 'Black' }] };
   assert.deepEqual(quemBusca(busca({}, listados)), ['bk', 'bk']);
   assert.equal(busca({ id_opcao_servico: 'sb' }, { ultimo: { ...ULT, rank: [], barbeiro: null } }).final.resultado.orientacao, 'pergunte com qual barbeiro, mandando a lista (listar_barbeiros)');
+  // R88 (TESTE, 18/12): o corte infantil da busca da crianca nao e herdado pelo pedido do proprio cliente; com a crianca na fala, segue
+  const CIs = { idServico: SV.CI[0], nome: 'Corte Infantil ate 11 anos', opcao_id: 'si' };
+  r = busca({ texto_cliente: 'E pra mim também, no sábado de manhã', sinais: IDADE }, { servico: CIs });
+  assert.deepEqual([r.reqs, r.final.resultado.code, /\(ult\)/.test(r.final.resultado.orientacao)], [undefined, 'servico_nao_escolhido', true]);
+  r = busca({ texto_cliente: 'e no sábado pro meu filho', sinais: IDADE }, { servico: CIs }); // segue para a busca (aqui sem o de costume das criancas: pede o barbeiro)
+  assert.equal((r.final || { resultado: {} }).resultado.code, 'barbeiro_nao_escolhido');
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', texto_cliente: 'E pra mim também, no sábado de manhã' }, { servico: CIs })), ['bp', 'bp']);
+  assert.equal(busca({ sinais: IDADE }, { servico: CIs }).final.resultado.code, 'barbeiro_nao_escolhido'); // sem a fala do turno (fora do fluxo): como antes
 
   // D6 e S1: a crianca do cadastro com a equipe -> o pedido de crianca vai para a equipe, sem consulta, em todos os caminhos
   const EQ = { ...ULT, idade: { rank: [], humano: 'Jayme' } }, enc = (r) => r.final && r.final.resultado.code === 'encaminhar_equipe' && !r.reqs;
