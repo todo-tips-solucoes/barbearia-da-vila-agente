@@ -2,6 +2,9 @@
   "id": "R42",
   "situacao": "Alternativas em lista quando o barbeiro pedido não tem horário (princípio X; etapa 6): a decisão \"outro dia com ele ou outros barbeiros\" não vai mais em texto",
   "falas": [
+    {
+      "cliente_limpo": true
+    },
     "Oi! O Black tem horário para corte adulto amanhã depois das 22h?",
     {
       "tocar_texto": "Outro dia com ele"
