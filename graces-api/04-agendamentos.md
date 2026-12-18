@@ -83,6 +83,8 @@ curl -X POST "https://api.gracesonline.com.br/public/v1/agenda" \
 
 **Para o agente:** sempre consulte `/horarios-livres` **imediatamente antes** de criar: o horário pode ter sido ocupado durante a conversa. Se o POST falhar com `400`/`409`, ofereça a grade atualizada. Use `idIntegracao` para identificar a origem (ex.: id da conversa) e facilitar a auditoria. A fonte **não diz se o POST é idempotente**: não repita a chamada automaticamente depois de um timeout; antes, consulte `/agenda/agendamentos` do cliente.
 
+**Medido em produção (18/12/2026, sonda D18, autorizada pelo owner):** o POST **aceita dois agendamentos sobrepostos no mesmo cliente com profissionais diferentes**. No cadastro fictício de teste, corte adulto em 01/02/2027 às 20:00, um com o barbeiro de teste e outro com um barbeiro real, no mesmo horário: os dois `POST` voltaram `200` "Agendamento criado com sucesso"; os dois `DELETE` voltaram `200`, e os horários ficaram livres de novo. A recusa que existe é a do mesmo profissional no mesmo horário (a grade). É a base do "ao mesmo tempo" de duas pessoas no mesmo cadastro (`graces.simultaneo`).
+
 ## PUT `/public/v1/agenda/{idAgenda}` — reagendar
 
 Altera data/hora e profissional, **mantendo a duração**. Em recorrência, materializa a ocorrência indicada por `horaInicioOriginal`.
