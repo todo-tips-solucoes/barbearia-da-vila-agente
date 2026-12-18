@@ -1537,7 +1537,7 @@ console.log('agente.test.js retomada longa ok');
     /Com o serviço de cada um, chame horarios_livres com id_opcoes_servicos \(um por pessoa, o de quem escreve primeiro; o mesmo serviço duas vezes vale\) e um resumo só: quem decide o arranjo é a ferramenta, pela fala do cliente/,
     /se ele pediu ao mesmo tempo, juntos ou no mesmo horário, todos no mesmo início com barbeiros diferentes \(simultaneo\)/,
     /nunca diga que há ou não há horário ao mesmo tempo sem essa busca\./,
-    /Horários separados, ou um de cada vez quando ele pedir: um agendamento de cada vez; no segundo, o aviso de que já tem horário no dia é esperado e não muda nada\./,
+    /Barbeiros diferentes sem ser ao mesmo tempo \("cada um com um barbeiro", "em horários diferentes"\), horários separados, ou um de cada vez quando ele pedir: um agendamento de cada vez, cada busca com o serviço de uma pessoa só; no segundo, o aviso de que já tem horário no dia é esperado e não muda nada\./,
     /Dia ou período já dito: busque os horários, sem perguntar o horário em texto\./,
     /Número sem cadastro: o cadastro é o de quem escreve, feito na hora de marcar \(cadastrar_cliente\), e todos ficam nele\./,
     /Só chame transferir_atendimento com motivo duas_pessoas se o cliente pedir a equipe ou aceitar passar para ela; se a ferramenta não transferir, siga a orientação dela e não a chame de novo com este motivo antes de uma resposta nova do cliente\./,
