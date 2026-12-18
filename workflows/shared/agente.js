@@ -1164,6 +1164,47 @@ function bvTrocaServico(fala, opcoes) {
   const troca = servs.some(bvServicoDeIdade) ? /(?:^|[^a-z])adult[oa]s?(?:$|[^a-z])/.test(t) : bvServicoDeIdade(t) || /(?:^|[^a-z])filh[oa]s?(?:$|[^a-z])/.test(t);
   return troca ? `\nA mensagem nova troca o serviço da lista de horários atual, que é de ${bvNeutralizar(servs.join(', '))} (dado): essa lista não vale para o pedido de agora. Busque os horários de novo (horarios_livres) com o serviço que ele pediu antes de oferecer horário.` : '';
 }
+// Cabelo e barba na mesma visita (graces.js, BVG_CABELO_E_BARBA, com o criterio la): aqui porque o "juntos" do fluxo (bvJuntos) tambem o usa
+const BV_CABELO_E_BARBA = [
+  new RegExp(`\\b${BV_CAB}\\b[^.!?;]{0,40}?(?:\\b(?:e|mais|com)\\b|[+,/&])\\s*(?:(?:fazer|tambem|a|as|da|minha|uma)\\s+){0,3}barbas?\\b`),
+  new RegExp(`\\bbarbas?\\s*(?:\\b(?:e|mais)\\b|[+,/&])\\s*(?:(?:fazer|cortar|tambem|o|a|os|um|uma|meu|no|na)\\s+){0,3}${BV_CAB}\\b`)];
+// "Ao mesmo tempo" (D3, owner 18/12): duas pessoas ou mais no mesmo inicio, cada uma com um barbeiro. Prova do fluxo (sinais.falas, nunca
+// do modelo). Vale a fala mais recente da sessao que fala do arranjo: "ao mesmo tempo", "juntos" ou "no mesmo horario" liga; "um depois do
+// outro", "um de cada vez", "em sequencia", "seguido", "primeiro eu e depois ele", "horarios diferentes", "separados" ou "o mesmo
+// barbeiro" desliga; as duas na mesma fala desligam (tanto faz = a sequencia de hoje). Negada ("nao precisa ser ao mesmo tempo", "nem
+// junto") desliga: e o cliente recuando (revisao 18/12: a fala negada era pulada e a antiga religava). "Junto" no singular ("ele vai
+// junto") e "barbeiros diferentes" sozinho (o modo em sequencia, FR-012) nao ligam. Pessoas e servicos sao conferidos na busca (bvgPedidas). Aqui porque o Preparar tambem le (bvJuntosLinha); o graces.js usa pelo bvgJuntos.
+const BV_JUNTOS = /(?:^|[^a-z])(?:a?o\s+(?:mesmo|msm)\s+tempo|simultane(?:[ao]s?|amente)|junt(?:inh)?[oa]s|(?:n[oa]\s+)?mesm[oa]\s+(?:horario|hora)(?!\s+de\s+sempre)|lado\s+a\s+lado)(?![a-z])/g;
+const BV_JUNTO = /(?:^|[^a-z])junt(?:inh)?[oa](?![a-z])/g; // so negado conta ("nem precisa ser junto")
+const BV_SEPARADOS = /(?:^|[^a-z])(?:uma?\s+(?:apos|depois)\s+d?[oa]\s+outr[oa]|uma?\s+de\s+cada\s+vez|(?:em|na)\s+sequencia|em\s+seguida|seguid(?:inh)?[oa]s?(?!\s+d[eao]s?\s)|primeir[oa]\s+[^,.;!?]{0,30}?\bdepois(?!\s+d[aeo]s?\b)|horarios?\s+diferentes|separad[oa]s?|(?:o\s+)?mesmo\s+barbeiro(?!\s+de\s+sempre))(?![a-z])/g;
+// "Juntos" que nao fala do arranjo das pessoas (revisao 18/12): cabelo e barba de uma pessoa, pagamento, preco e a remarcacao ("no
+// mesmo horário" de um agendamento que existe). A fala nao conta.
+const BV_JUNTOS_FORA = /(?:^|[^a-z])(?:pag[a-z]*|pix|cartao|dinheiro|precos?|valor(?:es)?|remarc[a-z]*|reagend[a-z]*)(?![a-z])/;
+// Negacao do arranjo (variante do bvgNegou do graces.js, que o bvgMudaDita usa): "nao/nem" ate 3 palavras antes, na mesma oracao (5 no "mesmo
+// barbeiro": "não precisa ser com o mesmo barbeiro", forma do 3788); o "nao" depois so sem pontuacao no meio ("juntos, não separados")
+const bvNegouJ = (t, m) => {
+  const antes = t.slice(0, m.index + /^[^a-z]*/.exec(m[0])[0].length).split(/[,.;!?]/).pop().match(/[a-z0-9]+/g) || [];
+  return antes.slice(/mesmo\s+barbeiro/.test(m[0]) ? -5 : -3).some((w) => w === 'nao' || w === 'nem') || /^\s+nao(?![a-z])/.test(t.slice(m.index + m[0].length));
+};
+const bvJuntos = (falas) => {
+  for (const f of [...(Array.isArray(falas) ? falas : [])].reverse()) {
+    const { t } = bvFala(f);
+    if (BV_JUNTOS_FORA.test(t) || BV_CABELO_E_BARBA.some((re) => re.test(t))) continue;
+    if ([BV_JUNTOS, BV_JUNTO].some((re) => [...t.matchAll(re)].some((m) => bvNegouJ(t, m)))) return false;
+    const j = [...t.matchAll(BV_JUNTOS)].length > 0, s = [...t.matchAll(BV_SEPARADOS)].some((m) => !bvNegouJ(t, m));
+    if (j || s) return j && !s;
+  }
+  return false;
+};
+// Linha do turno (D3; TESTE 18/12, R99: 4 de 6): o "juntos" dito diante da lista em sequencia com um barbeiro so, e o modelo reenviava
+// essa lista sem buscar, dizendo que era para fazer juntos. Com a fala do turno no "juntos" (bvJuntos), duas pessoas ou mais no pedido
+// e a oferta corrente em sequencia de um barbeiro (os itens andam no tempo; a de "ao mesmo tempo" tem um inicio so por item), a linha
+// manda buscar antes de responder. So com graces.simultaneo ligada (no Preparar). -> linha ou ''
+function bvJuntosLinha(fala, opcoes, pedidas) {
+  const its = opcoes && opcoes.tipo === 'sequencia' && Array.isArray(opcoes.itens) ? opcoes.itens.filter((x) => x && x.valor && Array.isArray(x.valor.itens) && x.valor.itens.length > 1) : [];
+  if (!its.length || pedidas < 2 || its.every((x) => x.valor.itens.every((y) => y && y.hora === x.valor.itens[0].hora)) || !bvJuntos([fala])) return '';
+  return '\nAo mesmo tempo (dado): o cliente pediu os horários ao mesmo tempo, cada pessoa com um barbeiro, e a lista atual é em sequência, um depois do outro com o mesmo barbeiro: ela não serve para esse pedido. Antes de responder, chame horarios_livres neste turno com id_opcoes_servicos (o serviço de cada pessoa, o de quem escreve primeiro) e mostre a lista que ela devolver; nunca reenvie a lista atual como se fosse ao mesmo tempo.';
+}
 function bvDadoNovo(fala, opcoes, hist, ms) {
   const its = (Array.isArray(opcoes && opcoes.itens) ? opcoes.itens : []).filter(Boolean);
   const datas = its.map((x) => String((x.valor || {}).data || '')).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
@@ -1210,4 +1251,4 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 if (typeof module !== 'undefined') {
   module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvRemarcarDaEquipe, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvUltimoAoModelo, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM, bvIdadeDita, bvServicoDeIdade, BV_DADOS_CADASTRO, BV_SEMANA };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { bvTrocaServico, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvFaltaCalada, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });
+if (typeof module !== 'undefined') Object.assign(module.exports, { bvJuntos, bvJuntosLinha, BV_CABELO_E_BARBA, bvTrocaServico, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvFaltaCalada, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });

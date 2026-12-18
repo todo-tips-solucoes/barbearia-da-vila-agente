@@ -305,9 +305,7 @@ function bvgTermosServico(t) {
 // verbo "e" vira "eh" antes de perder o acento), servico de outra pessoa ("corte do meu filho e barba"), bigode e os avulsos
 // ditos pelo nome ("corte adulto e barba express": o cliente escolheu).
 const BVG_CAB = BV_CAB; // agente.js, com bvEhCorte (o criterio de corte do barbeiro de costume, D2)
-const BVG_CABELO_E_BARBA = [
-  new RegExp(`\\b${BVG_CAB}\\b[^.!?;]{0,40}?(?:\\b(?:e|mais|com)\\b|[+,/&])\\s*(?:(?:fazer|tambem|a|as|da|minha|uma)\\s+){0,3}barbas?\\b`),
-  new RegExp(`\\bbarbas?\\s*(?:\\b(?:e|mais)\\b|[+,/&])\\s*(?:(?:fazer|cortar|tambem|o|a|os|um|uma|meu|no|na)\\s+){0,3}${BVG_CAB}\\b`)];
+const BVG_CABELO_E_BARBA = BV_CABELO_E_BARBA; // agente.js: o "juntos" do fluxo (bvJuntos) tambem descarta cabelo e barba
 // Outra pessoa citada na fala ("corte do meu filho", "pro meu pai"): o servico nao e so de quem escreve
 const BVG_GENTE = '(?:filh[oa]s?|sobrinh[oa]s?|net[oa]s?|criancas?|menin[oa]s?)'; // tambem na prova da proxima pessoa (BVG_PROX_PROVA)
 const BVG_OUTRA_PESSOA = new RegExp(`\\b${BVG_GENTE}\\b|\\b(?:pr[oa]|para|do|da)\\s+(?:[oa]\\s+)?(?:meu\\s+|minha\\s+)?(?:pai|irma[os]?|amig[oa]s?)\\b`);
@@ -456,34 +454,7 @@ const bvgMudaDita = (t) => bvgNaoNegado(BVG_MUDA_FORTE, t) || (!BVG_PROX_PROVA.t
 // "logo depois", "dps", "em seguida", "na sequência", "logo após", "depois dele/dela/desse/dessa/do horário dela": a sequencia do
 // agendamento, a hora minima da proxima pessoa. "Depois do almoço/da escola/do trabalho" nao e (nem "logo depois do almoço").
 const BVG_SEQ_AG = /(?:^|[^a-z])(?:logo\s+(?:depois|dps|apos)(?!\s+d[aeo]s?\s)|(?:logo\s+)?(?:depois|dps|apos)\s+(?:(?:d(?:ess|est|aquel)[ea]s?|disso|disto)|(?:(?:d[oa]s?|[oa]s?)\s+)?(?:del[ea]s?|horario|corte|primeir[oa]|outr[oa]|ultim[oa]|irma[o]?|filh[oa]|menin[oa]|crianca))|(?:logo\s+)?em\s+seguida|na\s+sequencia)(?![a-z])/;
-// "Ao mesmo tempo" (D3, owner 18/12): duas pessoas ou mais no mesmo inicio, cada uma com um barbeiro. Prova do fluxo (sinais.falas, nunca
-// do modelo). Vale a fala mais recente da sessao que fala do arranjo: "ao mesmo tempo", "juntos" ou "no mesmo horario" liga; "um depois do
-// outro", "um de cada vez", "em sequencia", "seguido", "primeiro eu e depois ele", "horarios diferentes", "separados" ou "o mesmo
-// barbeiro" desliga; as duas na mesma fala desligam (tanto faz = a sequencia de hoje). Negada ("nao precisa ser ao mesmo tempo", "nem
-// junto") desliga: e o cliente recuando (revisao 18/12: a fala negada era pulada e a antiga religava). "Junto" no singular ("ele vai
-// junto") e "barbeiros diferentes" sozinho (o modo em sequencia, FR-012) nao ligam. Pessoas e servicos sao conferidos na busca (bvgPedidas).
-const BVG_JUNTOS = /(?:^|[^a-z])(?:a?o\s+(?:mesmo|msm)\s+tempo|simultane(?:[ao]s?|amente)|junt(?:inh)?[oa]s|(?:n[oa]\s+)?mesm[oa]\s+(?:horario|hora)(?!\s+de\s+sempre)|lado\s+a\s+lado)(?![a-z])/g;
-const BVG_JUNTO = /(?:^|[^a-z])junt(?:inh)?[oa](?![a-z])/g; // so negado conta ("nem precisa ser junto")
-const BVG_SEPARADOS = /(?:^|[^a-z])(?:uma?\s+(?:apos|depois)\s+d?[oa]\s+outr[oa]|uma?\s+de\s+cada\s+vez|(?:em|na)\s+sequencia|em\s+seguida|seguid(?:inh)?[oa]s?(?!\s+d[eao]s?\s)|primeir[oa]\s+[^,.;!?]{0,30}?\bdepois(?!\s+d[aeo]s?\b)|horarios?\s+diferentes|separad[oa]s?|(?:o\s+)?mesmo\s+barbeiro(?!\s+de\s+sempre))(?![a-z])/g;
-// "Juntos" que nao fala do arranjo das pessoas (revisao 18/12): cabelo e barba de uma pessoa, pagamento, preco e a remarcacao ("no
-// mesmo horário" de um agendamento que existe). A fala nao conta.
-const BVG_JUNTOS_FORA = /(?:^|[^a-z])(?:pag[a-z]*|pix|cartao|dinheiro|precos?|valor(?:es)?|remarc[a-z]*|reagend[a-z]*)(?![a-z])/;
-// Negacao do arranjo (variante do bvgNegou, que o bvgMudaDita usa): "nao/nem" ate 3 palavras antes, na mesma oracao (5 no "mesmo
-// barbeiro": "não precisa ser com o mesmo barbeiro", forma do 3788); o "nao" depois so sem pontuacao no meio ("juntos, não separados")
-const bvgNegouJ = (t, m) => {
-  const antes = t.slice(0, m.index + /^[^a-z]*/.exec(m[0])[0].length).split(/[,.;!?]/).pop().match(/[a-z0-9]+/g) || [];
-  return antes.slice(/mesmo\s+barbeiro/.test(m[0]) ? -5 : -3).some((w) => w === 'nao' || w === 'nem') || /^\s+nao(?![a-z])/.test(t.slice(m.index + m[0].length));
-};
-const bvgJuntos = (falas) => {
-  for (const f of [...(Array.isArray(falas) ? falas : [])].reverse()) {
-    const { t } = bvFala(f);
-    if (BVG_JUNTOS_FORA.test(t) || BVG_CABELO_E_BARBA.some((re) => re.test(t))) continue;
-    if ([BVG_JUNTOS, BVG_JUNTO].some((re) => [...t.matchAll(re)].some((m) => bvgNegouJ(t, m)))) return false;
-    const j = [...t.matchAll(BVG_JUNTOS)].length > 0, s = [...t.matchAll(BVG_SEPARADOS)].some((m) => !bvgNegouJ(t, m));
-    if (j || s) return j && !s;
-  }
-  return false;
-};
+const bvgJuntos = bvJuntos; // agente.js (D3): o Preparar tambem le, na linha do turno (bvJuntosLinha)
 // Itens de um mesmo inicio (D3): a oferta, a proposta e o conjunto gravado de "ao mesmo tempo" (a sequencia sempre anda no tempo)
 const bvgJunto = (its) => Array.isArray(its) && its.length > 1 && its.every((x) => x && x.hora === its[0].hora && x.data === its[0].data);
 const bvgSoConsulta = (texto) => { const { t } = bvFala(texto); return BVG_CONSULTA.test(t) && BVG_PERGUNTA_EXISTE.test(t) && !BVG_PEDE_HORARIO.test(t); };
@@ -1532,8 +1503,11 @@ function bvgFase1(i, ctx, cfg, chamar) {
     if (soTeste && sq.itens.some((x) => x.idProfissional !== cfg.testeId)) return bvgFim(fora);
     if (sq.itens.some((x) => bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido());
     const itens = sq.itens.map((x, k) => ({ ordem: k + 1, idServico: x.idServico, servico: x.servico, idProfissional: x.idProfissional, barbeiro: x.apelido, data: sq.data, hora: x.hora, minutos: x.minutos, valor: x.valor, ...(x.indicado ? { indicado: true } : {}) }));
-    // D3-b: "ao mesmo tempo" sai sempre pelo resumo e o sim, tambem no toque (dois barbeiros e duas cadeiras de uma vez)
-    return bvgProporPacote(chamar, 'agendar_conjunto', { idCliente: ctx.pedido.idCliente, itens }, bvgJaTem(ctx.pedido, itens), !bvgJunto(itens) && bvgTocou(i, ctx, cfg, sq.data));
+    // D3-b: "ao mesmo tempo" sai sempre pelo resumo e o sim, tambem no toque (dois barbeiros e duas cadeiras de uma vez). Com o "juntos"
+    // na sessao, o toque na lista em sequencia tambem (TESTE 18/12, R99: 4 de 6): o modelo reenviava essa lista e o toque gravava direto
+    // um barbeiro so, o oposto do pedido
+    const fs = (i.sinais || {}).falas, juntosDito = cfg.simultaneo && bvgJuntos(fs) && bvgPedidas(ctx.pedido.pessoas, fs) >= 2;
+    return bvgProporPacote(chamar, 'agendar_conjunto', { idCliente: ctx.pedido.idCliente, itens }, bvgJaTem(ctx.pedido, itens), !bvgJunto(itens) && !juntosDito && bvgTocou(i, ctx, cfg, sq.data));
   }
   if (i.operacao === 'cancelar' && i.id_opcoes_agendamentos) {
     const ags = i.id_opcoes_agendamentos.map((x) => bvgResolver(x, 'agendamento', ctx));

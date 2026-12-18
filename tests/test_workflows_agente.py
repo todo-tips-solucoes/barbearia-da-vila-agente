@@ -434,7 +434,7 @@ class EntregarRajadaAgente(unittest.TestCase):
 
     def test_corrida_nao_repete_resposta(self):  # atendimentos de 2026-11-15: respostas duplicadas
         self.assertIn("bvCorrida(itens, hist)", ler("workflows/shared/agente.js")[ler("workflows/shared/agente.js").index("function bvSinaisTurno"):])  # 07/12: nos sinais do turno
-        self.assertEqual(self.nos["Preparar"]["parameters"]["jsCode"].count("sinais.corrida ?"), 3)  # 18/12: a linha da troca de servico tambem cala na corrida
+        self.assertEqual(self.nos["Preparar"]["parameters"]["jsCode"].count("sinais.corrida ?"), 4)  # 18/12: a linha da troca de servico e a do "ao mesmo tempo" (D3) tambem calam na corrida
         c = self.nos["Compor"]["parameters"]["jsCode"]
         self.assertIn("saida = bvSemRepetir(saida, ($('Gatilho').first().json || {}).itens", c)
         self.assertLess(c.index("bvSaudar("), c.index("bvSemRepetir("))  # depois do texto de reformular: saida vazia e silencio, nao "nao entendi"
@@ -959,6 +959,8 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         # troca de servico (18/12, R18): sem busca nova, a lista antiga (de outro servico) nao volta nem transfere pelo laco; o Preparar manda buscar de novo
         self.assertIn("const troca = !ofertaNova && !!bvTrocaServico($('Preparar').first().json.texto_cliente, antes);", self.nos["Compor"]["parameters"]["jsCode"])
         self.assertIn("+ (sinais.corrida ? '' : bvTrocaServico(falaBarreira, rec.opcoes))", self.nos["Preparar"]["parameters"]["jsCode"])
+        # D3 (TESTE 18/12, R99): o "juntos" diante da lista em sequencia manda buscar no turno; so com graces.simultaneo ligada
+        self.assertIn("+ ('{{BV:graces.simultaneo}}' === 'True' && !sinais.corrida ? bvJuntosLinha(falaBarreira, rec.opcoes, Number((pedT.pessoas || {}).pedidas) || 0) : '')", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertIn("bvLaco(hist, rec.opcoes)", self.nos["Preparar"]["parameters"]["jsCode"])
         # a oferta nasce carimbada com a hora (em): e o que permite contar quantas vezes a lista dela ja foi enviada
         qp = self.graces["Persistir"]["parameters"]["query"]

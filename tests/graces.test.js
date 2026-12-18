@@ -5773,6 +5773,13 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   const um = (falas, data = '2026-12-18') => g.bvGPlano(entS({ operacao: 'horarios_livres', data, hora: '19:00', id_opcao_servico: 's2', sinais: sinais(falas) }), c99, cS);
   x = rodar(um(FALAS));
   assert.deepEqual([x.f.resultado.simultaneo, x.f.efeitos.opcoes.itens.map((y) => y.rotulo)], [true, ['18:00 Kiel e Black', '18:40 Kiel e Black', '20:00 Black e Rodrigo']]);
+  // R99 (TESTE 18/12, 4 de 6): o modelo reenviou a lista em sequencia, sem buscar, e o toque gravou direto um barbeiro so. Com o "juntos"
+  // na sessao e a chave ligada, o toque nessa lista vai ao resumo e ao sim; sem o juntos ou com a chave desligada, grava direto como antes
+  const ofS = { ...c99.opcoes, em: '2026-12-18T17:30:00.000Z' }, it1 = ofS.itens[0];
+  const toq = (falas, c = cS) => rodar(g.bvGPlano(entS({ operacao: 'agendar', id_opcao_horario: it1.id, toque: `${it1.id}@${ofS.em}`, sinais: sinais(falas), turno_id: '55555555-5555-4555-8555-555555555555' }, c), { pedido: c99.pedido, opcoes: ofS }, c), loja(), c);
+  const tJ = toq(FALAS);
+  assert.deepEqual([tJ.f.resultado.aguardando_confirmacao, tJ.f.efeitos.proposta_nova.acao, tJ.log.some((q) => q.m === 'POST')], [true, 'agendar_conjunto', false]);
+  for (const t of [toq(FALAS.slice(0, 3)), toq(FALAS, { ...cS, simultaneo: false })]) assert.deepEqual([!!t.f.resultado.aguardando_confirmacao, t.log.filter((q) => q.m === 'POST').length], [false, 2]);
   // sem o juntos, em outro dia ou com a chave desligada, um servico segue um servico
   for (const p of [um(FALAS.slice(0, 3)), um(FALAS, '2026-12-19'), g.bvGPlano(entS({ operacao: 'horarios_livres', data: '2026-12-18', hora: '19:00', id_opcao_servico: 's2', sinais: sinais() }, { ...cS, simultaneo: false }), { pedido: { ...c99.pedido, juntos_avisado: true }, opcoes: c99.opcoes }, { ...cS, simultaneo: false })]) {
     assert.ok(p.reqs && !p.st.meta.enc && !p.st.meta.juntos, JSON.stringify(p.st && p.st.meta));

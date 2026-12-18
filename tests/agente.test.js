@@ -1885,3 +1885,14 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.ok(pr.includes('começa com o bloco "' + a.BV_ROTULO_CONTEXTO + ':"') && !pr.includes('Agora em São Paulo'));
   console.log('agente.test.js mensagem do turno ok');
 }
+
+// D3 (TESTE 18/12, R99: 4 de 6): o "juntos" diante da lista em sequencia com um barbeiro; o modelo a reenviava sem buscar
+{
+  const seq = { tipo: 'sequencia', itens: [{ id: '1', rotulo: '18:00 Black', valor: { data: '2026-12-18', itens: [{ hora: '18:00' }, { hora: '18:40' }] } }] };
+  const sim = { tipo: 'sequencia', itens: [{ id: '1', rotulo: '18:00 Kiel e Black', valor: { data: '2026-12-18', itens: [{ hora: '18:00' }, { hora: '18:00' }] } }] };
+  const J = 'Pode ser com dois barbeiros diferentes, mas tem que ser juntos, ao mesmo tempo';
+  assert.match(a.bvJuntosLinha(J, seq, 2), /^\nAo mesmo tempo \(dado\): .* chame horarios_livres neste turno com id_opcoes_servicos .* nunca reenvie a lista atual como se fosse ao mesmo tempo\.$/);
+  // sem o juntos na fala do turno, com a lista ja de "ao mesmo tempo", com uma pessoa so ou com lista de horarios: nada
+  for (const [f, o, n] of [['pode ser às 18', seq, 2], ['não precisa ser ao mesmo tempo', seq, 2], [J, sim, 2], [J, seq, 1], [J, { ...seq, tipo: 'horario' }, 2], [J, {}, 2]]) assert.equal(a.bvJuntosLinha(f, o, n), '', f);
+  console.log('agente.test.js ao mesmo tempo diante da sequencia ok');
+}
