@@ -2398,7 +2398,7 @@ Na resposta à análise de transferências de 16/12, o owner fixou o horário da
   - domingo: 09:20–15:00.
 - **Uma fonte só.** A ferramenta `funcionamento` responde direto dessa config, sem `GET /agenda/configuracao`. A mesma config decide o texto da transferência com a loja fechada (`bvMLojaAberta`) e quando o vigia encerra. A avaliadora da suíte (K4) também lê o horário dela.
 - **Para agendar, nada muda.** `horarios_livres` e `bvgLivre` seguem a grade da Graces.
-- **Risco conhecido:** um horário da grade fora do horário fixo é oferecido mesmo assim. Em 16/12, só lendo, a Graces oferecia no domingo 20/12 o Pedro Henrique às 08:40 e o Rodrigo até 16:40, para corte adulto. A correção é na jornada do barbeiro na Graces.
+- **Horário da grade fora do fixo:** é oferecido. Em 16/12, só lendo, a Graces oferecia no domingo 20/12 o Pedro Henrique às 08:40 e o Rodrigo até 16:40, para corte adulto. Em 16/12 isso era tratado como risco, corrigido na jornada do barbeiro na Graces. Pela decisão de 17/12 (seção própria), é oferta válida.
 - **Deploy:** sem migração. Mudam a config e o código do `bv-graces` e do `entregar-rajada`.
 
 ## 16/12: cliente que ficava sem ninguém (onda 1 da análise de transferências)
@@ -2499,6 +2499,22 @@ A medição da onda 2 no TESTE achou um defeito que já existia em PROD. O clien
 - **A busca da próxima pessoa:** mesmo barbeiro, oferta sem `rec` e, com a sequência dita no mesmo dia, o fim da 1ª como hora mínima. O "Outro dia com ele" não leva essa hora. O serviço nunca é herdado: sem ele, sai `servico_nao_escolhido`, com o `a_partir` para a chamada seguinte.
 - **289 intacto:** o `BVG_PEDE_HORARIO` do `bvgSoConsulta` ficou igual byte a byte. A duplicação dos verbos é de propósito.
 - **Fica de fora:** "e o meu irmão, um pouco mais tarde" ainda sai como remarcação, protegida pelo resumo com o sim.
+- **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
+
+## 17/12: o horário da loja não limita a agenda da Graces (decisão do owner)
+
+Decisão do owner (17/12): quando o cliente pergunta o horário de funcionamento, o agente informa o do Google, que é o fixo de `handoff.funcionamento` (16/12, seção própria). Um barbeiro pode abrir a agenda antes ou depois desse horário, então, para oferecer e marcar, vale sempre a grade da Graces.
+
+- **O código já seguia a decisão.** Dois especialistas leram o código, e os dois revisores tentaram refutar a leitura. `horarios_livres`, `bvgLivre`, `agendar`, as sequências, os próximos dias, os períodos, `bvgDepoisDas` e `bvgMaisTarde` usam só a grade da Graces. O fixo só alimenta três coisas: a ferramenta `funcionamento`, o texto de loja aberta ou fechada da transferência (`bvMLojaAberta`) e o `bv-vigia`.
+- **A lacuna era o texto ao modelo.** O nó `Agente` não guarda o retorno das ferramentas entre turnos. Por isso, depois de dizer "abrimos às 9h20", o modelo podia recusar o 08:40 no turno seguinte sem buscar. A orientação da `funcionamento` também proibia "comentar" o horário pedido.
+- **O que mudou:**
+  - **Prompt (`agente.js`).** Uma regra só: o horário da loja não limita a marcação e nunca serve para recusar ou cortar um dia ou hora pedidos. A busca segue as regras de `horarios_livres`, sem gatilho próprio, então a pergunta do horário preferido (28/10) continua valendo. O que a Graces devolver é oferecido e marcado como os outros, sem comentar a diferença. Se o cliente estranhar um horário fora do da loja, o agente diz que nesse dia o barbeiro abriu a agenda mais cedo ou mais tarde que a loja, e que o horário pode ser marcado.
+  - **Busca de outros dias.** "Os próximos dias de funcionamento" virou "os próximos dias".
+  - **Orientação da `funcionamento`.** Ficou mínima: diz que o horário não limita a marcação e que a pergunta só sobre o horário da loja é respondida com ele, sem falar de agenda de barbeiro.
+  - **Referência da avaliadora (K4) na suíte.** Diz que oferecer esse horário, ou explicá-lo, não é invenção.
+- **Guarda de regressão** (`tests/graces.test.js`): o domingo 20/12, com o fixo de `producao.json` (09:20–15:00) e uma grade falsa com 08:40 e 16:40. Sem filtro, de manhã, "mais tarde", "depois das 15h" e na hora 16:40, os horários de fora do fixo continuam oferecidos.
+- **Fica de fora, até o owner responder:** os feriados de `convite.dias_sem_envio` (25/12 e 01/01) contam para o texto de loja fechada, mas não para a ferramenta `funcionamento`.
+- **Risco:** com a decisão, a jornada de cada barbeiro na Graces é o que evita o cliente chegar com a loja fechada (caso de 13/12).
 - **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
