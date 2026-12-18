@@ -111,8 +111,8 @@ class Roteiros(unittest.TestCase):
     def test_sementes_do_ultimo_no_formato_do_graces_js(self):  # 17/12: pedido.ultimo literal (R84 a R92), nunca com quem o agente nao oferece
         m = {r["id"]: r for r in roteiros()}
         sementes = {i: f["cliente_limpo"]["ultimo"] for i, r in m.items() for f in r["falas"] if isinstance(f, dict) and isinstance(f.get("cliente_limpo"), dict)}
-        self.assertEqual(set(sementes), {f"R{i}" for i in range(84, 93)} | {"R18"})  # R18 (18/12): o de costume (Rodrigo) nao e o Pedro que ele pede
-        self.assertEqual(m["R18"]["falas"][2], {"tocar_texto": "Corte Infantil"})  # sem o historico real da crianca, o corte dela e escolhido na lista
+        self.assertEqual(set(sementes), {f"R{i}" for i in range(84, 93)} | {"R18"})  # R18 (18/12): o de costume (Rodrigo) nao e o Kiel que ele pede
+        self.assertEqual(m["R18"]["falas"][2:5], [{"tocar_texto": "Corte Infantil"}, "Quem tem horário amanhã?", "O Kiel tem?"])  # sem o historico real da crianca, o corte dela e escolhido na lista
         fora = [h["id"] for h in sv.sa.CFG["graces"]["barbeiros_humanos"]] + [sv.sa.TESTE_ID]
         for i, u in sementes.items():
             self.assertLessEqual(set(u), {"rank", "servico", "servicos", "barbeiro", "idade"}, i)
