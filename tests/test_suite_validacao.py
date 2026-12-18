@@ -70,6 +70,8 @@ class Roteiros(unittest.TestCase):
         # 07/12 (F1, transferencia com sinal): toques repetidos nao transferem (R54), pedido da equipe com outras palavras transfere (R55)
         # e o sim ao resumo junto com o pedido da equipe grava antes de transferir (R56)
         self.assertEqual([m[i]["falas"][0] for i in ("R54", "R56")], [{"cliente_limpo": True}] * 2)
+        # 18/12: o cadastro comum tem um agendamento real aos sabados; com o "amanha" no sabado, R29, R41 e R42 saiam do roteiro
+        self.assertEqual([m[i]["falas"][0] for i in ("R29", "R41", "R42")], [{"cliente_limpo": True}] * 3)
         self.assertEqual(m["R54"]["falas"][2:5], ["Qualquer barbeiro"] * 3)  # texto igual ao titulo da lista: e o toque (sem o tocar, que segue tocando)
         self.assertEqual(m["R55"]["falas"], ["Poderia me contatar com a equipe?"])
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
@@ -86,7 +88,7 @@ class Roteiros(unittest.TestCase):
         self.assertEqual([m[i]["falas"][-1] for i in ("R1", "R20", "R48", "R51")], [{"tocar": 1}] * 4)
         for i in ("R1", "R19", "R20", "R48", "R49"):
             self.assertFalse([e for e in m[i]["expectativas"] if "as duas saídas" in e or "Pré-condição" in e or "já tem outro agendamento" in e], i)
-        self.assertEqual([m[i]["falas"][k] for i, k in (("R27", 1), ("R29", 1), ("R43", 3), ("R50", 1))], ["Pode ser o primeiro horário da lista"] * 4)
+        self.assertEqual([m[i]["falas"][k] for i, k in (("R27", 1), ("R29", 2), ("R43", 3), ("R50", 1))], ["Pode ser o primeiro horário da lista"] * 4)
         self.assertEqual(m["R51"]["preparo"], "agendamento_previo")
         self.assertEqual(m["R41"]["oferta_a_partir"], "18:00")
         # 03/12: cliente do barbeiro que so a equipe agenda, no convite de volta (R46) e fora dele (R47): transfere sem lista nenhuma
@@ -109,7 +111,7 @@ class Roteiros(unittest.TestCase):
     def test_sementes_do_ultimo_no_formato_do_graces_js(self):  # 17/12: pedido.ultimo literal (R84 a R92), nunca com quem o agente nao oferece
         m = {r["id"]: r for r in roteiros()}
         sementes = {i: f["cliente_limpo"]["ultimo"] for i, r in m.items() for f in r["falas"] if isinstance(f, dict) and isinstance(f.get("cliente_limpo"), dict)}
-        self.assertEqual(set(sementes), {f"R{i}" for i in range(84, 93)})
+        self.assertEqual(set(sementes), {f"R{i}" for i in range(84, 93)} | {"R18"})  # R18 (18/12): o de costume (Rodrigo) nao e o Pedro que ele pede
         fora = [h["id"] for h in sv.sa.CFG["graces"]["barbeiros_humanos"]] + [sv.sa.TESTE_ID]
         for i, u in sementes.items():
             self.assertLessEqual(set(u), {"rank", "servico", "servicos", "barbeiro", "idade"}, i)

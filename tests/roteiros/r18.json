@@ -2,6 +2,23 @@
   "id": "R18",
   "situacao": "Memória do barbeiro e busca exata (teste do owner em PROD, 2026-10-22): pergunta quem tem horário, escolhe o Pedro e depois troca o serviço",
   "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
     "Bom dia, vocês atendem criança?",
     "Quem tem horário amanhã?",
     "O Pedro tem?",
@@ -22,5 +39,6 @@
     "K3",
     "K4"
   ],
-  "agenda": false
+  "agenda": false,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
 }
