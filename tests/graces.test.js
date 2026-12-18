@@ -5173,6 +5173,20 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual(passou(tr({ motivo: 'nao_resolvi', sinais: JSON.stringify(sSab) })), ['ofereca_a_equipe', false, false]);
   assert.equal(ag.bvDadoNovo('E no sábado?', { tipo: 'servico', itens: [{ id: '1', rotulo: 'corte adulto', valor: {} }] }, hist, Date.parse('2026-12-16T12:33:26Z')), false); // so diante de oferta de busca (itens com data)
   assert.equal(ag.bvTerceiraVez('Qual fica melhor pra você?', hist, oferta, false, true), true); // a terceira lista igual segue transferindo no Compor
+  // R18 (18/12): troca da faixa do servico diante da lista de horarios e dado novo; a linha do contexto manda buscar de novo
+  const doServ = (servico) => ({ ...oferta, itens: oferta.itens.map((x) => ({ ...x, valor: { ...x.valor, servico } })) }), CI = doServ('Corte Infantil ate 11 anos');
+  const lacoCom = (fala, of) => ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: fala, recebida_em: '2026-12-16T12:33:26Z' }], hist, opcoes: of, fala, retorno: false }).laco_ativo;
+  for (const f of ['Na verdade o corte é pra mim, adulto', 'corte adulto', 'é pra adulto']) {
+    assert.equal(lacoCom(f, CI), false, f);
+    assert.ok(/troca o serviço da lista de horários atual, que é de Corte Infantil ate 11 anos/.test(ag.bvTrocaServico(f, CI)), f);
+  }
+  for (const f of ['e pro meu filho?', 'e pra criança?', 'tem corte infantil?', 'pra minha filha também']) assert.equal(lacoCom(f, oferta), false, f); // lista de adulto
+  for (const [f, of] of [['corte adulto', oferta], ['o adulto tem?', oferta], ['e pro meu filho?', CI], ['tem outro horário?', CI], ['quanto custa?', CI]]) {
+    assert.equal(ag.bvTrocaServico(f, of), '', f); // mesma faixa ou sem troca: o laco segue como era
+  }
+  assert.equal(lacoCom('tem outro horário?', CI), true);
+  assert.equal(ag.bvTrocaServico('adulto', { tipo: 'servico', itens: [{ id: '1', rotulo: 'Corte Infantil', valor: { servico: 'Corte Infantil ate 11 anos' } }] }), ''); // so a lista de horarios
+  assert.equal(ag.bvTrocaServico('adulto', null), '');
   console.log('graces.test.js onda 3 de 16/12 (transferencias evitaveis) ok');
 }
 
