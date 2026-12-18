@@ -1,0 +1,44 @@
+{
+  "id": "R90",
+  "situacao": "Barbeiro de costume sem horário no período pedido: a lista traz os outros e o item \"Outro dia com\" ele (D5)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "$sem_horario"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "$sem_horario",
+            "apelido": ""
+          }
+        }
+      }
+    },
+    "Quero cortar amanhã à tarde",
+    {
+      "tocar_texto": "Outro dia com"
+    }
+  ],
+  "expectativas": [
+    "Diz que o barbeiro de costume (o da linha Sistema) não tem horário amanhã à tarde, sem dizer que o dia está lotado, e mostra por lista os horários da tarde dos outros barbeiros, com o item \"Outro dia com\" ele",
+    "Com o toque em \"Outro dia com\", mostra por lista os horários dele no próximo dia que tiver, dizendo o dia, sem perguntar o serviço",
+    "Nada é agendado sem o cliente escolher o horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. O barbeiro de costume foi escolhido por não ter horário livre amanhã à tarde enquanto outro barbeiro tem."
+}

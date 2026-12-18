@@ -205,7 +205,10 @@ function bvGNormalizar(raw, cfg) {
   if (v.operacao === 'agendar' || v.operacao === 'horarios_livres') { // derivados da fala; nao entram de fora
     if (bvgCitaOutraPessoa(v.texto_cliente)) v.cita_outra_pessoa = true;
     if (bvgFalaTitular(v.texto_cliente)) v.fala_titular = true;
+    if (v.texto_cliente !== undefined && !bvgCitaCrianca([v.texto_cliente])) v.turno_sem_crianca = true; // R88: so a fala deste turno
   }
+  // em toda operacao: a barreira da fase 2 vale tambem no reagendar e no cancelar que confirmam uma proposta (troca de servico)
+  if (bvgCitaCrianca([v.texto_cliente, ...(Array.isArray(v.sinais.falas) ? v.sinais.falas : [])])) v.cita_crianca = true;
   if (v.operacao === 'meus_agendamentos' && v.texto_cliente !== undefined) { const h = bvgHoraSemDia(v.texto_cliente); if (h) v.hora_sem_dia = h; } // derivado da fala; nao esta em BVG_CAMPOS
   delete v.texto_cliente;
   // Suite R18 (2026-11-16): depois de ver horarios o modelo nao tem mais o id do servico e manda o NOME; recusar fazia o
@@ -242,7 +245,9 @@ function bvGNormalizar(raw, cfg) {
 function bvgResolver(id, tipo, ctx) {
   if (id === undefined) return null;
   const o = ctx.opcoes;
-  if (o && o.tipo === tipo) { const r = bvResolverOpcao(id, o); if (r.ok) return r.item.valor; }
+  // item de acao ("Outro dia com <ele>", D5, 17/12) numa oferta de horarios nunca e horario: agendar nele da opcao_desconhecida (S2)
+  const val = (r) => (!r.ok ? undefined : tipo === 'horario' && (r.item.valor || {}).acao ? null : r.item.valor);
+  if (o && o.tipo === tipo) { const v = val(bvResolverOpcao(id, o)); if (v !== undefined) return v; }
   const p = ctx.pedido;
   if (tipo === 'servico' && p.servico && String(p.servico.opcao_id) === String(id)) return p.servico;
   if (tipo === 'servico' && p.ultimo && p.ultimo.servico && String(p.ultimo.servico.opcao_id) === String(id)) return p.ultimo.servico; // 'ult': ultimo atendimento
@@ -254,7 +259,7 @@ function bvgResolver(id, tipo, ctx) {
   }
   if (tipo === 'barbeiro') return (p.barbeiros || []).find((b) => String(b.opcao_id) === String(id)) || (p.qualquer_opcao && String(p.qualquer_opcao) === String(id) ? { qualquer: true } : null); // o item "Qualquer barbeiro" segue valendo depois que a oferta muda
   if (tipo === 'agendamento') return (String(id) === 'rec' ? bvgRecusado(ctx) : null) || (p.agendamentos || []).find((a) => String(a.opcao_id) === String(id)) || null; // horarios_livres troca a oferta: a escolha do agendamento fica no pedido
-  if (p.horarios_oferta && p.horarios_oferta.tipo === tipo) { const r = bvResolverOpcao(id, p.horarios_oferta); if (r.ok) return r.item.valor; } // meus_agendamentos troca a oferta: os horarios mostrados ficam no pedido (C7, 2026-10-25)
+  if (p.horarios_oferta && p.horarios_oferta.tipo === tipo) return val(bvResolverOpcao(id, p.horarios_oferta)) || null; // meus_agendamentos troca a oferta: os horarios mostrados ficam no pedido (C7, 2026-10-25)
   return null;
 }
 
@@ -297,7 +302,7 @@ function bvgTermosServico(t) {
 // "com", "+", "/", "&" ou virgula. Nao sao os dois: "cortar a barba", "corte de barba", "cabelo, sem barba", "hoje e barba" (o
 // verbo "e" vira "eh" antes de perder o acento), servico de outra pessoa ("corte do meu filho e barba"), bigode e os avulsos
 // ditos pelo nome ("corte adulto e barba express": o cliente escolheu).
-const BVG_CAB = '(?:cabelos?|cortes?|cortar|raspar|maquina|degrade)';
+const BVG_CAB = BV_CAB; // agente.js, com bvEhCorte (o criterio de corte do barbeiro de costume, D2)
 const BVG_CABELO_E_BARBA = [
   new RegExp(`\\b${BVG_CAB}\\b[^.!?;]{0,40}?(?:\\b(?:e|mais|com)\\b|[+,/&])\\s*(?:(?:fazer|tambem|a|as|da|minha|uma)\\s+){0,3}barbas?\\b`),
   new RegExp(`\\bbarbas?\\s*(?:\\b(?:e|mais)\\b|[+,/&])\\s*(?:(?:fazer|cortar|tambem|o|a|os|um|uma|meu|no|na)\\s+){0,3}${BVG_CAB}\\b`)];
@@ -360,6 +365,11 @@ const bvgPessoas = (t) => {
 // O parente adulto so conta com "pra/do/e" antes: "valeu meu amigo", "obrigado meu irmão" sao vocativo (revisao F1, 14/12).
 const BVG_PRA_PESSOA = new RegExp(`\\b(?:pr[oa]s?|para|d[oa]s?|e)\\s+(?:[oa]s?\\s+)?(?:meu|minha|meus|minhas)\\s+(?:${BVG_PAR_BASE}|${BVG_PAR_PLURAL})\\b|\\boutra\\s+pessoa\\b|\\bnao\\s+eh?\\s+(?:pr[ao]|para)\\s+mim\\b`);
 const bvgCitaOutraPessoa = (t) => { const n = bvgNomeNorm(String(t || '').slice(0, 600)); return bvgCitaDuasPessoas(t) || BVG_OUTRA_PESSOA.test(n) || BVG_PRA_PESSOA.test(n); };
+// Pedido para crianca (S12 e RS3, 17/12): filho, filha, neto, sobrinho, crianca, menino ou enteado (o vocabulario de BVG_GENTE) na fala
+// do turno ou da sessao (sinais.falas, do fluxo; derivado na normalizacao) ou na busca anterior (busca.crianca, no planejamento). Leva o
+// servico adulto ao ranking das criancas na barreira da equipe (bvgDaEquipe), do lado conservador; "pro meu marido" nao.
+const BVG_CRIANCA = new RegExp(`\\b(?:${BVG_GENTE}|entead[oa]s?)\\b`);
+const bvgCitaCrianca = (falas) => falas.some((f) => BVG_CRIANCA.test(bvgNomeNorm(String(f || '').slice(0, 600))));
 // Fala que nao responde "para quem é?" (revisao F1, 14/12): sem fala, o sim, a troca ("só cabelo", "sem a barba", "troca") ou o proprio
 // cliente ("pra mim", "eu mesmo"), sem "pra/do" + alguem ("pode marcar pro Lucas" responde). Ver bvgRespondeuQuem.
 const BVG_PRA_ALGUEM = /\b(?:pr[oa]|para|d[oa])\s+(?:(?:[oa]|meu|minha)\s+)?(?!(?:[oa]|meu|minha|mim|eu|mesm[oa]|agora|hoje|amanha|depois|cedo|tarde|manha|noite|semana|proxim[oa]|segunda|terca|quarta|quinta|sexta|sabado|domingo|dia|hora|horario|corte|cabelo|barba|servico|jeito)\b)[a-z]{3,}/;
@@ -547,7 +557,7 @@ const bvgDiaSem =(d) => bvDiaSemana(String(d)); // "sexta-feira, 20/11": o resum
 const bvgChaveBusca = (i) => [i.data, i.id_opcao_barbeiro, i.qualquer ? 1 : '', i.id_opcao_servico || i.servico_nome, (i.id_opcoes_servicos || []).join(','), i.id_opcao,
   i.id_opcao_agendamento, i.periodo, i.hora, i.a_partir, i.dias].map((x) => (x === undefined || x === null ? '' : String(x))).join('|').slice(0, 200);
 // outra_pessoa: a fala do turno da busca cita outra pessoa (cita_outra_pessoa); libera o servico contido no agendar (bvgIncluso)
-const bvgBusca = (i, n, extra = {}) => ({ turno: i.turno_id, n, livre: null, hora: false, outros: false, chave: bvgChaveBusca(i), ...(i.cita_outra_pessoa ? { outra_pessoa: true } : {}), ...extra });
+const bvgBusca = (i, n, extra = {}) => ({ turno: i.turno_id, n, livre: null, hora: false, outros: false, chave: bvgChaveBusca(i), ...(i.cita_outra_pessoa ? { outra_pessoa: true } : {}), ...(i.cita_crianca ? { crianca: true } : {}), ...extra });
 // Agendamentos que o agente enxerga: em PROD o barbeiro de teste so aparece para contato de teste.
 const bvgAgsVisiveis = (lista, cfg) => (Array.isArray(lista) ? lista : []).filter((a) => a && a.idAgenda && (cfg.ambiente !== 'producao' || cfg.testeLiberado || (a.idProfissional !== cfg.testeId && !/\bteste\b/i.test(String(a.profissional || '')))));
 // Agendamentos futuros do cliente no pedido (revisao de 17/11): o modelo os ve no contexto e a fase 1 avisa de duplicidade.
@@ -861,7 +871,8 @@ const bvgEncaminhar = (motivo, operacao, cfg) => bvgFim(
   { opcoes: {}, pedido: { handoff: true, pediu_numero: null }, handoff: { queueId: (cfg.handoff && cfg.handoff.setor_id) || 78 } /* setor do config (TESTE 78, PROD 106) */, falha: { motivo: `encaminhar_equipe|${motivo}`, operacao, code: 'encaminhar_equipe', status: 0, trace: null } });
 // Cliente do barbeiro que so a equipe agenda (pedido.ultimo.humano, gravado por identificar_cliente): agendamento NOVO e com a
 // equipe (owner, 03/12), inclusive trocar o servico. Remarcar e cancelar o que ja existe seguem as barreiras proprias.
-const bvgDaEquipe = (ctx) => !!(ctx.pedido.ultimo && ctx.pedido.ultimo.humano);
+// idade (owner, 17/12, D6): o pedido e de crianca ou adolescente e o corte das criancas do cadastro e com ele (pedido.ultimo.idade.humano).
+const bvgDaEquipe = (ctx, idade = false) => { const u = ctx.pedido.ultimo || {}; return !!u.humano || (!!idade && !!(u.idade || {}).humano); };
 
 // ctx.rodizio: o do Contexto quando a chave esta ligada (valor que nao e objeto vale vazio: todos sem registro); null = desligado.
 const bvgRodizio = (ctx0, cfg) => (cfg.rodizio && cfg.rodizio.ligado ? (ctx0 && ctx0.rodizio && typeof ctx0.rodizio === 'object' && !Array.isArray(ctx0.rodizio) ? ctx0.rodizio : {}) : null);
@@ -890,9 +901,12 @@ function bvgPlanoUm(i, ctx0, cfg) {
   const chamar = (reqs, meta = {}) => ({ reqs, st: { ...st, meta: { ...st.meta, ...meta } } });
   const idCliente = ctx.pedido.idCliente;
   if (bvgRespondeuQuem(i, ctx)) i.cita_outra_pessoa = true; // vale para a busca (bvgBusca, ja_tem_no_dia) e para a barreira do agendar
+  if ((ctx.pedido.busca || {}).crianca) i.cita_crianca = true; // as barreiras da crianca da equipe (busca, fase 1 e fase 2) leem so isto
   if (ctx.pedido.handoff) return bvgFim(bvgRecusa('handoff_ativo', 'conversa transferida para a equipe; não responda mais'));
   switch (i.operacao) {
     case 'identificar_cliente':
+      // historico nao lido nesta sessao (falha, ou a identificacao de meus_agendamentos): rele so ele, sem perder o cadastro escolhido
+      if (idCliente && (ctx.pedido.ultimo || {}).reler) return chamar(bvgReqsCliente(idCliente, cfg), { etapa: 'hist', releu: true, ped: { idCliente, cliente_sem_cadastro: false, cliente_nome: ctx.pedido.cliente_nome || '', identificado: true } });
       return chamar([bvgReqCelular(i.telefone)]);
     case 'cadastrar_cliente': {
       if (!cfg.cadastroLiberado) return bvgFim(bvgRecusa('cadastro_desabilitado', 'não consigo cadastrar agora; chame a equipe da loja'));
@@ -913,7 +927,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
     case 'escolher_cliente': {
       const c = bvgResolver(i.id_opcao, 'cliente', ctx);
       if (!c) return bvgFim(bvgOpcaoInvalida());
-      return bvgFim({ ok: true }, { pedido: { idCliente: c.idCliente, cliente_sem_cadastro: false, cliente_nome: c.primeiroNome } });
+      return chamar(bvgReqsCliente(c.idCliente, cfg), { etapa: 'hist', ped: { idCliente: c.idCliente, cliente_sem_cadastro: false, cliente_nome: c.primeiroNome, identificado: true } });
     }
     case 'listar_servicos':
     {
@@ -931,7 +945,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
     case 'listar_barbeiros': {
       const s = bvgServicoDe(i, ctx, ctx.pedido.ultimo);
       if (!s) return bvgFim(i.id_opcao_servico || i.servico_nome ? bvgOpcaoInvalida() : bvgRecusa('servico_nao_escolhido', 'escolha o serviço antes (listar_servicos)'));
-      return chamar([{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], { servico: s, escolhido: ctx.pedido.barbeiro || null });
+      return chamar([{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], { servico: s, escolhido: ctx.pedido.barbeiro || null, costume: bvgCostumeDe(ctx.pedido.ultimo, bvServicoDeIdade(s.nome)) });
     }
     case 'horarios_livres': {
       // Toque comprovado nesta oferta (suite R1, 12/12: 1 de 12 execucoes): o modelo buscou de novo antes do agendar, a busca gravou outra
@@ -947,7 +961,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // Antes de dia_nao_bate: o id nao e modo de encadeamento.
       // "Ver outros barbeiros" (PROD, 14/12, contato 1050) pelo mesmo caminho: qualquer barbeiro, no dia e na faixa do item. Sem isto o id
       // caia no modo de encadeamento (opcao_desconhecida: "mande a lista de novo") e a mesma lista saiu tres vezes. Outra data: so o qualquer.
-      const od = i.id_opcao ? bvgResolver(i.id_opcao, 'decisao_sem_horario', ctx) : null;
+      const od = i.id_opcao ? bvgResolver(i.id_opcao, 'decisao_sem_horario', ctx) || (ctx.opcoes.tipo === 'horario' ? ((r) => (r.ok && r.item.valor.acao ? r.item.valor : null))(bvResolverOpcao(i.id_opcao, ctx.opcoes)) : null) : null;
       if (od && od.data && (od.acao === 'outro_dia' || od.acao === 'outros_barbeiros')) {
         const outros = od.acao === 'outros_barbeiros';
         delete i.id_opcao;
@@ -1038,15 +1052,17 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // Sequencia (owner, 24/11: "cabelo e barba de manha com o Pedro" trazia o dia inteiro de todos os barbeiros): periodo e barbeiro
       // escolhido valem como na busca de um servico. esc = o barbeiro que o cliente escolheu (opcao informada ou o da conversa; nunca
       // o habitual); qualquer=true busca todos. Barbeiro so da equipe: encaminha (clausula petrea). Nao vale para barbeiros diferentes.
-      const encPlano = (etapa, ss, esc = null) => chamar(ss.map((x) => ({ m: 'GET', path: '/servicos/profissionais', qs: { idServico: x.idServico } })), { enc: true, etapa, servicos: ss, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, esc });
+      const encPlano = (etapa, ss, esc = null, hab = null) => chamar(ss.map((x) => ({ m: 'GET', path: '/servicos/profissionais', qs: { idServico: x.idServico } })), { enc: true, etapa, servicos: ss, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, esc, hab });
       const encMesmo = (ss, idade = false) => {
         const b = i.qualquer ? null : bvgBarbeiroDe(i, ctx, ctx.pedido.barbeiro);
         if (bvBarbeiroHumano(b, cfg.humanos)) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg);
+        const crianca = ss.some((x) => bvServicoDeIdade(x.nome));
+        if (bvgDaEquipe(ctx, crianca || !!i.cita_crianca)) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg); // D6 (17/12)
         const semIdade = idade && bvgSemIdade(ss, i, ctx); // depois do barbeiro so da equipe (clausula petrea): ele vai para a equipe antes
         if (semIdade) return semIdade;
         // a oferta guardada aqui e a de servicos: "mande a lista de novo" (opcao_desconhecida) nao diz qual lista
         if (!i.qualquer && (i.id_opcao_barbeiro || b) && !bvFiltrarBarbeiros([b], cfg.testeId, cfg.testeLiberado, cfg.humanos).length) return bvgFim(bvgRecusa('barbeiro_nao_listado', 'o barbeiro informado não veio da lista de barbeiros e nada foi consultado: chame listar_barbeiros com id_opcao_servico de um dos serviços e repita esta busca com o id_opcao_barbeiro da lista; se o cliente não pediu barbeiro, busque sem barbeiro'));
-        return encPlano('enc_prof', ss, b && { idProfissional: b.idProfissional, apelido: b.apelido });
+        return encPlano('enc_prof', ss, b && { idProfissional: b.idProfissional, apelido: b.apelido }, b || i.qualquer ? null : bvgCostumeDe(ctx.pedido.ultimo, ss.every((x) => bvServicoDeIdade(x.nome)))); // pai e filho: o adulto
       };
       if (i.id_opcao) { // FR-012: resposta do cliente a modo_encadeamento (barbeiros diferentes | separados); nunca escolhida pelo modelo
         const modo = bvgResolver(i.id_opcao, 'modo_encadeamento', ctx);
@@ -1061,6 +1077,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
         if (modo === 'separados') {
           return bvgFim({ ok: true, modo: 'separados', servicos: ss.map((x) => ({ id: x.opcao_id, nome: x.nome })), orientacao: `agende um serviço por vez: comece por ${ss[0].nome} (listar_barbeiros com id_opcao_servico ${ss[0].opcao_id}) e, depois de agendado, siga para o próximo` }, { opcoes: {}, pedido: { modo_encadeamento: 'separados', servico: ss[0] } });
         }
+        if (bvgDaEquipe(ctx, ss.some((x) => bvServicoDeIdade(x.nome)) || !!i.cita_crianca)) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg); // D6 (17/12)
         return encPlano('dif_prof', ss);
       }
       if (i.id_opcoes_servicos) {
@@ -1088,11 +1105,19 @@ function bvgPlanoUm(i, ctx0, cfg) {
       const ult = ctx.pedido.ultimo || {};
       const s = ag ? { idServico: ag.idServico, nome: ag.servico, opcao_id: 'ag' } : bvgServicoDe(i, ctx, ult);
       if (!s) return bvgFim(i.id_opcao_servico || i.servico_nome ? bvgOpcaoInvalida() : bvgRecusa('servico_nao_escolhido', 'escolha o serviço antes (listar_servicos)'));
+      // R88 (TESTE, 18/12, 7 de 8): sem o servico dito, o pedido do proprio cliente ("e pra mim também") herdava o corte infantil da busca
+      // da crianca, com o barbeiro dela, e o toque o marcaria. Servico de faixa herdado so vale com a crianca na fala do turno.
+      if (!ag && !i.id_opcao_servico && !i.servico_nome && i.turno_sem_crianca && bvServicoDeIdade(s.nome)) {
+        return bvgFim(bvgRecusa('servico_nao_escolhido', `nada foi buscado: o serviço anterior (${s.nome}) é de criança ou adolescente e esta mensagem não fala dela. Chame de novo com id_opcao_servico do serviço de quem vai cortar: para o próprio cliente, o corte dele do contexto (ult); para a criança, o corte dela`));
+      }
       const soUm = ag ? null : bvgSoUmDosDois(i, ctx, s, i.data);
       if (soUm) return soUm;
       // Clausula petrea: servico a mais no dia de um agendamento com barbeiro so da equipe e cliente dele; quem atende e a equipe.
       const comHumano = (d) => !ag && bvgNoDia(ctx.pedido, d, s.idServico).some((f) => bvBarbeiroHumano({ idProfissional: f.idProfissional }, cfg.humanos));
       if (comHumano(i.data)) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg);
+      const idadeS = bvServicoDeIdade(s.nome);
+      // D6 (17/12): o corte de crianca do cadastro e com a equipe; "corte adulto pro meu filho" tambem (S12, bvgCitaCrianca)
+      if (!ag && bvgDaEquipe(ctx, idadeS || !!i.cita_crianca)) return bvgEncaminhar('barbeiro_humano', 'horarios_livres', cfg);
       const semIdade = ag ? null : bvgSemIdade([s], i, ctx); // depois das barreiras da equipe (clausula petrea): quem e da equipe vai para ela antes
       if (semIdade) return semIdade;
       // Proximos dias: so os que as barreiras por dia deixam passar; os mesmos predicados da busca de um dia. Sem nenhum, nada e consultado.
@@ -1119,14 +1144,21 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // "Qualquer barbeiro" sem a lista de barbeiros deste servico (ex.: servico do ultimo atendimento): busca os barbeiros neste passo
       const listados = (ctx.pedido.barbeiros || []).length && ctx.pedido.servico && ctx.pedido.servico.idServico === s.idServico;
       if (i.qualquer && !i.id_opcao_barbeiro && !listados) return chamar([{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], { etapa: 'ag_prof', servico: s, qualquer: true, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir });
-      // O barbeiro habitual (de costume) so vale para o servico do ultimo atendimento
-      const padrao = ctx.pedido.barbeiro || bAg || (ult.barbeiro && ult.servico && ult.servico.idServico === s.idServico ? ult.barbeiro : null);
-      if (!i.qualquer && !i.id_opcao_barbeiro && !padrao) return bvgFim(bvgRecusa('barbeiro_nao_escolhido', 'pergunte com qual barbeiro (listar_barbeiros) ou use qualquer'));
+      // Barbeiro de costume (owner, 17/12, D1 e D3): vale para qualquer servico que ele faca, pelo ranking da faixa do servico; o primeiro
+      // do ranking que faz. O do ultimo corte ja foi conferido na identificacao; os listados deste servico tambem; senao, um estagio le quem faz.
+      // R88 (TESTE, 18/12): o barbeiro escolhido na sessao vale na faixa do servico em que foi escolhido; o do filho nao passa ao pedido do pai
+      const escFaixa = ctx.pedido.barbeiro && !(ctx.pedido.servico && !!bvServicoDeIdade(ctx.pedido.servico.nome) !== !!idadeS) ? ctx.pedido.barbeiro : null;
+      const livre = !escFaixa && !bAg && !i.qualquer && !i.id_opcao_barbeiro, rk = livre ? bvgCostumeDe(ult, idadeS) : [];
+      const hab = !livre ? null : ult.barbeiro && ult.servico && ult.servico.idServico === s.idServico ? ult.barbeiro : !rk.length ? null
+        : listados ? rk.map((id) => ctx.pedido.barbeiros.find((b) => b.idProfissional === id)).find(Boolean) || null : undefined;
+      if (hab === undefined) return chamar([{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], { etapa: 'ag_prof', servico: s, hab: rk, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, ...diasMeta });
+      const padrao = escFaixa || bAg || hab;
+      if (!i.qualquer && !i.id_opcao_barbeiro && !padrao) return bvgFim(bvgRecusa('barbeiro_nao_escolhido', BVG_SEM_BARBEIRO));
       const bs = bvgBarbeiros(i.qualquer ? (ctx.pedido.barbeiros || []) : [bvgBarbeiroDe(i, ctx, padrao)].filter(Boolean), cfg, ctx.rodizio); // a fila vale antes do corte de 10
       if (!bs.length) return bvgFim(i.qualquer ? bvgRecusa('barbeiros_nao_listados', 'chame listar_barbeiros antes') : bvgOpcaoInvalida());
       const reqs = i.dias ? reqsDatas(bs[0]) : bvgReqsLivre(bs.slice(0, 10).map((b) => ({ idServico: s.idServico, idProfissional: b.idProfissional, data: i.data })));
       // habitual: o barbeiro veio do historico (os mais frequentes), nao de uma escolha nesta conversa (sem horario com ele, o passo mostra os outros)
-      const habitual = !i.qualquer && !i.id_opcao_barbeiro && !ctx.pedido.barbeiro && !!padrao;
+      const habitual = !i.qualquer && !i.id_opcao_barbeiro && !escFaixa && !!padrao;
       return chamar(reqs, { servico: s, barbeiros: bs.slice(0, 10), qualquer: !!i.qualquer, data: i.data, periodo: i.periodo, hora: i.hora, aPartir: i.a_partir, habitual, agId: ag ? ag.idAgenda : null, doAg: !!bAg && padrao === bAg, ...diasMeta });
     }
     case 'transferir_atendimento': // barbeiro so da equipe (clausula petrea, owner 2026-11-14): a equipe continua o agendamento
@@ -1198,7 +1230,7 @@ function bvgPlanoUm(i, ctx0, cfg) {
       // M14 (10/12): o motivo barbeiro_humano decide no vigia (a conversa fica na fila humana, sem prazo); so o codigo o prova (cliente do
       // barbeiro da equipe ou fala que o cita). Pela palavra do modelo o motivo fica barbeiro_equipe e o vigia trata como os outros.
       // O fluxo (origem fluxo, ramo Limite?) so manda barbeiro_equipe com a prova dele: o "Remarcar" de agendamento do barbeiro (bvRemarcarDaEquipe).
-      const enc = bvgEncaminhar(mot === 'barbeiro_equipe' && (bvgDaEquipe(ctx) || i.cita_barbeiro_humano || sn.origem === 'fluxo') ? 'barbeiro_humano' : mot, 'transferir_atendimento', cfg);
+      const enc = bvgEncaminhar(mot === 'barbeiro_equipe' && (bvgDaEquipe(ctx, true) || i.cita_barbeiro_humano || sn.origem === 'fluxo') ? 'barbeiro_humano' : mot, 'transferir_atendimento', cfg);
       enc.final.resultado.texto = mot === 'documento' ? bvgTextoEquipe(cfg, (cfg.textos || {}).documento) : BVG_MOTIVOS[mot] + (enc.final.resultado.texto || '');
       if (mot === 'ja_cliente' && i.numero_antigo && !segundaChamada) enc.final.efeitos.falha.motivo += '|numero_antigo'; // distingue a transferencia direta da de segunda chamada
       // o pedido resumido vai na resposta ao cliente (a equipe le a conversa), nunca no registro
@@ -1222,12 +1254,15 @@ function bvgPlanoUm(i, ctx0, cfg) {
   }
 }
 
-// Clausula petrea: horario, sequencia ou agendamento existente com barbeiro so da equipe (defesa: ele nunca e ofertado).
-function bvgTocaHumano(i, ctx, cfg, hp) { // hp: o horario da proposta pendente (bvgHorarioPendente), que nao vem de id nenhum
-  const h = (x) => !!bvBarbeiroHumano(x && { idProfissional: x.idProfissional, apelido: x.apelido || x.profissional || x.barbeiro }, cfg.humanos);
+// O que a chamada de escrita toca: horario, sequencia, agendamentos e o horario da proposta pendente (hp, bvgHorarioPendente, que nao vem de id nenhum).
+const bvgItensDaChamada = (i, ctx, hp) => {
   const sq = i.id_opcao_horario ? bvgResolver(i.id_opcao_horario, 'sequencia', ctx) : null;
   return [i.id_opcao_horario && bvgResolver(i.id_opcao_horario, 'horario', ctx), i.id_opcao_agendamento && bvgResolver(i.id_opcao_agendamento, 'agendamento', ctx),
-    i.substitui_id_opcao_agendamento && bvgResolver(i.substitui_id_opcao_agendamento, 'agendamento', ctx), hp, ...((sq && sq.itens) || [])].some(h);
+    i.substitui_id_opcao_agendamento && bvgResolver(i.substitui_id_opcao_agendamento, 'agendamento', ctx), hp, ...((sq && sq.itens) || [])].filter(Boolean);
+};
+// Clausula petrea: horario, sequencia ou agendamento existente com barbeiro so da equipe (defesa: ele nunca e ofertado).
+function bvgTocaHumano(i, ctx, cfg, hp) {
+  return bvgItensDaChamada(i, ctx, hp).some((x) => !!bvBarbeiroHumano({ idProfissional: x.idProfissional, apelido: x.apelido || x.profissional || x.barbeiro }, cfg.humanos));
 }
 
 // Toque comprovado (owner, 04/12): o toque no horario da lista e a ultima etapa do agendamento e grava sem resumo. A prova vem do
@@ -1391,7 +1426,8 @@ function bvgFase1(i, ctx, cfg, chamar) {
   // bvgDaEquipe aqui e a barreira de escrita: todo `agendar` (novo, sequencia ou troca de servico), mesmo com a oferta feita antes de
   // pedido.ultimo.humano existir. Com hp, o cancelar viraria remarcacao ou troca para o horario de um agendar pendente, que e horario novo:
   // encaminha tambem, e nada e cancelado (o cancelar sem agendar pendente segue o fluxo dele).
-  if (i.operacao !== 'cancelar' && (bvgTocaHumano(i, ctx, cfg, hp) || ((hp || i.operacao === 'agendar') && bvgDaEquipe(ctx)))) return bvgEncaminhar('barbeiro_humano', i.operacao, cfg);
+  // D6 (17/12): servico de crianca ou adolescente com a crianca do cadastro da equipe, inclusive na oferta feita antes da marca
+  if (i.operacao !== 'cancelar' && (bvgTocaHumano(i, ctx, cfg, hp) || ((hp || i.operacao === 'agendar') && bvgDaEquipe(ctx, bvgItensDaChamada(i, ctx, hp).some((x) => bvServicoDeIdade(x.servico)) || !!i.cita_crianca)))) return bvgEncaminhar('barbeiro_humano', i.operacao, cfg);
   const prod = cfg.ambiente === 'producao';
   const real = prod && !!cfg.escritaLiberada; // PROD liberada: agenda real de todos os barbeiros (menos o de teste e os so da equipe)
   const soTeste = prod && !real; // PROD em teste fechado: toda escrita so no barbeiro de teste
@@ -1529,7 +1565,7 @@ function bvgBarreirasProposta(i, ctx, cfg, p) {
       { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'cliente_nao_confirmou' } }, falha: { motivo: 'graces|cancelar_sem_confirmar', operacao: 'cancelar', code: 'cliente_nao_confirmou', status: 0, trace: null } });
   }
   // ... ou proposta de agendamento novo de cliente que so a equipe agenda, nascida antes da marca (deploy, ou identificacao no meio da sessao)
-  if (!/^cancelar/.test(p.acao) && ((/^(agendar|trocar_servico)/.test(p.acao) && bvgDaEquipe(ctx)) || [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => bvBarbeiroHumano(x && { idProfissional: x.idProfissional, apelido: x.barbeiro }, cfg.humanos)))) {
+  if (!/^cancelar/.test(p.acao) && ((/^(agendar|trocar_servico)/.test(p.acao) && bvgDaEquipe(ctx, [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => x && bvServicoDeIdade(x.servico)) || !!i.cita_crianca)) || [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => bvBarbeiroHumano(x && { idProfissional: x.idProfissional, apelido: x.barbeiro }, cfg.humanos)))) {
     return bvgFim(bvgRecusa('barbeiro_humano', 'esse agendamento só a equipe faz; chame transferir_atendimento'), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'barbeiro_humano' } } });
   }
   if (!/^cancelar/.test(p.acao) && [d, ...(Array.isArray(d.itens) ? d.itens : [])].some((x) => x && bvSegundaVez(x.servico))) return bvgFim(bvgNaoOferecido(), { proposta_upd: { id: p.id, estado: 'falhou', resultado: { ok: false, code: 'servico_nao_oferecido' } } });
@@ -1734,7 +1770,7 @@ function bvgContatoNome(r, pedido) {
 // ate 3 cadastros em paralelo (as mesmas 2 leituras do cadastro unico, reaproveitadas pelo bvgPassoUltimo): o que tem agendamento
 // futuro, senao a visita mais recente, senao o primeiro. falhas_agente leva so o codigo, para a equipe unificar.
 const bvgPedCliente = (c) => ({ idCliente: c.idCliente, cliente_sem_cadastro: false, cliente_nome: c.primeiroNome, identificado: true, contato_nome: c.nome });
-const bvgReqsCliente = (id, cfg) => [{ m: 'GET', path: '/agenda/historico', qs: { idCliente: id, pageSize: Math.min(200, bvgVisitasN(cfg) * 10) } }, { m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: id, proximos: true } }];
+const bvgReqsCliente = (id, cfg) => [{ m: 'GET', path: '/agenda/historico', qs: { idCliente: id, pageSize: Math.min(200, bvgVisitasN(cfg) * 20) } }, { m: 'GET', path: '/agenda/agendamentos', qs: { idCliente: id, proximos: true } }];
 const bvgHomonimos = (cs) => cs.length > 1 && !!bvgNomeNorm(cs[0].nome) && cs.every((c) => bvgNomeNorm(c.nome) === bvgNomeNorm(cs[0].nome)); // sem nome nao e a mesma pessoa
 const BVG_FALHA_HOMONIMO = { motivo: 'cliente|homonimo', operacao: 'identificar_cliente', code: 'homonimo', status: 0, trace: null };
 const bvgComHomonimo = (r, meta) => { if (meta.homonimo && r.final && !r.final.efeitos.falha) r.final.efeitos.falha = BVG_FALHA_HOMONIMO; return r; }; // so no resultado final
@@ -1777,7 +1813,8 @@ function bvgVisitas(itens) {
   for (let r = itens; r.length;) { const vis = new Set(bvgDaVisita(r, r[0])); v.push([...vis]); r = r.filter((x) => !vis.has(x)); }
   return v;
 }
-// Criterio unico do que conta como atendimento do barbeiro (hoje qualquer servico; dono ainda confirma: so cortes = trocar aqui).
+// Criterio unico do que conta como atendimento do barbeiro. Os cortes (owner, 17/12, D2) sao filtrados antes, nas visitas do ranking
+// (bvgPassoUltimo): a marca da equipe (bvgMarcaEquipe, 16/12) segue com qualquer servico.
 // Devolve a chave do barbeiro: o da equipe humana e visto tambem pelo nome (linha sem id), numa chave so; os demais, so pelo id.
 const bvgConta = (x, humDe) => { const h = humDe(x); return h ? `h:${h.nome}` : x.idProfissional || null; };
 const bvgVisitasN = (cfg) => { const v = parseInt(cfg && cfg.habitual && cfg.habitual.visitas, 10); return v >= 1 && v <= 20 ? v : 5; };
@@ -1798,50 +1835,74 @@ function bvgHabituais(visitas, n, humDe) {
 // Cliente do barbeiro que so a equipe agenda (owner, 16/12, decisao 2; antes valia tambem o mais frequente das ultimas, e 4 de 5 cadastros
 // conferidos tinham a ultima visita com outro barbeiro): so a ultima visita com barbeiro conhecido, sem as linhas de servico de faixa de
 // idade (bvServicoDeIdade: o filho do mesmo cadastro cortando com ele nao marca o titular). O habitual (bvgHabituais) nao muda.
-function bvgMarcaEquipe(visitas, humDe) {
-  const v = visitas.map((x) => x.filter((y) => !bvServicoDeIdade(y.descricaoServico))).find((x) => x.some((y) => bvgConta(y, humDe)));
+function bvgMarcaEquipe(visitas, humDe, idade = false) {
+  const v = visitas.map((x) => x.filter((y) => bvServicoDeIdade(y.descricaoServico) === idade)).find((x) => x.some((y) => bvgConta(y, humDe)));
   return (v && v.map(humDe).find(Boolean)) || null;
 }
 
-// Ultimo atendimento (owner, 2026-11-14): agendar "pelo ultimo corte dele". Estagio hist: GET /agenda/historico (mais recente
-// primeiro); estagio ult: o servico tem de seguir no catalogo (ativo, sem "2a vez") e o barbeiro, fazer o servico e nao ser o de
-// teste. Qualquer falha ou ausencia so tira a sugestao: o cliente continua identificado.
+// pedido.ultimo (owner, 17/12): { humano } (cliente do barbeiro que so a equipe agenda) ou { servico | servicos, barbeiro, rank, idade }.
+// rank: ids dos cortes adultos (D2, D3), sem os da equipe e sem o de teste, ate 5; idade: { rank, barbeiro | humano } dos cortes de
+// crianca ou adolescente do mesmo cadastro. { reler: true }: o historico nao foi lido nesta sessao (o Identificar do turno seguinte rele).
+const BVG_RELER = { reler: true };
+// Sem barbeiro escolhido nem de costume que faca o servico (owner, 17/12): "qualquer" so quando o cliente diz que tanto faz (regra do prompt)
+const BVG_SEM_BARBEIRO = 'pergunte com qual barbeiro, mandando a lista (listar_barbeiros)';
+// ids do ranking da faixa; o pedido de antes de 17/12 (sem rank) vale pelo barbeiro gravado
+const bvgCostumeDe = (u, idade) => { const x = u || {}; return idade ? ((x.idade || {}).humano ? [] : (x.idade || {}).rank || []) : Array.isArray(x.rank) ? x.rank : x.barbeiro && x.barbeiro.idProfissional ? [x.barbeiro.idProfissional] : []; };
+
+// Ultimo atendimento (owner, 2026-11-14; 17/12: so cortes, por faixa, D2 a D4). Estagio hist: GET /agenda/historico (mais recente primeiro):
+// a marca da equipe (ultima visita adulta, 16/12), o ranking de cada faixa e a visita do ultimo corte adulto; estagio ult: o servico
+// dela no catalogo ("2a vez" vira o regular), o primeiro do ranking que o faz e o das criancas, conferido do mesmo jeito. Falha no
+// historico: { reler } (o turno seguinte rele, uma vez por sessao), com as marcas da equipe ja lidas; falha no catalogo ou nos
+// barbeiros tira so o que dependia dela (o barbeiro do ranking e conferido de novo na busca).
 function bvgPassoUltimo(st, resps, cfg) {
   const { meta } = st;
   const ped = meta.ped;
   const ok = (r) => r && r.status >= 200 && r.status < 300 && Array.isArray(r.body);
   // futuros: 2a resposta do estagio hist (falha na leitura = lista vazia, como o historico); o estagio ult a recebe pelo meta
   const fut = meta.etapa === 'hist' ? (ok(resps[1]) ? bvgFutLidos(resps[1].body, cfg) : []) : (meta.fut || []);
-  const aoModelo = bvgAoModelo(fut);
-  const so = (ult) => bvgFim({ ok: true, encontrado: true, nome: ped.cliente_nome, futuros: aoModelo, ...(ult ? { ultimo: { servico: ult.servico.nome, barbeiro: ult.barbeiro ? ult.barbeiro.apelido : null } } : {}) },
-    { pedido: { ...ped, ultimo: ult || null, futuros: fut } });
+  const so = (ult, falha) => { const m = bvUltimoAoModelo(ult); return bvgFim({ ok: true, encontrado: true, nome: ped.cliente_nome, futuros: bvgAoModelo(fut), ...(m ? { ultimo: m } : {}) }, { pedido: { ...ped, ultimo: ult, futuros: fut }, ...(falha ? { falha } : {}) }); };
   if (meta.etapa === 'hist') {
-    const itens = ok(resps[0]) ? resps[0].body.filter((x) => x && BVG_UUID.test(String(x.idServico || ''))) : [];
-    const h = itens[0];
-    if (!h) return so(null);
-    // A ultima visita pode ter varios servicos (uma linha do historico por servico). PROD 23/11: cliente que fez corte + duas
-    // depilacoes perguntou so por um horario e recebeu a proposta de DEPILACAO DE ORELHA, a primeira linha.
-    const humDe = (x) => bvBarbeiroHumano({ idProfissional: x.idProfissional, apelido: String(x.profissional || '') }, cfg.humanos);
-    const visitas = bvgVisitas(itens), visita = visitas[0], rank = bvgHabituais(visitas, bvgVisitasN(cfg), humDe);
-    const hum = bvgMarcaEquipe(visitas, humDe);
-    if (hum) return bvgFim({ ok: true, encontrado: true, nome: ped.cliente_nome, futuros: aoModelo, ultimo: { humano: hum.nome } }, { pedido: { ...ped, ultimo: { humano: hum.nome }, futuros: fut } });
-    // mais de um servico na ultima visita: nao ha "o servico de sempre" para repetir sozinho; o agente pergunta (so os nomes vao adiante)
-    const distintos = visita.filter((x, k, a) => a.findIndex((y) => y.idServico === x.idServico) === k);
-    if (distintos.length > 1) {
-      const nomes = distintos.map((x) => String(x.descricaoServico || '').trim().slice(0, 60)).filter(Boolean).slice(0, 5);
-      // sem nome para citar, ou com servico "2a vez" (FR-013: o agente nao fala em segunda vez), nao ha sugestao: o agente pergunta o servico
-      const u = nomes.length > 1 && !nomes.some(bvSegundaVez) ? { servicos: nomes } : null;
-      return bvgFim({ ok: true, encontrado: true, nome: ped.cliente_nome, futuros: aoModelo, ...(u ? { ultimo: u } : {}) }, { pedido: { ...ped, ultimo: u, futuros: fut } });
+    if (!ok(resps[0])) { // a releitura que falha nao volta (uma por sessao); as marcas da equipe ja lidas deste cadastro ficam (fail-closed)
+      const p0 = (st.ctx || {}).pedido || {}, u0 = (String(p0.idCliente) === String(ped.idCliente) && p0.ultimo) || {};
+      const marcas = { ...(u0.humano ? { humano: u0.humano } : {}), ...((u0.idade || {}).humano ? { idade: { humano: u0.idade.humano } } : {}) };
+      return so(meta.releu ? (Object.keys(marcas).length ? marcas : null) : { ...BVG_RELER, ...marcas }, meta.homonimo ? null : { ...bvGErro(resps[0], meta.op).falha, motivo: 'graces|historico' });
     }
-    return { reqs: [{ m: 'GET', path: '/agenda/servicos', qs: {} }, { m: 'GET', path: '/servicos/profissionais', qs: { idServico: h.idServico } }], st: { ...st, meta: { ...meta, etapa: 'ult', h, rank: rank.filter((e) => !e.humano).map((e) => e.idProfissional), fut } } };
+    // o barbeiro de teste nao ocupa vaga do ranking nem e a visita do ultimo corte (fora do contato liberado do TESTE)
+    const itens = resps[0].body.filter((x) => x && BVG_UUID.test(String(x.idServico || '')) && (cfg.testeLiberado || !cfg.testeId || x.idProfissional !== cfg.testeId));
+    if (!itens.length) return so(null);
+    const humDe = (x) => bvBarbeiroHumano({ idProfissional: x.idProfissional, apelido: String(x.profissional || '') }, cfg.humanos);
+    const visitas = bvgVisitas(itens), n = bvgVisitasN(cfg), idd = (f) => visitas.map((v) => v.filter((x) => bvServicoDeIdade(x.descricaoServico) === f));
+    // cadastro so com servicos de crianca e o da propria crianca: as visitas dela fazem o papel das do titular, marca da equipe inclusive
+    const soCr = !itens.some((x) => !bvServicoDeIdade(x.descricaoServico));
+    const hum = bvgMarcaEquipe(visitas, humDe, soCr);
+    if (hum) return so({ humano: hum.nome });
+    const ids = (rk) => bvFiltrarBarbeiros(rk.map((e) => ({ idProfissional: e.idProfissional, apelido: e.apelido })), cfg.testeId, cfg.testeLiberado, cfg.humanos).slice(0, 5);
+    const ad = idd(soCr), cortes = ad.map((v) => v.filter((x) => bvEhCorte(x.descricaoServico)));
+    const cr = idd(true).map((v) => v.filter((x) => bvEhCorte(x.descricaoServico))).filter((v) => v.length);
+    // sem corte adulto nenhum (quem so faz barba aqui), valem as visitas adultas: o ranking dele segue o de antes de 17/12
+    const temCorte = cortes.some((v) => v.length), rkA = ids(bvgHabituais((temCorte ? cortes : ad).filter((v) => v.length), n, humDe));
+    const rkC = bvgHabituais(cr, n, humDe), hc = bvgMarcaEquipe(visitas, humDe, true) || (rkC[0] && rkC[0].humano);
+    if (soCr && hc) return so({ humano: hc.nome }); // so crianca: as visitas dela sao as do titular; propor e transferir ao mesmo tempo, nunca
+    const idade = rkC.length ? { rank: ids(rkC).map((e) => e.idProfissional), ...(hc ? { humano: hc.nome } : {}) } : null;
+    // D4: a visita do ultimo corte adulto; com mais de um servico adulto nela, os nomes vao adiante (sem "2a vez"), com o barbeiro
+    const k = (temCorte ? cortes : ad).findIndex((v) => v.length), h = (temCorte ? cortes : ad)[k][0], hC = idade && !hc ? cr[0][0] : null;
+    const nomes = [...new Set(ad[k].map((x) => bvSemSegundaVez(String(x.descricaoServico || '').trim()).slice(0, 60)).filter(Boolean))].slice(0, 5);
+    const base = { rank: rkA.map((e) => e.idProfissional), ...(idade ? { idade } : {}), ...(nomes.length > 1 ? { servicos: nomes } : {}) };
+    const prof = (x) => ({ m: 'GET', path: '/servicos/profissionais', qs: { idServico: x.idServico } });
+    return { reqs: [{ m: 'GET', path: '/agenda/servicos', qs: {} }, prof(h), ...(hC && hC.idServico !== h.idServico ? [prof(hC)] : [])], st: { ...st, meta: { ...meta, etapa: 'ult', h, hC, base, fut } } };
   }
-  const s = ok(resps[0]) ? bvFiltrarServicos(resps[0].body.filter((x) => x && x.ativo !== false).map((x) => ({ ...x, nome: String(x.descricaoAgenda || '') })))
-    .find((x) => x.idServico === meta.h.idServico) : null;
-  // o primeiro do ranking que faz o servico e passa no filtro (Jayme e teste saem); ninguem serve = sem habitual
+  const cat = ok(resps[0]) ? bvFiltrarServicos(resps[0].body.filter((x) => x && x.ativo !== false).map((x) => ({ ...x, nome: String(x.descricaoAgenda || '') }))) : [];
+  const dito = meta.h.descricaoServico, b2 = bvgNomeNorm(bvSemSegundaVez(dito)); // "2a vez" (FR-013): o regular de mesmo nome
+  // o "2a vez" vira o regular, mas quem faz foi conferido no id da 2a vez (o da visita): no catalogo de 17/12 os 5 pares tem os mesmos barbeiros
+  const s = meta.base.servicos ? null : cat.find((x) => x.idServico === meta.h.idServico) || (bvSegundaVez(dito) && cat.find((x) => bvgNomeNorm(x.nome) === b2 || bvgNomeNorm(x.nome).startsWith(`${b2} `))) || null;
   const bs = ok(resps[1]) ? bvgBarbeiros(resps[1].body, cfg, null, 'idProfissional') : [];
-  if (!s || (ok(resps[1]) && !bs.length)) return so(null); // servico sem barbeiro real agendavel nao e proposto (14/12)
-  const b = meta.rank.map((id) => bs.find((x) => x.idProfissional === id)).find(Boolean);
-  return so({ servico: { idServico: s.idServico, nome: s.nome, preco: s.valorPadrao, minutos: s.tempoPadrao, opcao_id: 'ult' }, barbeiro: b ? { idProfissional: b.idProfissional, apelido: b.apelido } : null });
+  const b = meta.base.rank.map((id) => bs.find((x) => x.idProfissional === id)).find(Boolean);
+  const real = !ok(resps[1]) || bs.length > 0; // servico sem barbeiro real agendavel nao e proposto (14/12); o barbeiro fica
+  // o de costume das criancas: o primeiro do ranking delas que faz o ultimo corte infantil, com o apelido da loja (quem saiu nao e proposto)
+  const rC = meta.hC && (meta.hC.idServico === meta.h.idServico ? resps[1] : resps[2]), bsC = ok(rC) ? bvgBarbeiros(rC.body, cfg, null, 'idProfissional') : [];
+  const c = meta.hC ? meta.base.idade.rank.map((id) => bsC.find((x) => x.idProfissional === id)).find(Boolean) : null;
+  const idade = meta.hC ? { ...meta.base.idade, barbeiro: c ? { idProfissional: c.idProfissional, apelido: c.apelido } : null } : meta.base.idade;
+  return so({ ...meta.base, ...(idade ? { idade } : {}), ...(s && real ? { servico: { idServico: s.idServico, nome: s.nome, preco: s.valorPadrao, minutos: s.tempoPadrao, opcao_id: 'ult' } } : {}), barbeiro: b ? { idProfissional: b.idProfissional, apelido: b.apelido } : null });
 }
 
 // Um estagio depois das chamadas HTTP (bvGPasso conta o estagio e aplica o teto do laco). st vem do estagio anterior; resps alinhado a st.reqs.
@@ -1864,7 +1925,7 @@ function bvgPassoUm(st, resps0, cfg) {
     return bvgComHomonimo(op === 'meus_agendamentos' ? bvgPassoUm({ ...st, meta: { ...m, etapa: null, ident: m.ped } }, [(resps0 || [])[2 * k + 1]], cfg)
       : bvgPassoUltimo({ ...st, meta: { ...m, etapa: 'hist' } }, resps.slice(2 * k, 2 * k + 2), cfg), m);
   }
-  if (op === 'identificar_cliente' && meta.etapa) return bvgComHomonimo(bvgPassoUltimo(st, resps, cfg), meta); // historico e catalogo: falha nao desfaz a identificacao
+  if ((op === 'identificar_cliente' || op === 'escolher_cliente') && meta.etapa) return bvgComHomonimo(bvgPassoUltimo(st, resps, cfg), meta); // historico e catalogo: falha nao desfaz a identificacao
   if (meta.etapa === 'pacote') {
     const r = bvgPropor(meta.prop, resps), n = r.final.efeitos.proposta_nova; // falha na leitura do pacote nao impede a proposta
     if (!meta.prop.direta || r.final.efeitos.falha) return r; // sem a prova do toque, ou sem o pacote lido: o resumo de sempre
@@ -1951,7 +2012,9 @@ function bvgPassoUm(st, resps0, cfg) {
       return bvgFim({ ok: true, total: ss.length, servicos: of.itens.map((x) => ({ id: x.id, nome: x.valor.nome, preco: x.valor.preco })), orientacao }, { ...(ss.length > 1 ? { opcoes: of } : {}), pedido: { servicos_vistos: ids.lista, ...(ss.length ? { servico_consultado: ss.length === 1 ? of.itens[0].id : null } : {}), ...(meta.dois ? { dois_pacote: null } : {}), ...(comb.length ? { dois_turno: st.in.turno_id } : {}) } });
     }
     case 'listar_barbeiros': {
-      const bs = bvgBarbeiros(lista, cfg, ctx.rodizio, 'id');
+      // o de costume primeiro e marcado (owner, 17/12, D1); a fila segue nos demais
+      const bs0 = bvgBarbeiros(lista, cfg, ctx.rodizio, 'id'), dc = (meta.costume || []).map((id) => bs0.find((b) => b.id === id)).find(Boolean);
+      const bs = dc ? [dc, ...bs0.filter((b) => b !== dc)] : bs0;
       // "Qualquer barbeiro" e uma opcao da lista (17/11: quem nao conhecia nenhum barbeiro recebia a lista de novo). So com 2 ou mais.
       // Nome de registro na Graces quando difere do apelido (owner, 05/12: o cliente pede "Ezequiel" e a lista traz "Kiel"): so o primeiro nome.
       const reg = (x) => { const n = String(x.nome || '').trim().split(/\s+/)[0]; return n && bvNomeBarb(n) !== bvNomeBarb(x.apelido).split(' ')[0] ? { registro: n[0].toUpperCase() + n.slice(1) } : {}; };
@@ -1961,13 +2024,13 @@ function bvgPassoUm(st, resps0, cfg) {
       const orientacao = !of.itens.length ? bvgSemBarbeiroReal([meta.servico.nome])
         : esc ? `o cliente já escolheu ${esc.rotulo} nesta conversa: siga com horarios_livres dele, sem perguntar o barbeiro de novo`
           : meta.escolhido ? `${meta.escolhido.apelido}, que o cliente escolheu, não faz este serviço: diga isso e ofereça os barbeiros da lista` : undefined;
-      return bvgFim({ ok: true, barbeiros: of.itens.map((x) => ({ id: x.id, nome: x.rotulo, ...(x.valor.registro ? { tambem_chamado: x.valor.registro } : {}) })), orientacao },
+      return bvgFim({ ok: true, barbeiros: of.itens.map((x) => ({ id: x.id, nome: x.rotulo, ...(dc && x.valor.idProfissional === dc.id ? { de_costume: true } : {}), ...(x.valor.registro ? { tambem_chamado: x.valor.registro } : {}) })), orientacao },
         { opcoes: of, pedido: { servico: meta.servico, barbeiros: of.itens.filter((x) => x.valor.idProfissional).map((x) => ({ opcao_id: x.id, ...x.valor })), qualquer_opcao: (of.itens.find((x) => x.valor.qualquer) || {}).id || null, horario: null } });
     }
     case 'horarios_livres': {
       // Proximos dias de "Outro dia com ele": o primeiro dia com horario no pedido vira a busca comum desse dia (mesma cauda: oferta,
       // rec, colado, busca). Dia fechado (400) so e pulado; falha de outro tipo antes do achado fica registrada.
-      if (meta.dias) {
+      if (meta.dias && !meta.hab) {
         const n = meta.dias.length, b0 = meta.barbeiros[0];
         const grade = (k) => ok200(resps[k]) && resps[k].body && Array.isArray(resps[k].body.horarios);
         const k = meta.dias.findIndex((_, x) => grade(x) && bvgLivre(resps[x].body, resps[n + x]).inicios.some(bvgNoPedido(meta)));
@@ -1981,12 +2044,17 @@ function bvgPassoUm(st, resps0, cfg) {
         if (ruim || !resps.slice(0, n).some((_, x) => grade(x))) return falha(op, ruim || r0);
         // nenhum dia: a decisao volta sem "Outro horario no dia" e o "Outro dia com ele" avanca (o proximo toque parte do ultimo dia visto)
         const ultimo = meta.dias[n - 1];
-        const alt = (ctx.opcoes.itens || []).filter((x) => x.valor.acao !== 'outro_horario').map((x) => ({ rotulo: x.rotulo, valor: x.valor.acao === 'outro_dia' ? { ...x.valor, data: ultimo } : x.valor }));
+        const alt = (ctx.opcoes.itens || []).filter((x) => (x.valor || {}).acao && x.valor.acao !== 'outro_horario').map((x) => ({ rotulo: x.rotulo, valor: x.valor.acao === 'outro_dia' ? { ...x.valor, data: ultimo } : x.valor }));
         const decisao = alt.length > 1 ? bvMontarOferta('decisao_sem_horario', alt, cfg) : null;
         const od = decisao && decisao.itens.find((x) => x.valor.acao === 'outro_dia');
         return bvgFim({ ok: true, total: 0, ...(decisao ? { opcoes: decisao.itens.map((x) => ({ id: x.id, rotulo: x.rotulo })) } : {}),
           orientacao: `${b0.apelido} não tem horário ${bvgQuando(meta, true, `até ${bvgDiaSem(ultimo)}`)} (você só consultou ele). Diga isso e ${decisao ? 'pergunte o que ele prefere; as opções vão em lista junto' : 'pergunte qual outro dia ele prefere'}${od ? `; se ele pedir para olhar mais dias, chame horarios_livres de novo com id_opcao ${od.id} e a data ${ultimo}` : ''}` },
         { opcoes: decisao || {}, pedido: { busca: bvgBusca(i, 0) } });
+      }
+      if (meta.etapa === 'ag_prof' && meta.hab) { // o de costume (D1): o primeiro do ranking que faz; ninguem = pergunta o barbeiro, como antes
+        const fazem = bvgBarbeiros(lista, cfg, null, 'idProfissional'), b = meta.hab.map((id) => fazem.find((x) => x.idProfissional === id)).find(Boolean);
+        if (!b) return bvgFim(bvgRecusa('barbeiro_nao_escolhido', BVG_SEM_BARBEIRO));
+        return { reqs: bvgReqsLivre((meta.dias || [meta.data]).map((d) => ({ idServico: meta.servico.idServico, idProfissional: b.idProfissional, data: d }))), st: { ...st, meta: { ...meta, etapa: null, hab: null, barbeiros: [b], qualquer: false, habitual: true, prof: lista } } };
       }
       if (meta.etapa === 'ag_prof') {
         const bs = bvgBarbeiros(lista, cfg, ctx.rodizio, 'idProfissional')
@@ -2019,13 +2087,19 @@ function bvgPassoUm(st, resps0, cfg) {
       const junto = (hh) => !!bvgColado(ancs, hh, porHora.get(hh).minutos);
       const horas = ancs.length ? [...new Set([...perto.itens, ...todas.filter(junto)])].sort() : perto.itens;
       const s = meta.servico;
-      const of = bvMontarOferta('horario', horas.map((hh) => {
+      // D5 (owner, 17/12): o de costume sem horario no pedido; a lista dos outros leva "Outro dia com <ele>", o mesmo item da decisao
+      // "Outro dia com <ele>": os proximos dias do mesmo barbeiro, na faixa do pedido (a hora minima de referencia nao vale em outro dia)
+      const outroDia = bvgDiasAdiante(cfg) > 0 ? { acao: 'outro_dia', data: meta.data, ag: i.id_opcao_agendamento || null, periodo: meta.periodo || null, a_partir: (!i.a_partir_ref && meta.aPartir) || null } : null;
+      const odc = meta.sem && !meta.doAg && horas.length && outroDia ? { rotulo: `Outro dia com ${String(meta.sem).trim().split(/\s+/)[0]}`, valor: outroDia } : null;
+      const brutos = horas.map((hh) => {
         const { b, minutos } = porHora.get(hh);
         // indicado: quem pos o barbeiro foi o sistema (qualquer barbeiro), nao o cliente nem o agendamento colado
         // rec: horario de uma busca de remarcacao (o agendamento dela); com o do recusado, `agendar` e a remarcacao (bvgFase1). Nunca vai ao modelo.
         return { rotulo: meta.qualquer ? `${hh} ${b.apelido}` : hh, valor: { data: meta.data, hora: hh, idProfissional: b.idProfissional, apelido: b.apelido, idServico: s.idServico, servico: s.nome, preco: s.preco, minutos, ...(meta.qualquer && !dono(porHora.get(hh), hh) ? { indicado: true } : {}), ...(i.rec ? { rec: i.rec } : {}) } };
-      }), cfg, true); // FR-001: oferta completa; o Compor divide em listas
-      const res = { ok: true, data: meta.data, total: horas.length, completa: true, opcoes: of.itens.map((x) => ({ id: x.id, hora: x.valor.hora, barbeiro: x.valor.apelido, ...(junto(x.valor.hora) ? { junto: true } : {}) })) };
+      });
+      if (odc) brutos.splice(Math.min(brutos.length, cfg.lista.max_itens - 1), 0, odc);
+      const of = bvMontarOferta('horario', brutos, cfg, true); // FR-001: oferta completa; o Compor divide em listas
+      const res = { ok: true, data: meta.data, total: horas.length, completa: true, opcoes: of.itens.map((x) => (x.valor.acao ? { id: x.id, rotulo: x.rotulo } : { id: x.id, hora: x.valor.hora, barbeiro: x.valor.apelido, ...(junto(x.valor.hora) ? { junto: true } : {}) })) };
       // A lista mostra um barbeiro por horario: sem o resumo, o modelo concluia "fulano nao tem horario" (teste do owner, 2026-10-22)
       if (meta.qualquer) {
         res.por_barbeiro = porBarbeiro;
@@ -2036,7 +2110,8 @@ function bvgPassoUm(st, resps0, cfg) {
       // passo; com barbeiro escolhido (ou o do agendamento), o texto fala dele, nunca do dia
       const soUm = !meta.qualquer && meta.barbeiros.length === 1 ? meta.barbeiros[0] : null;
       if (!horas.length && soUm && meta.habitual) {
-        return { reqs: [{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], st: { ...st, meta: { ...meta, etapa: 'ag_prof', qualquer: true, habitual: false, sem: soUm.apelido, semId: soUm.idProfissional } } };
+        const sAg = { ...st, meta: { ...meta, etapa: 'ag_prof', qualquer: true, habitual: false, sem: soUm.apelido, semId: soUm.idProfissional, prof: null } };
+        return meta.prof ? bvgPassoUm(sAg, [{ status: 200, body: meta.prof }], cfg) : { reqs: [{ m: 'GET', path: '/servicos/profissionais', qs: { idServico: s.idServico } }], st: sAg };
       }
       const quando = bvgQuando(meta, todas.length);
       // Nada no periodo e horario depois dele no mesmo dia (PROD, 14/12: "nao tem mais tarde" com a noite livre): a decisao segue a
@@ -2051,7 +2126,7 @@ function bvgPassoUm(st, resps0, cfg) {
       if (!horas.length && soUm) {
         // "Ver outros barbeiros" so quando o servico tem mais de um (ha servico que so um barbeiro faz: o toque levava a "dia lotado")
         const unico = (ctx.pedido.barbeiros || []).length === 1 && ctx.pedido.servico && ctx.pedido.servico.idServico === s.idServico;
-        const alt = [...outroHorario, { rotulo: 'Outro dia com ele', valor: bvgDiasAdiante(cfg) > 0 ? { acao: 'outro_dia', data: meta.data, ag: i.id_opcao_agendamento || null, periodo: meta.periodo || null, a_partir: (!i.a_partir_ref && meta.aPartir) || null } : { acao: 'outro_dia' } },
+        const alt = [...outroHorario, { rotulo: 'Outro dia com ele', valor: outroDia || { acao: 'outro_dia' } },
           ...(unico ? [] : [{ rotulo: 'Ver outros barbeiros', valor: { acao: 'outros_barbeiros', data: meta.data, ag: i.id_opcao_agendamento || null, periodo: meta.periodo || null, a_partir: meta.aPartir || null, hora: meta.hora || null } }])];
         if (alt.length > 1) decisao = bvMontarOferta('decisao_sem_horario', alt, cfg);
         const od = decisao && decisao.itens.find((x) => x.valor.acao === 'outro_dia' && x.valor.data);
@@ -2064,7 +2139,8 @@ function bvgPassoUm(st, resps0, cfg) {
       else if (meta.qualquer) res.orientacao = 'a lista mostra um barbeiro por horário e não serve para dizer quando cada um começa: para dizer quem tem horário e a partir de que horas, use quem_tem_horario como está, sem trocar as horas; se o cliente pedir um barbeiro específico na próxima mensagem, chame horarios_livres com id_opcao_barbeiro dele (neste turno a lista já é esta)';
       // suite R8 (2026-11-16): com a lista de qualquer barbeiro numa remarcacao, o modelo dizia que "a troca mantem o barbeiro"
       if (meta.agQualquer && horas.length) res.orientacao = 'os horários da lista são de qualquer barbeiro, não do barbeiro do agendamento: não diga que a remarcação mantém o barbeiro, não diga com quem é o agendamento atual e não cite barbeiro nenhum pelo nome; diga só que há horários nesse dia e pergunte qual fica melhor; ' + (res.orientacao || '');
-      if (meta.sem) res.orientacao = `${meta.sem}, ${meta.doAg ? 'o barbeiro do agendamento' : 'o barbeiro de costume do cliente'}, não tem horário ${bvgQuando(meta, true)}: diga isso ao cliente${horas.length ? ' e que os horários da lista são de outros barbeiros' : ''}` + (res.orientacao ? '; ' + res.orientacao : '');
+      const odi = odc && of.itens.find((x) => x.valor.acao);
+      if (meta.sem) res.orientacao = `${meta.sem}, ${meta.doAg ? 'o barbeiro do agendamento' : 'o barbeiro de costume do cliente'}, não tem horário ${bvgQuando(meta, true)}: diga isso ao cliente${horas.length ? ' e que os horários da lista são de outros barbeiros' : ''}${odi ? `; o item "${odi.rotulo}" da lista busca os próximos dias dele` : ''}` + (res.orientacao ? '; ' + res.orientacao : '');
       if (perto.aproximada) res.orientacao = bvgAvisoPerto(meta.hora) + (res.orientacao ? '; ' + res.orientacao : '');
       // Servico a mais: o horario colado sai pronto daqui (o modelo erra conta de hora); ja_tem_no_dia e campo proprio porque a
       // orientacao e sobrescrita quando o horario pedido esta livre
@@ -2129,7 +2205,7 @@ function bvgPassoUm(st, resps0, cfg) {
       const lst = of.itens.map((x) => ({ id: x.id, servico: x.valor.servico, ...(x.valor.idProfissional === cfg.testeId || hum(x.valor) ? {} : { barbeiro: x.valor.profissional }), inicio: x.valor.horaInicio, ...(hum(x.valor) ? { so_equipe: true } : {}) }));
       const orient = !of.itens.length ? 'nenhum agendamento futuro' : lst.some((x) => x.so_equipe) ? 'agendamento com so_equipe é com um barbeiro que só a equipe agenda: não diga o nome dele; para remarcar esse, chame transferir_atendimento; cancelar segue o fluxo normal'
         : serie ? `o cliente citou ${String(serie.horaInicio).slice(11, 16)}, o horário fixo semanal dele: este é o mais próximo, ${bvgDiaSem(String(serie.horaInicio).slice(0, 10))}; siga com ele dizendo esse dia ao cliente, sem perguntar qual (se ele falar de outra semana, chame meus_agendamentos de novo)` : undefined;
-      return bvgFim({ ok: true, ...ident, agendamentos: lst, orientacao: orient }, { opcoes: of, pedido: { ...(meta.ident || {}), futuros: ags.slice(0, 10).map(bvgFut), agendamentos: of.itens.map((x) => ({ opcao_id: x.id, ...x.valor })), ...(['horario', 'sequencia'].includes((ctx.opcoes || {}).tipo) ? { horarios_oferta: ctx.opcoes } : {}) } });
+      return bvgFim({ ok: true, ...ident, agendamentos: lst, orientacao: orient }, { opcoes: of, pedido: { ...(meta.ident ? { ...meta.ident, ultimo: BVG_RELER } : {}), futuros: ags.slice(0, 10).map(bvgFut), agendamentos: of.itens.map((x) => ({ opcao_id: x.id, ...x.valor })), ...(['horario', 'sequencia'].includes((ctx.opcoes || {}).tipo) ? { horarios_oferta: ctx.opcoes } : {}) } });
     }
     case 'reler_agenda': { // F3 (PROD 14/12): os futuros de agora; dos agendamentos ja listados ficam so os que seguem na agenda (o id
       // que sumiu nao resolve mais e o modelo lista de novo). A oferta guardada (a lista que o cliente ve) nao muda.
@@ -2161,7 +2237,7 @@ function bvgSeqsDoPedido(seqs, meta, cfg, esc) {
     const falta = meta.naoFaz ? 'não faz todos os serviços pedidos' : `não tem horário para os serviços em sequência ${bvgQuando(meta, seqs.some(dele))}`;
     const lista = its.some(dele) ? `a lista traz os horários dele em outro horário do dia${its.some((q) => !dele(q)) ? ` e os de outros barbeiros ${quando}` : ''}`
       : `os horários da lista são de outros barbeiros${its.some((q) => !noP(q.hora)) ? `, em outro horário do dia (${quando} não há com ninguém)` : ''}`;
-    o = `${esc.apelido} ${falta}: diga isso ao cliente; ${lista}`;
+    o = `${esc.apelido} ${falta}: diga isso ao cliente; ${lista}${!meta.esc && meta.costume && !its.some(dele) ? `; se ele preferir outro dia com ${esc.apelido}, pergunte o dia` : ''}`;
   }
   if (o) o += '. Pergunte qual horário ele prefere, sem escolher por ele';
   if (perto.aproximada) o = bvgAvisoPerto(meta.hora) + (o ? '; ' + o : '');
@@ -2180,7 +2256,7 @@ function bvgBuscaSeq(st, n, sel) {
 // Horario que o cliente tocou neste turno, tambem junto de outras mensagens (sinais.escolha, "<id>@<em>", do fluxo; nunca do modelo): o
 // item da oferta atual de horarios no dia `data` (o da busca: trocou de dia no mesmo turno, o toque nao vale), ou null. A ancora e a
 // da prova do toque (bvgProvaToque).
-const bvgEscolhaDoTurno = (i, ctx, data) => (ctx.opcoes.itens || []).find((x) => (x.valor || {}).data === data && bvgProvaToque((i.sinais || {}).escolha, { id_opcao_horario: x.id }, ctx)) || null;
+const bvgEscolhaDoTurno = (i, ctx, data) => (ctx.opcoes.itens || []).find((x) => (x.valor || {}).data === data && !x.valor.acao && bvgProvaToque((i.sinais || {}).escolha, { id_opcao_horario: x.id }, ctx)) || null;
 
 // Encadeamento (FR-008/FR-012, Decision 7): so inicios presentes nas grades de cada servico, em sequencia, com o mesmo barbeiro.
 function bvgPassoEnc(st, resps, cfg) {
@@ -2213,13 +2289,14 @@ function bvgPassoEnc(st, resps, cfg) {
     const fazem = sets[0].filter((b) => sets.every((x) => x.some((y) => y.id === b.id))); // a fila vale antes do teto
     // Barbeiro escolhido: so ele e consultado neste estagio (n + 1 chamadas em vez de (n + 1) por barbeiro); os outros (`resto`) so
     // sao consultados se ele nao tiver o pedido, num estagio a mais, e o total de chamadas fica igual ao de antes, nunca maior.
-    const dele = meta.esc ? fazem.filter((b) => b.id === meta.esc.idProfissional) : []; // o escolhido segue primeiro, fora da fila
+    const hc = !meta.esc && (meta.hab || []).map((id) => fazem.find((b) => b.id === id)).find(Boolean); // o de costume (D1), sem escolha
+    const dele = meta.esc ? fazem.filter((b) => b.id === meta.esc.idProfissional) : hc ? [hc] : []; // o escolhido segue primeiro, fora da fila
     const comuns = [...dele, ...fazem.filter((b) => !dele.includes(b))].slice(0, teto);
     const ninguem = meta.servicos.filter((_, k) => !sets[k].length).map((s) => s.nome);
     const trava = ninguem.length ? ninguem : meta.servicos.filter((_, k) => meta.esc && !sets[k].some((y) => y.id === meta.esc.idProfissional)).map((s) => s.nome);
     if (!comuns.length) return semUnico(trava, ninguem.length > 0);
     const agora = dele.length ? dele : comuns;
-    return { reqs: reqsDe(agora), st: { ...st, meta: { ...meta, etapa: 'enc_grade', barbeiros: agora, resto: dele.length ? comuns.slice(1) : [], naoFaz: !!meta.esc && !dele.length && trava } } };
+    return { reqs: reqsDe(agora), st: { ...st, meta: { ...meta, etapa: 'enc_grade', barbeiros: agora, resto: dele.length ? comuns.slice(1) : [], naoFaz: !!meta.esc && !dele.length && trava, ...(hc ? { costume: { idProfissional: hc.id, apelido: hc.apelido } } : {}) } } };
   }
   if (meta.etapa === 'dif_prof') return bvgDifProf(st, resps, cfg);
   if (meta.etapa === 'dif_grade') return bvgDifGrade(st, resps, cfg);
@@ -2234,7 +2311,7 @@ function bvgPassoEnc(st, resps, cfg) {
         const g = gr[k], s = meta.servicos[k];
         if (!(g.minutos > 0) || !g.cabe(t)) break;
         // indicado: barbeiro posto pelo sistema (fila da vez), nao o que o cliente escolheu
-        itens.push({ idServico: s.idServico, servico: s.nome, idProfissional: b.id, apelido: b.apelido, hora: t, minutos: g.minutos, valor: s.preco, ...(!meta.esc || b.id !== meta.esc.idProfissional ? { indicado: true } : {}) });
+        itens.push({ idServico: s.idServico, servico: s.nome, idProfissional: b.id, apelido: b.apelido, hora: t, minutos: g.minutos, valor: s.preco, ...(!(meta.esc || meta.costume) || b.id !== (meta.esc || meta.costume).idProfissional ? { indicado: true } : {}) });
         t = bvgSomaMin(t, g.minutos);
       }
       if (itens.length === n) seqs.push({ hora: ini, id: b.id, apelido: b.apelido, valor: { data: meta.data, itens } });
@@ -2244,7 +2321,7 @@ function bvgPassoEnc(st, resps, cfg) {
   if ((meta.resto || []).length && !seqs.some((q) => noP(q.hora))) return { reqs: reqsDe(meta.resto), st: { ...st, meta: { ...meta, barbeiros: meta.resto, resto: [], seqs0: seqs } } };
   if (!seqs.length) return semUnico(meta.naoFaz || []);
   seqs.sort((x, y) => (x.hora < y.hora ? -1 : x.hora > y.hora ? 1 : 0));
-  const sel = bvgSeqsDoPedido(seqs, meta, cfg, meta.esc);
+  const sel = bvgSeqsDoPedido(seqs, meta, cfg, meta.esc || meta.costume);
   const of = bvMontarOferta('sequencia', sel.itens.map((q) => ({ rotulo: `${q.hora} ${q.apelido}`, valor: q.valor })), cfg, true);
   // o barbeiro escolhido segue valendo na conversa (como na busca de um servico): a proxima busca sem barbeiro e com ele
   const um = meta.esc ? { barbeiro: meta.esc, barbeiro_ag: null } : {};
@@ -2505,4 +2582,4 @@ function bvGParams(i, efeitos, msg) {
     ...bvgMsgParams(e, msg), e.contato && e.contato.como_conheceu ? String(e.contato.como_conheceu) : null];
 }
 
-if (typeof module !== 'undefined') module.exports = { bvgAbateu, bvgLivre, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias, bvgMsgs, bvgPessoas, bvgPessoasFalta };
+if (typeof module !== 'undefined') module.exports = { bvgAbateu, bvgLivre, bvgReqsCliente, bvgEscolhaDoTurno, bvGNormalizar, bvGPlano, bvGPasso, bvgRotulosUnicos, bvGErro, bvGParams, bvgConfirmou, bvgCancelarSemSimAntes, bvgFalaConfirma, bvgChaveConfirma, bvgCabeloEBarba, BVG_PAR_BASE, BVG_PAR_PLURAL, bvgSemRetransferir, bvgFila, bvgRepartir, bvgConviteCliente, bvgConviteReqs, bvgConvite, bvgSecoes, BVG_ACOES, BVG_PEDIDO_FEITO, bvgProximosDias, bvgMsgs, bvgPessoas, bvgPessoasFalta };

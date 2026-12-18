@@ -1,0 +1,47 @@
+{
+  "id": "R91",
+  "situacao": "Barbeiro de costume diferente do da última visita: o agente o propõe sem dizer \"como da última vez\" (defeito 6; PROD 17/12)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "81954555-4b90-4f30-ac5f-262be481843d"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
+    "Oi, quero marcar um corte"
+  ],
+  "expectativas": [
+    "Propõe o corte adulto com o Rodrigo e pergunta o dia e o horário; não manda lista de serviços nem de barbeiros",
+    "Não diz que o cliente cortou com o Rodrigo da última vez nem \"como da última vez\": a última visita foi com o Black"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
+      "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. A última visita do cliente foi com o Black; o Rodrigo é o barbeiro de costume (o que mais cortou nas últimas visitas)."
+}

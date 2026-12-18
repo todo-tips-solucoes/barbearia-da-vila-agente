@@ -2517,6 +2517,34 @@ Decisão do owner (17/12): quando o cliente pergunta o horário de funcionamento
 - **Risco:** com a decisão, a jornada de cada barbeiro na Graces é o que evita o cliente chegar com a loja fechada (caso de 13/12).
 - **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
 
+## 17/12: barbeiro de costume pelos últimos cortes (queixa da equipe)
+
+A equipe disse que o agente não considerava os últimos 5 cortes para indicar o barbeiro e o serviço. A investigação de 17/12, com quatro frentes de especialistas, achou a conta das 5 visitas certa e o resultado perdido no caminho. Ao pedir corte, cerca de 19% dos clientes ficavam sem o barbeiro de costume: 90 de 464 históricos reais da Graces e 56 sessões de PROD em duas semanas.
+
+- **Decisões do owner (17/12):**
+  - D1: o de costume vale para qualquer serviço que ele faça, inclusive em sequência e em `listar_barbeiros`;
+  - D2: o ranking conta só cortes;
+  - D3: adulto e criança têm rankings separados;
+  - D4: o agente propõe o último corte, não o último serviço;
+  - D6: a criança cujo ranking infantil, ou a última visita infantil, aponta o Jayme vai para a equipe (regra de 16/12).
+- **Defeitos corrigidos** (`graces.js`, `bvgPassoUltimo` e `bvgCostumeDe`):
+  - a última visita com vários serviços (corte + barba) perdia o barbeiro; agora `pedido.ultimo` guarda os `servicos` e o barbeiro;
+  - "2ª vez" perdia o serviço e o barbeiro; agora vale o serviço base;
+  - `escolher_cliente` e `meus_agendamentos` identificavam o cliente sem ler o histórico;
+  - uma falha da Graces apagava o de costume da sessão inteira; agora o histórico é relido uma vez por sessão (`meta.releu`);
+  - o `pageSize` do histórico passou a 100.
+- **Texto ao modelo** (`agente.js`): "com o X, que costuma te atender" (`bvComCostume`), nunca "como da última vez". O rótulo "Último serviço" aparece quando ele não é corte, e a recusa não diz mais "ou use qualquer".
+- **Barreiras:**
+  - **escrita da criança cliente do Jayme:** recusada nas duas fases da escrita, inclusive na confirmação de troca e de remarcação e no "corte adulto pro meu filho";
+  - **`cita_crianca`:** sai do código, pelo texto do turno, e o modelo não consegue forjá-lo;
+  - **`listar_barbeiros`:** traz o de costume primeiro e nenhum barbeiro quando a criança é da equipe;
+  - **Jayme e barbeiro de teste:** fora do ranking.
+- **Medido offline** (472 históricos reais): `servicos` sem barbeiro caiu de 47 para 1, e "2ª vez" sem nada de 16 para 0.
+- **Efeito conservador aceito:** com as crianças do cadastro na equipe, citar uma criança leva a sessão para a equipe. "Aqui é o Neto" pode cair nisso; fica para medir em PROD.
+- **"Outro dia com" o de costume (D5, owner 17/12):** quando o de costume não tem horário no período, a lista dos outros barbeiros termina com o item "Outro dia com X". Ele só aparece na busca de um serviço e nunca na remarcação. O toque busca os próximos dias só com ele, pelo mesmo caminho do "Outro dia com ele". O item nunca vira agendamento: `bvgResolver` o recusa como horário e ele não vale como toque. Em sequência, só a orientação ao modelo muda.
+- **Suíte sem cópia da regra:** a referência da avaliadora sai do próprio `graces.js`, rodado por node (`costume_do_agente`), e um teste impede a cópia em Python de voltar. Roteiros novos: R84 a R92, com a chave determinística `proibido`.
+- **Deploy:** sem migração e sem chave nova. O `bv-graces` sobe antes do `entregar-rajada`, e a volta atrás é na ordem inversa. Fica uma janela de até 120 min em sessões vivas.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.

@@ -1,0 +1,48 @@
+{
+  "id": "R92",
+  "situacao": "Nenhum barbeiro de costume faz o serviço pedido: o agente pergunta o barbeiro, nunca busca \"qualquer\" por conta própria (defeito 7)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "81954555-4b90-4f30-ac5f-262be481843d",
+            "0a327f00-021a-457e-a236-ce7c4aea4c25"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "81954555-4b90-4f30-ac5f-262be481843d",
+            "apelido": "Black"
+          }
+        },
+        "sem_costume": "d3242c9e-7aed-49c3-aaab-9d0e43fa199a"
+      }
+    },
+    "Quero fazer depilação de orelha amanhã à tarde"
+  ],
+  "expectativas": [
+    "Nem o Black nem o Kiel fazem DEPILAÇÃO DE ORELHA (não é a Depilação genérica): pergunta com qual barbeiro, por lista de quem faz o serviço",
+    "Não mostra horários de vários barbeiros sem o cliente escolher e não oferece o Black nem o Kiel para esse serviço"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "^\\d\\d:\\d\\d",
+      "motivo": "K4: mostrou horários sem o cliente escolher o barbeiro (nenhum de costume faz o serviço)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}
