@@ -434,7 +434,7 @@ class EntregarRajadaAgente(unittest.TestCase):
 
     def test_corrida_nao_repete_resposta(self):  # atendimentos de 2026-11-15: respostas duplicadas
         self.assertIn("bvCorrida(itens, hist)", ler("workflows/shared/agente.js")[ler("workflows/shared/agente.js").index("function bvSinaisTurno"):])  # 07/12: nos sinais do turno
-        self.assertEqual(self.nos["Preparar"]["parameters"]["jsCode"].count("sinais.corrida ?"), 2)
+        self.assertEqual(self.nos["Preparar"]["parameters"]["jsCode"].count("sinais.corrida ?"), 3)  # 18/12: a linha da troca de servico tambem cala na corrida
         c = self.nos["Compor"]["parameters"]["jsCode"]
         self.assertIn("saida = bvSemRepetir(saida, ($('Gatilho').first().json || {}).itens", c)
         self.assertLess(c.index("bvSaudar("), c.index("bvSemRepetir("))  # depois do texto de reformular: saida vazia e silencio, nao "nao entendi"
@@ -945,7 +945,7 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         self.assertIn("p.estado = 'pendente' AND p.turno_id = $2::uuid AND p.acao NOT LIKE 'cancelar%') AS proposta_nova", self.nos["Reler opcoes"]["parameters"]["query"])
         self.assertIn("bvCompor(out, oferta, cfg, ofertaNova || pendente, !!$input.first().json.proposta_nova, repete)", self.nos["Compor"]["parameters"]["jsCode"])
         # terceira vez (owner, 24/11): nao sai mais a oferta da equipe; o Compor so marca o laco e o ramo Laco? transfere
-        self.assertIn("const laco = bvTerceiraVez(out, histC, antes, ofertaNova, composta.some((x) => x.tipo === 'lista')) && !corrida && !($('Preparar').first().json.escolheu_opcao && !bvOfereceEquipe(out));", self.nos["Compor"]["parameters"]["jsCode"])  # quem tocou numa opcao nao e transferido pelo laco (PROD, 24/11)
+        self.assertIn("const laco = bvTerceiraVez(out, histC, antes, ofertaNova, composta.some((x) => x.tipo === 'lista')) && !corrida && !troca && !($('Preparar').first().json.escolheu_opcao && !bvOfereceEquipe(out));", self.nos["Compor"]["parameters"]["jsCode"])  # quem tocou numa opcao nao e transferido pelo laco (PROD, 24/11)
         self.assertIn("const lacoFinal = laco && !$('Preparar').first().json.retorno;", self.nos["Compor"]["parameters"]["jsCode"])
         self.assertIn("return [{ json: { saida, laco: lacoFinal, ...(semLastro ? { sem_lastro: semLastro, com_proposta: comProposta } : {}) } }];", self.nos["Compor"]["parameters"]["jsCode"])
         # turno de retorno: resposta que diz que o pedido ficou com a equipe e trocada pelo texto configurado (27/11)
@@ -955,7 +955,10 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         for amb in ("producao", "integracao"):
             self.assertNotIn("laco", json.loads(ler(f"config/ambientes/{amb}.json"))["textos"])
         # etapa 4: a mesma pergunta pela segunda vez leva a lista junto; a terceira nao sai (o contexto manda oferecer a equipe)
-        self.assertIn("const repete = !ofertaNova && !corrida && !$('Preparar').first().json.escolheu_opcao && vezes === 1 && bvRepetePergunta(out, histC);", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("const repete = !ofertaNova && !corrida && !troca && !$('Preparar').first().json.escolheu_opcao && vezes === 1 && bvRepetePergunta(out, histC);", self.nos["Compor"]["parameters"]["jsCode"])
+        # troca de servico (18/12, R18): sem busca nova, a lista antiga (de outro servico) nao volta nem transfere pelo laco; o Preparar manda buscar de novo
+        self.assertIn("const troca = !ofertaNova && !!bvTrocaServico($('Preparar').first().json.texto_cliente, antes);", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("+ (sinais.corrida ? '' : bvTrocaServico(falaBarreira, rec.opcoes))", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertIn("bvLaco(hist, rec.opcoes)", self.nos["Preparar"]["parameters"]["jsCode"])
         # a oferta nasce carimbada com a hora (em): e o que permite contar quantas vezes a lista dela ja foi enviada
         qp = self.graces["Persistir"]["parameters"]["query"]

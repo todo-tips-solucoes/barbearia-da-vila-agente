@@ -1121,10 +1121,23 @@ const BVG_MAIS_TARDE = /(?:^|[^a-z])((?:nao|n|nn|naum|nem|nunca|jamais)\s+(?!(?:
 const bvgMaisTarde = (texto) => [...bvFala(texto).t.matchAll(BVG_MAIS_TARDE)].some((m) => !m[1] && !m[2]);
 // Dado novo diante da busca da oferta atual (PROD 16/12, 176428: "E no sábado?" diante da lista de sexta, que ja tinha saido duas vezes,
 // acendeu o laco e o modelo transferiu; a equipe achou o sabado em 3 min). Dia, periodo ou barbeiro que a oferta nao tem e pedido novo,
-// nao a mesma pergunta: o laco nao vale no turno. So com oferta de busca (itens com data). A terceira lista igual segue transferindo
+// nao a mesma pergunta: o laco nao vale no turno. A troca de faixa do servico tambem (bvTrocaServico, 18/12). So com oferta de busca (itens com data). A terceira lista igual segue transferindo
 // no Compor (bvTerceiraVez), que nao le isto. ms: a chegada da fala (hoje e amanha no relogio de Sao Paulo).
 // shortcut: barbeiro so pelo titulo de uma lista ja enviada na sessao (sem hora; servico e decisao tambem contam como dado novo); o nome
 // que o cliente conhece de fora nao conta e o laco fica como era. Upgrade: os barbeiros do pedido no bvSinaisTurno.
+// Troca de servico diante da lista de horarios (18/12, R18 no TESTE): a fala muda a faixa do servico da oferta atual (lista de crianca e
+// "adulto", ou lista de adulto e crianca, filho ou filha). E dado novo do laco (bvDadoNovo); no Preparar vira a linha que manda buscar de
+// novo; no Compor, sem busca nova no turno, a lista antiga nao volta nem transfere pelo laco: ela e de outro servico, e o toque marcaria o
+// servico errado (o modelo mandava a lista da crianca de novo como se fosse a do adulto, e na terceira vez o Compor transferia).
+// shortcut: so a troca de faixa; o nome de outro servico de uma lista ja enviada conta pelo titulo em bvDadoNovo. -> linha do contexto ou ''.
+function bvTrocaServico(fala, opcoes) {
+  const its = opcoes && opcoes.tipo === 'horario' && Array.isArray(opcoes.itens) ? opcoes.itens.filter(Boolean) : [];
+  const servs = [...new Set(its.map((x) => String((x.valor || {}).servico || '').trim()).filter(Boolean))];
+  if (!servs.length) return '';
+  const { t } = bvFala(fala);
+  const troca = servs.some(bvServicoDeIdade) ? /(?:^|[^a-z])adult[oa]s?(?:$|[^a-z])/.test(t) : bvServicoDeIdade(t) || /(?:^|[^a-z])filh[oa]s?(?:$|[^a-z])/.test(t);
+  return troca ? `\nA mensagem nova troca o serviço da lista de horários atual, que é de ${bvNeutralizar(servs.join(', '))} (dado): essa lista não vale para o pedido de agora. Busque os horários de novo (horarios_livres) com o serviço que ele pediu antes de oferecer horário.` : '';
+}
 function bvDadoNovo(fala, opcoes, hist, ms) {
   const its = (Array.isArray(opcoes && opcoes.itens) ? opcoes.itens : []).filter(Boolean);
   const datas = its.map((x) => String((x.valor || {}).data || '')).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
@@ -1141,7 +1154,7 @@ function bvDadoNovo(fala, opcoes, hist, ms) {
   const fn = ` ${bvNomeBarb(t)} `;
   const barbeiro = (Array.isArray(hist) ? hist : []).some((h) => h && h.direcao === 'saida' && Array.isArray(h.lista)
     && h.lista.some((x) => { const n = nome(x && x.rotulo); return !!n && !/\d/.test(n) && !naOferta.has(n) && fn.includes(` ${n} `); }));
-  return dia || periodo || barbeiro;
+  return dia || periodo || barbeiro || !!bvTrocaServico(fala, opcoes);
 }
 function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
   const corrida = bvCorrida(itens, hist);
@@ -1166,4 +1179,4 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 if (typeof module !== 'undefined') {
   module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvRemarcarDaEquipe, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvUltimoAoModelo, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM, bvIdadeDita, bvServicoDeIdade, BV_DADOS_CADASTRO, BV_SEMANA };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });
+if (typeof module !== 'undefined') Object.assign(module.exports, { bvTrocaServico, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });
