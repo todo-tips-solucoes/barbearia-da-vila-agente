@@ -205,6 +205,7 @@ function bvGNormalizar(raw, cfg) {
   if (v.operacao === 'agendar' || v.operacao === 'horarios_livres') { // derivados da fala; nao entram de fora
     if (bvgCitaOutraPessoa(v.texto_cliente)) v.cita_outra_pessoa = true;
     if (bvgFalaTitular(v.texto_cliente)) v.fala_titular = true;
+    if (v.texto_cliente !== undefined && !bvgCitaCrianca([v.texto_cliente])) v.turno_sem_crianca = true; // R88: so a fala deste turno
   }
   // em toda operacao: a barreira da fase 2 vale tambem no reagendar e no cancelar que confirmam uma proposta (troca de servico)
   if (bvgCitaCrianca([v.texto_cliente, ...(Array.isArray(v.sinais.falas) ? v.sinais.falas : [])])) v.cita_crianca = true;
@@ -1104,6 +1105,11 @@ function bvgPlanoUm(i, ctx0, cfg) {
       const ult = ctx.pedido.ultimo || {};
       const s = ag ? { idServico: ag.idServico, nome: ag.servico, opcao_id: 'ag' } : bvgServicoDe(i, ctx, ult);
       if (!s) return bvgFim(i.id_opcao_servico || i.servico_nome ? bvgOpcaoInvalida() : bvgRecusa('servico_nao_escolhido', 'escolha o serviço antes (listar_servicos)'));
+      // R88 (TESTE, 18/12, 7 de 8): sem o servico dito, o pedido do proprio cliente ("e pra mim também") herdava o corte infantil da busca
+      // da crianca, com o barbeiro dela, e o toque o marcaria. Servico de faixa herdado so vale com a crianca na fala do turno.
+      if (!ag && !i.id_opcao_servico && !i.servico_nome && i.turno_sem_crianca && bvServicoDeIdade(s.nome)) {
+        return bvgFim(bvgRecusa('servico_nao_escolhido', `nada foi buscado: o serviço anterior (${s.nome}) é de criança ou adolescente e esta mensagem não fala dela. Chame de novo com id_opcao_servico do serviço de quem vai cortar: para o próprio cliente, o corte dele do contexto (ult); para a criança, o corte dela`));
+      }
       const soUm = ag ? null : bvgSoUmDosDois(i, ctx, s, i.data);
       if (soUm) return soUm;
       // Clausula petrea: servico a mais no dia de um agendamento com barbeiro so da equipe e cliente dele; quem atende e a equipe.
