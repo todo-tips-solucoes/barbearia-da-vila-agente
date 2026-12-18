@@ -5724,6 +5724,10 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   for (const r of ['ah, não precisa ser ao mesmo tempo', 'não precisa ser juntos, pode ser seguido', 'um após o outro', 'seguido', 'um de cada vez', 'em seguida', 'não precisa ser simultâneo',
     'primeiro eu e depois ele', 'nem precisa ser junto']) assert.equal(g.bvgJuntos(['eu e meu filho, ao mesmo tempo', r]), false, r);
   for (const r of ['queremos cortar simultaneamente', 'ao msm tempo', 'os dois no mesmo horário, pode ser seguido de barba depois pra mim']) assert.equal(g.bvgJuntos(['eu e meu filho', r]), true, r);
+  // reconferencia (18/12): o "nao" de outra oracao, "depois das N" e "não precisa ser com o mesmo barbeiro" nao desligam; "de sempre" nao liga
+  for (const r of ['eu e meu pai ao mesmo tempo, o primeiro horário que tiver depois das 18', 'eu e meu pai ao mesmo tempo, não importa o barbeiro', 'juntos, não separados',
+    'os dois ao mesmo tempo, não precisa ser com o mesmo barbeiro', 'dá pra cortarmos juntos, mas não precisa ser com o mesmo barbeiro']) assert.equal(g.bvgJuntos(['eu e meu filho', r]), true, r);
+  assert.equal(g.bvgJuntos(['pra mim e meu pai, com o mesmo barbeiro de sempre, no mesmo horário de sempre']), false);
   // "juntos" fora do arranjo das pessoas: cabelo e barba, pagamento, preco, remarcacao (a fala nao conta; a anterior segue valendo)
   for (const r of ['posso pagar os dois juntos no pix?', 'pra mim cabelo e barba juntos, pro meu filho corte infantil', 'ao mesmo tempo eu queria saber o preço',
     'pode fazer cabelo e barba no mesmo horário?', 'remarca pro sábado no mesmo horário']) assert.deepEqual([g.bvgJuntos([r]), g.bvgJuntos(['eu e meu filho, juntos', r])], [false, true], r);
@@ -5807,6 +5811,9 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.match(fim.resultado.orientacao, /^conjunto parcial ao mesmo tempo: a agenda não aceitou dois horários juntos .* logo em seguida \(horarios_livres do serviço que faltou, com a_partir 19:20\) ou se prefere a equipe$/);
   assert.equal(fim.efeitos.pedido.pessoas.marcadas, 1);
   assert.match(fim.resultado.falta_pessoas, /falta 1/);
+  // a mesma recusa em ProblemDetails (409, detail) vai ao mesmo ramo
+  fim = g.bvGPasso(w2.st, [{ status: 409, body: { code: 'CONFLITO', detail: 'Cliente já possui agendamento neste horário' } }], cS).final;
+  assert.match(fim.resultado.orientacao, /logo em seguida \(horarios_livres do serviço que faltou, com a_partir 19:20\)/);
   // outra recusa (o horario do barbeiro foi tomado): outro barbeiro no mesmo inicio, ou a equipe
   fim = g.bvGPasso(w2.st, [ok({ sucesso: false, mensagem: 'Horário indisponível' })], cS).final;
   assert.match(fim.resultado.orientacao, /^conjunto parcial ao mesmo tempo: .* outro barbeiro às 18:40 para o que faltou .* ou se prefere a equipe$/);

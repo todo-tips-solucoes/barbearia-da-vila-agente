@@ -462,18 +462,24 @@ const BVG_SEQ_AG = /(?:^|[^a-z])(?:logo\s+(?:depois|dps|apos)(?!\s+d[aeo]s?\s)|(
 // barbeiro" desliga; as duas na mesma fala desligam (tanto faz = a sequencia de hoje). Negada ("nao precisa ser ao mesmo tempo", "nem
 // junto") desliga: e o cliente recuando (revisao 18/12: a fala negada era pulada e a antiga religava). "Junto" no singular ("ele vai
 // junto") e "barbeiros diferentes" sozinho (o modo em sequencia, FR-012) nao ligam. Pessoas e servicos sao conferidos na busca (bvgPedidas).
-const BVG_JUNTOS = /(?:^|[^a-z])(?:a?o\s+(?:mesmo|msm)\s+tempo|simultane(?:[ao]s?|amente)|junt(?:inh)?[oa]s|(?:n[oa]\s+)?mesm[oa]\s+(?:horario|hora)|lado\s+a\s+lado)(?![a-z])/g;
+const BVG_JUNTOS = /(?:^|[^a-z])(?:a?o\s+(?:mesmo|msm)\s+tempo|simultane(?:[ao]s?|amente)|junt(?:inh)?[oa]s|(?:n[oa]\s+)?mesm[oa]\s+(?:horario|hora)(?!\s+de\s+sempre)|lado\s+a\s+lado)(?![a-z])/g;
 const BVG_JUNTO = /(?:^|[^a-z])junt(?:inh)?[oa](?![a-z])/g; // so negado conta ("nem precisa ser junto")
-const BVG_SEPARADOS = /(?:^|[^a-z])(?:uma?\s+(?:apos|depois)\s+d?[oa]\s+outr[oa]|uma?\s+de\s+cada\s+vez|(?:em|na)\s+sequencia|em\s+seguida|seguid(?:inh)?[oa]s?(?!\s+d[eao]s?\s)|primeir[oa]\s+[^,.;!?]{0,30}?\bdepois|horarios?\s+diferentes|separad[oa]s?|(?:o\s+)?mesmo\s+barbeiro(?!\s+de\s+sempre))(?![a-z])/g;
+const BVG_SEPARADOS = /(?:^|[^a-z])(?:uma?\s+(?:apos|depois)\s+d?[oa]\s+outr[oa]|uma?\s+de\s+cada\s+vez|(?:em|na)\s+sequencia|em\s+seguida|seguid(?:inh)?[oa]s?(?!\s+d[eao]s?\s)|primeir[oa]\s+[^,.;!?]{0,30}?\bdepois(?!\s+d[aeo]s?\b)|horarios?\s+diferentes|separad[oa]s?|(?:o\s+)?mesmo\s+barbeiro(?!\s+de\s+sempre))(?![a-z])/g;
 // "Juntos" que nao fala do arranjo das pessoas (revisao 18/12): cabelo e barba de uma pessoa, pagamento, preco e a remarcacao ("no
 // mesmo horário" de um agendamento que existe). A fala nao conta.
 const BVG_JUNTOS_FORA = /(?:^|[^a-z])(?:pag[a-z]*|pix|cartao|dinheiro|precos?|valor(?:es)?|remarc[a-z]*|reagend[a-z]*)(?![a-z])/;
+// Negacao do arranjo (variante do bvgNegou, que o bvgMudaDita usa): "nao/nem" ate 3 palavras antes, na mesma oracao (5 no "mesmo
+// barbeiro": "não precisa ser com o mesmo barbeiro", forma do 3788); o "nao" depois so sem pontuacao no meio ("juntos, não separados")
+const bvgNegouJ = (t, m) => {
+  const antes = t.slice(0, m.index + /^[^a-z]*/.exec(m[0])[0].length).split(/[,.;!?]/).pop().match(/[a-z0-9]+/g) || [];
+  return antes.slice(/mesmo\s+barbeiro/.test(m[0]) ? -5 : -3).some((w) => w === 'nao' || w === 'nem') || /^\s+nao(?![a-z])/.test(t.slice(m.index + m[0].length));
+};
 const bvgJuntos = (falas) => {
   for (const f of [...(Array.isArray(falas) ? falas : [])].reverse()) {
     const { t } = bvFala(f);
     if (BVG_JUNTOS_FORA.test(t) || BVG_CABELO_E_BARBA.some((re) => re.test(t))) continue;
-    if ([BVG_JUNTOS, BVG_JUNTO].some((re) => [...t.matchAll(re)].some((m) => bvgNegou(t, m)))) return false;
-    const j = bvgNaoNegado(BVG_JUNTOS, t), s = bvgNaoNegado(BVG_SEPARADOS, t);
+    if ([BVG_JUNTOS, BVG_JUNTO].some((re) => [...t.matchAll(re)].some((m) => bvgNegouJ(t, m)))) return false;
+    const j = [...t.matchAll(BVG_JUNTOS)].length > 0, s = [...t.matchAll(BVG_SEPARADOS)].some((m) => !bvgNegouJ(t, m));
     if (j || s) return j && !s;
   }
   return false;
@@ -2524,7 +2530,8 @@ function bvgPassoConjunto(st, r0, cfg) {
   // FR-009/FR-011: CONFLITO no meio nao recria nem cancela o que foi criado; recarregar a grade so dos servicos que faltaram
   // D3: o que faltou era no mesmo inicio; o que ficou nao sai sem o cliente pedir (FR-009/FR-011). A recusa por agendamento do cliente no
   // horario (a sonda D18 mostrou que a API aceita; se mudar) falharia de novo com outro barbeiro: oferece em seguida, ou a equipe
-  const seguida = bvgJunto(itens) && /possui\s+agendamento/i.test(e.msg || '') && bvgSomaMin(itens[0].hora, Math.max(0, ...itens.filter((_, j) => res[j] && res[j].estado === 'criado').map((x) => Number(x.minutos) || 0)));
+  // a recusa vem com 200 e sucesso false (mensagem) ou em ProblemDetails, com 409 (detail)
+  const seguida = bvgJunto(itens) && /possui\s+agendamento/i.test(`${e.msg || ''} ${(r0.body || {}).detail || ''}`) && bvgSomaMin(itens[0].hora, Math.max(0, ...itens.filter((_, j) => res[j] && res[j].estado === 'criado').map((x) => Number(x.minutos) || 0)));
   const orientacao = seguida ? `conjunto parcial ao mesmo tempo: a agenda não aceitou dois horários juntos neste cadastro. Diga o que foi agendado e o que não foi; não recrie nem cancele o que existe. Pergunte, numa pergunta só, se o que faltou pode ser logo em seguida (horarios_livres do serviço que faltou, com a_partir ${seguida}) ou se prefere a equipe`
     : bvgJunto(itens)
     ? `conjunto parcial ao mesmo tempo: diga o que foi agendado e o que não foi; não recrie nem cancele o que existe. Pergunte, numa pergunta só, se ele quer que você veja outro barbeiro às ${itens[0].hora} para o que faltou (horarios_livres do serviço que faltou, com qualquer=true e hora ${itens[0].hora}) ou se prefere a equipe`
