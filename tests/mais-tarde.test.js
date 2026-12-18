@@ -107,6 +107,9 @@ const horas = (r) => r.final.resultado.opcoes.map((x) => (x.barbeiro && x.barbei
   const r = g.bvGPasso(s.st, [grade(['12:00', '18:40']), grade(['21:20']), livre(), livre()], cfg);
   assert.deepEqual(horas(r), ['18:40 Black', '21:20 Kiel']);
   assert.match(r.final.resultado.orientacao, /^Pedro, o barbeiro de costume do cliente, não tem horário a partir das 18:00 nesse dia: diga isso ao cliente e que os horários da lista são de outros barbeiros/);
+  // D5 (owner, 17/12): com os proximos dias ligados, o item "Outro dia com Pedro" leva a hora minima pedida para a busca dos dias
+  const rd = g.bvGPasso(s.st, [grade(['12:00', '18:40']), grade(['21:20']), livre(), livre()], { ...cfg, graces: { outro_dia_dias: 6, max_consultas_estagio: 20 } });
+  assert.deepEqual(rd.final.efeitos.opcoes.itens.map((x) => [x.rotulo, x.valor.a_partir || null]), [['18:40 Black', null], ['21:20 Kiel', null], ['Outro dia com Pedro', '18:00']]);
 }
 
 console.log('mais-tarde.test.js ok');

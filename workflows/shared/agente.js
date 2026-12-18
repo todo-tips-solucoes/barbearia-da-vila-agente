@@ -194,7 +194,8 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   const ids = semLista || !bvListaCabe(oferta && oferta.tipo, corpo) ? [] : (!idsModelo.length && (ofertaNova || repetePergunta) && oferta && Array.isArray(oferta.itens) ? oferta.itens.map((i) => i.id) : idsModelo);
   const maxIt = cfg.lista.max_itens;
   // Oferta completa de horarios: o modelo so sinaliza que e uma lista; o codigo envia todos os itens, em ordem, em listas de ate max_itens.
-  // shortcut: acima de max_mensagens*max_itens (40) corta no fim; upgrade: linha "ver mais" (research Decision 3), nunca observado.
+  // shortcut: acima de max_mensagens*max_itens (40; 39 horarios com o item "Outro dia com", D5) corta no fim, e a ultima lista pode
+  // ter um item so (11, 21, 31 horarios; 10, 20, 30 com o item); upgrade: linha "ver mais" (research Decision 3), nunca observado.
   const itens = todos && ids.length ? oferta.itens.slice(0, maxMsg * maxIt)
     : ids.map((id) => bvResolverOpcao(id, oferta)).filter((r) => r.ok).map((r) => r.item).slice(0, maxIt);
   // Rede (19/11): lista de horarios de um dia com texto que so cita OUTRAS datas => frase montada da oferta. A regra de uma busca por
@@ -808,19 +809,23 @@ function bvContextoFeita(feita, historico) {
 }
 // Ultima oferta no contexto. A orientacao da ferramenta so existe no turno em que ela e chamada: no turno seguinte (o toque do cliente)
 // o modelo nao sabia o que "Remarcar" pedia e repetia a pergunta (suite R33, 18/11). A decisao do cancelamento leva o significado.
+// "Outro dia com <barbeiro>": o id refaz a busca nos proximos dias do mesmo barbeiro (graces.outro_dia_dias). Na decisao sem horario e,
+// desde 17/12 (D5), como item da lista de horarios dos outros barbeiros quando o de costume nao tem horario. Um texto so.
+const bvOutroDia = (d) => `"${bvNeutralizar(String(d.rotulo))}" = chame horarios_livres com id_opcao ${d.id} e data ${d.valor.data}: a ferramenta busca sozinha os próximos dias do mesmo barbeiro e devolve o primeiro com horário; não pergunte qual dia (se ele já disse o dia, busque esse dia, sem id_opcao)`;
 function bvContextoOferta(opcoes) {
   const itens = opcoes && Array.isArray(opcoes.itens) ? opcoes.itens : [];
   if (!itens.length) return '';
   let t = '\nÚltima oferta mostrada ao cliente (dado; se a resposta dele corresponder a uma destas, use o id na ferramenta): ' + itens.map((o) => o.id + ' = ' + bvNeutralizar(String(o.rotulo)) + (o.valor && o.valor.registro ? ` (também chamado ${bvNeutralizar(String(o.valor.registro))})` : '')).join('; ');
+  const d = itens.find((x) => x.valor && x.valor.acao === 'outro_dia' && x.valor.data); // "Outro dia com ele" leva a busca que falhou
   if (opcoes.tipo === 'decisao_sem_horario') {
     // "Ver outros barbeiros" tambem e resolvido em codigo pelo id (PROD, 14/12, contato 1050: o modelo mandava o id, que caia no modo de
     // encadeamento, voltava opcao_desconhecida e a mesma lista saia tres vezes)
     const o = itens.find((x) => x.valor && x.valor.acao === 'outros_barbeiros' && x.valor.data);
-    const d = itens.find((x) => x.valor && x.valor.acao === 'outro_dia' && x.valor.data); // "Outro dia com ele" leva a busca que falhou (graces.outro_dia_dias)
     t += '. É a decisão depois de uma busca sem horário: "Outro horário no dia" = pergunte qual horário e busque de novo; '
-      + (d ? `"Outro dia com ele" = chame horarios_livres com id_opcao ${d.id} e data ${d.valor.data}: a ferramenta busca sozinha os próximos dias do mesmo barbeiro e devolve o primeiro com horário; não pergunte qual dia (se ele já disse o dia, busque esse dia, sem id_opcao)` : '"Outro dia" = pergunte qual dia e busque com o mesmo barbeiro')
+      + (d ? bvOutroDia(d) : '"Outro dia" = pergunte qual dia e busque com o mesmo barbeiro')
       + (o ? `; "Ver outros barbeiros" = chame horarios_livres com id_opcao ${o.id} e data ${o.valor.data}: a ferramenta busca os outros barbeiros no mesmo dia e na mesma faixa de horário` : '') + '. Não mande esta lista de novo depois da escolha.';
   }
+  if (opcoes.tipo === 'horario' && d) t += '. ' + bvOutroDia(d);
   if (opcoes.tipo === 'modo_encadeamento' && itens.some((x) => x.valor === 'outro_dia')) t += '. É a decisão depois de uma sequência que não coube no dia: "Outro dia" = pergunte qual dia e chame horarios_livres com o id deste item em id_opcao e a data nova; "Agendar separado" = horarios_livres com o id deste item em id_opcao. Não mande esta lista de novo depois da escolha.';
   if (opcoes.tipo === 'barbeiro' && itens.some((x) => x.valor && x.valor.qualquer)) t += '. É a pergunta do barbeiro: "tanto faz", "qualquer um" ou "não conheço nenhum" é a resposta "Qualquer barbeiro" (ele escolheu, não você): chame horarios_livres com qualquer=true e não mande esta lista de novo.';
   if (opcoes.tipo === 'decisao_cancelamento') t += '. É a decisão sobre um agendamento: "Remarcar" = pergunte o dia e o horário que ele prefere e só depois busque (horarios_livres com id_opcao_agendamento); "Cancelar mesmo" = é a confirmação do cancelamento, chame cancelar só com o proposta_id da confirmação pendente. Não mande esta lista de novo depois da escolha.';
@@ -958,7 +963,7 @@ function bvEscolhaNaLista(itens, opcoes, direto = '', hist = []) {
 // shortcut: lista fora das mensagens do contexto nao e vista; upgrade: o id da lista respondida (stanzaID) na recepcao.
 function bvToqueDireto(itens, opcoes, hist) {
   const ts = bvToques(itens, opcoes), o = ts.length ? ts[0].o : null, em = Date.parse(opcoes && opcoes.em);
-  if (!o || !['horario', 'sequencia'].includes(opcoes.tipo) || ts.length !== itens.length || ts.some((x) => x.o !== o)
+  if (!o || (o.valor || {}).acao || !['horario', 'sequencia'].includes(opcoes.tipo) || ts.length !== itens.length || ts.some((x) => x.o !== o)
     || itens.some((i) => !Number.isFinite(Date.parse(i.recebida_em))) || bvCorrida(itens, hist)) return '';
   const t = bvNomeBarb(o.rotulo), tem = (h, semLista) => (Array.isArray(h.lista) ? h.lista.some((x) => x && bvNomeBarb(String(x.rotulo || '')) === t) : semLista);
   const saidas = (Array.isArray(hist) ? hist : []).filter((h) => h && h.direcao === 'saida' && !h.equipe), listas = saidas.filter((h) => h.tipo === 'lista');
