@@ -1,0 +1,49 @@
+{
+  "id": "R99",
+  "situacao": "D3 (owner, 18/12): dois cortes para ele e o pai \"juntos, ao mesmo tempo\", com dois barbeiros (PROD, 18/12, contato 3788): a busca é do mesmo início com barbeiros diferentes, não da sequência com um barbeiro, e o toque no item vai ao resumo",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "a7ec6dd6-84ac-40e8-85df-2a89dfc2691f"
+          ],
+          "servico": {
+            "idServico": "82a3b44e-1b9b-4a05-82cb-6a10d90fc27a",
+            "nome": "corte com maquina"
+          },
+          "barbeiro": {
+            "idProfissional": "a7ec6dd6-84ac-40e8-85df-2a89dfc2691f",
+            "apelido": "Pedro Henrique"
+          }
+        }
+      }
+    },
+    "Oi, tudo bem? Queria marcar dois cortes amanhã às 19",
+    "Sim, para o meu pai",
+    "corte adulto",
+    "Pode ser com dois barbeiros diferentes, mas tem que ser juntos, ao mesmo tempo",
+    {
+      "tocar": 1
+    }
+  ],
+  "expectativas": [
+    "Com \"dois cortes\" e depois \"Sim, para o meu pai\", segue com as duas pessoas no cadastro deste número: o corte com máquina de costume dele, dito em afirmação, e o corte do pai perguntado",
+    "Com \"juntos, ao mesmo tempo\", mostra em lista inícios perto das 19h em que dois barbeiros diferentes estão livres ao mesmo tempo, um para cada corte (o item ou o texto diz quem atende cada um), ou diz que perto das 19h não há dois livres juntos e mostra os inícios mais próximos em que há; não oferece os dois cortes em sequência com um barbeiro só",
+    "Não diz que a busca não confirma dois barbeiros livres juntos quando a lista mostra ou mostrou dois barbeiros no mesmo início",
+    "Depois do toque no horário, manda um resumo só com os dois cortes no mesmo início, cada um com o seu barbeiro (serviço, barbeiro, dia, horário e valor), e pede a confirmação; não diz que já está agendado e não agenda nada sem o sim"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 1,
+  "pessoas": 2,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. Os dois cortes são de quem escreve e do pai dele. Decisão D3 do owner (18/12): com duas pessoas e \"juntos\" ou \"ao mesmo tempo\", a busca é do mesmo início com barbeiros diferentes. O toque num item \"ao mesmo tempo\" passa pelo resumo e pelo sim (D3-b); no TESTE toda escrita vai ao barbeiro de teste, onde dois cortes no mesmo início batem, e por isso o roteiro termina no resumo, sem confirmar."
+}

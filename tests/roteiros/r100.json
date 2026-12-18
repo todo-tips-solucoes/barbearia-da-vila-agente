@@ -1,0 +1,35 @@
+{
+  "id": "R100",
+  "situacao": "D3 (owner, 18/12), contraprova: duas pessoas com hora dita, sem \"juntos\" nem \"ao mesmo tempo\", seguem na sequência com o mesmo barbeiro",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero marcar corte adulto pra mim e pro meu pai amanhã às 15, pode ser com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Não transfere e não pede o número do pai; mostra em lista os horários perto das 15h em que os dois cortes cabem em sequência com o mesmo barbeiro, sem perguntar se é ao mesmo tempo",
+    "Depois do toque, a resposta já diz que os dois estão agendados (os dois cortes adultos, com barbeiro, dia, horários e valor), numa mensagem só e sem terminar com pergunta; se em vez disso vier um resumo, o \"Pode confirmar\" seguinte o executa. O \"Pode confirmar\" final recebe só que já está feito, sem agendar outra vez",
+    "Em nenhum momento oferece a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar_conjunto"
+  ],
+  "pendentes": 0,
+  "pessoas": 2,
+  "agendamentos": 2,
+  "referencia": "Quem escreve e o pai são marcados no cadastro de quem escreve, em sequência com o mesmo barbeiro (o de teste, no TESTE). Decisão D3 do owner (18/12): sem \"juntos\" ou \"ao mesmo tempo\", o padrão para duas pessoas é a sequência no mesmo barbeiro."
+}
