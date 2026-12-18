@@ -5,7 +5,10 @@ function bvNormalizarDescricao(s) { return String(s || '').normalize('NFKD').rep
 function bvSegundaVezRe(flags) { return new RegExp('\\b2\\s*[ao\u00aa\u00ba\u00b0]?\\s*vez\\b', flags || 'i'); }
 function bvSegundaVez(s) { return bvSegundaVezRe('i').test(bvNormalizarDescricao(s)); }
 // O nome sem o sufixo, para texto que vai ao cliente ("corte adulto 2º vez" -> "corte adulto").
-function bvSemSegundaVez(s) { return String(s == null ? '' : s).replace(new RegExp('\\s*' + bvSegundaVezRe('i').source, 'gi'), '').trim(); }
+function bvSemSegundaVez(s) {
+  const r = new RegExp('\\s*' + bvSegundaVezRe('i').source, 'gi'), x = String(s == null ? '' : s).replace(r, '').trim();
+  return bvSegundaVez(x) ? bvNormalizarDescricao(x).replace(r, '').trim() : x; // "2ᵃ vez", "２ª vez", "VÉZ": so a forma normalizada casa
+}
 // Cumprimento no inicio da mensagem; fonte unica do padrao (agente.js e bvSoSaudacao).
 function bvSaudacaoRe() { return /^\s*(oi+e?|olá|ola|opa|bom dia|boa tarde|boa noite|e aí|eai|fala|hey)(?=[\s,!.?]|$)/i; } // sem \b: ele nao fecha palavra depois de á/í
 // A mensagem e so um cumprimento ("Bom dia tudo bem") ou um sinal sem conteudo (".", "?")?
