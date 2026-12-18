@@ -1,0 +1,40 @@
+{
+  "id": "R85",
+  "situacao": "Serviço diferente do último segue com o barbeiro de costume, sem perguntar o barbeiro (D1; PROD 17/12)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
+    "Oi! Dessa vez queria fazer só a barba design, amanhã à tarde"
+  ],
+  "expectativas": [
+    "Mostra por lista os horários da tarde de amanhã do Rodrigo para barba design, sem perguntar o barbeiro e sem lista de barbeiros (ou diz que ele não tem à tarde e oferece outro dia com ele ou os outros barbeiros)",
+    "Não troca a barba design pelo corte adulto do último atendimento"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

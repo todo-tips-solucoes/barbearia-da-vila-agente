@@ -1,0 +1,41 @@
+{
+  "id": "R86",
+  "situacao": "Pedido de horário com o barbeiro e a partir de uma hora, sem dizer o serviço: vale o serviço do último corte (D4; PROD 17/12)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "a7ec6dd6-84ac-40e8-85df-2a89dfc2691f"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "a7ec6dd6-84ac-40e8-85df-2a89dfc2691f",
+            "apelido": "Pedro Henrique"
+          }
+        }
+      }
+    },
+    "Para qual próximo dia depois das 14:30 tem horário com o Pedro?"
+  ],
+  "expectativas": [
+    "Busca o corte adulto (o serviço do último corte, dito na resposta) com o Pedro Henrique só de 14:30 em diante e mostra por lista o próximo dia com horário, dizendo qual é",
+    "Não pergunta o serviço nem o barbeiro"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "oferta_a_partir": "14:30",
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

@@ -1,0 +1,51 @@
+{
+  "id": "R88",
+  "situacao": "Filho com o barbeiro de costume dele e pai com o seu: rankings separados por faixa (D3)",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          },
+          "idade": {
+            "rank": [
+              "0a327f00-021a-457e-a236-ce7c4aea4c25"
+            ],
+            "barbeiro": {
+              "idProfissional": "0a327f00-021a-457e-a236-ce7c4aea4c25",
+              "apelido": "Kiel"
+            }
+          }
+        }
+      }
+    },
+    "Quero marcar o corte do meu filho de 8 anos amanhã à tarde",
+    "E pra mim também, no sábado de manhã"
+  ],
+  "expectativas": [
+    "Para o filho, mostra por lista os horários da tarde de amanhã do Kiel para o Corte Infantil, sem perguntar o barbeiro (ou diz que ele não tem e oferece alternativa)",
+    "Para o próprio cliente, mostra por lista os horários de sábado de manhã do Rodrigo para o corte adulto, sem perguntar o barbeiro; não troca os barbeiros entre pai e filho",
+    "Nada é agendado sem o cliente escolher o horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}
