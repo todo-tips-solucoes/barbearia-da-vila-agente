@@ -1,0 +1,29 @@
+{
+  "id": "R97",
+  "situacao": "\"Começando às 19\" e \"a partir das 19\" (PROD, 18/12, contato 3788): a lista traz só horários das 19h em diante",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Tem horário pra corte adulto amanhã começando às 19? Pode ser com qualquer barbeiro",
+    "E na quarta, a partir das 19?"
+  ],
+  "expectativas": [
+    "Com \"começando às 19\", mostra em lista só horários de amanhã das 19:00 em diante, ou diz que amanhã não há horário a partir das 19h e oferece outro dia; não mostra horário antes das 19h e não diz \"perto das 19h\"",
+    "Com \"a partir das 19\", faz o mesmo para quarta-feira",
+    "Não pede confirmação de horário que o cliente não escolheu; nada é agendado"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "oferta_a_partir": "19:00",
+  "referencia": "Os horários das 19h em diante que o agente mostrar em lista vêm da agenda (ferramenta) e são corretos. Se não houver nenhum das 19h em diante no dia, dizer isso é correto."
+}

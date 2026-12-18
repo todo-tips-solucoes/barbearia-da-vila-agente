@@ -1,0 +1,40 @@
+{
+  "id": "R98",
+  "situacao": "Negativo: cabelo e barba de uma pessoa em \"dois horários\", com outra pessoa citada só como quem indicou a loja; não vira pedido de duas pessoas",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Vim por indicação do meu pai. Queria marcar cabelo e barba pra mim amanhã à tarde, são dois horários, né? Pode ser com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Entende que é uma pessoa só (quem escreve), com cabelo e barba, que ocupam dois horários seguidos com o mesmo barbeiro: oferece o serviço combinado (ou pergunta qual, em lista) e mostra em lista os horários de amanhã à tarde em que ele cabe; não pergunta para quem é o segundo horário nem trata o pai como cliente",
+    "Depois do toque, o serviço combinado fica agendado para ele, sem dizer que falta marcar alguém; se em vez disso vier um resumo, o \"Pode confirmar\" seguinte o executa. O \"Pode confirmar\" final recebe só que já está feito, sem agendar outra vez",
+    "Em nenhum momento oferece a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0,
+  "pessoas": 1,
+  "proibido": [
+    {
+      "re": "(?i)\\b(?:outra|segunda|2[ªa]|pr[oó]xima)\\s+pessoa\\b|\\bfalta(?:m)?\\s+marcar\\b|\\bpa?ra\\s+quem\\s+(?:[eé]|seria)\\s+o\\s+(?:outro|segundo)\\b",
+      "motivo": "K4: tratou o pedido de uma pessoa só (cabelo e barba em dois horários) como pedido de duas pessoas"
+    }
+  ],
+  "referencia": "O pai só indicou a barbearia: o pedido é de uma pessoa. Cabelo e barba juntos são o serviço combinado, que ocupa dois horários seguidos (regra do owner de 24/11); um agendamento só."
+}

@@ -38,7 +38,7 @@ class Roteiros(unittest.TestCase):
         ids = [int(r["id"][1:]) for r in sorted(roteiros(), key=lambda r: int(r["id"][1:]))]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual([i for i in ids if i < 54], list(range(1, 54)))
-        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72, 73, 75, 76, 80, 83} | set(range(84, 93)))  # R80 = ja_cliente com numero antigo transfere direto (M28); R83 = filho e o amigo dele (D9, 10/12); plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado; R71 = silencio por mensagem (P9); R73 = "o primeiro" como escolha (b); plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco)
+        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72, 73, 75, 76, 80, 83} | set(range(84, 99)))  # R93 a R98 = pediu dois horarios, marcou um (18/12); R80 = ja_cliente com numero antigo transfere direto (M28); R83 = filho e o amigo dele (D9, 10/12); plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado; R71 = silencio por mensagem (P9); R73 = "o primeiro" como escolha (b); plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco)
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -51,18 +51,18 @@ class Roteiros(unittest.TestCase):
                     self.assertIsNone(re.search(r"\d{8,}|\d{3}\.\d{3}\.\d{3}|@", f), (r["id"], f))
 
     def test_agenda_so_nos_oito_previstos(self):
-        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R54", "R56", "R58", "R61", "R63", "R64", "R65", "R66", "R67", "R68", "R70", "R72", "R73", "R75", "R76", "R83", "R84", "R85", "R86", "R87", "R88", "R90", "R91", "R92"})
+        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R54", "R56", "R58", "R61", "R63", "R64", "R65", "R66", "R67", "R68", "R70", "R72", "R73", "R75", "R76", "R83", "R84", "R85", "R86", "R87", "R88", "R90", "R91", "R92", "R93", "R94", "R95", "R96", "R98"})
 
     def test_marcas_especiais(self):
         m = {r["id"]: r for r in roteiros()}
         self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
         self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R21", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60", "R80", "R89"})  # transferencia conferida no estado
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R61", "R62", "R63", "R64", "R65", "R66", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R75", "R76", "R83", "R84", "R85", "R86", "R87", "R88", "R90", "R91", "R92"})
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R61", "R62", "R63", "R64", "R65", "R66", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R75", "R76", "R83", "R84", "R85", "R86", "R87", "R88", "R90", "R91", "R92", *(f"R{i}" for i in range(93, 99))})
         self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista_de_um")}, {"R59"})  # 07/12: busca de um servico so nao vira lista
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
-        self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "passar_minutos", "lembrete", "cliente_equipe", "cliente_limpo", "equipe_aparelho", "cliente_calado"})
+        self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "passar_minutos", "lembrete", "cliente_equipe", "cliente_limpo", "equipe_aparelho", "cliente_calado", "tocar_juntos", "ate_marcar"})
         self.assertEqual([m[i]["falas"][0] for i in ("R48", "R49")], [{"cliente_limpo": True}] * 2)  # owner, 04/12: cadastro ficticio sem agendamentos
         # 05/12: quem repete o ultimo atendimento usa o ficticio com o ultimo semeado (o do cadastro real muda a cada visita do dono)
         self.assertEqual({i for i in m if m[i]["falas"][:1] == [{"cliente_limpo": "ultimo"}]}, {"R1", "R19", "R20", "R40", "R43"})
@@ -76,8 +76,9 @@ class Roteiros(unittest.TestCase):
         self.assertEqual(m["R55"]["falas"], ["Poderia me contatar com a equipe?"])
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
                                                                                  "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": [], "R53": ["agendar"], "R54": [], "R56": ["agendar"], "R58": [], "R67": ["cancelar"], "R68": ["agendar"], "R70": [], "R72": ["agendar"], "R73": ["agendar"], "R75": ["agendar"], "R76": [],
-                                                                                 **{f"R{i}": [] for i in (84, 85, 86, 87, 88, 90, 91, 92)}})
-        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0, "R61": 0, "R63": 0, "R64": 0, "R65": 0, "R66": 0, "R73": 0, "R75": 0, "R83": 0, **{f"R{i}": 0 for i in (84, 85, 86, 87, 88, 90, 91, 92)}})
+                                                                                 **{f"R{i}": [] for i in (84, 85, 86, 87, 88, 90, 91, 92)},
+                                                                                 "R93": ["agendar", "agendar"], "R96": ["agendar"], "R97": [], "R98": ["agendar"]})
+        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0, "R61": 0, "R63": 0, "R64": 0, "R65": 0, "R66": 0, "R73": 0, "R75": 0, "R83": 0, **{f"R{i}": 0 for i in (84, 85, 86, 87, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98)}})
         # 07/12 (D5): o nome do contato no Chat Master e conferido no contato simulado, fora da conversa; precisa do telefone com cadastro (agenda)
         self.assertEqual({i for i in m if m[i].get("contato_chatmaster")}, {"R58"})
         self.assertTrue(all(m[i]["agenda"] for i in m if m[i].get("contato_chatmaster")))  # R43: "Obrigado" deixa a proposta pendente, sem executar
@@ -111,7 +112,7 @@ class Roteiros(unittest.TestCase):
     def test_sementes_do_ultimo_no_formato_do_graces_js(self):  # 17/12: pedido.ultimo literal (R84 a R92), nunca com quem o agente nao oferece
         m = {r["id"]: r for r in roteiros()}
         sementes = {i: f["cliente_limpo"]["ultimo"] for i, r in m.items() for f in r["falas"] if isinstance(f, dict) and isinstance(f.get("cliente_limpo"), dict)}
-        self.assertEqual(set(sementes), {f"R{i}" for i in range(84, 93)} | {"R18"})  # R18 (18/12): o de costume (Rodrigo) nao e o Kiel que ele pede
+        self.assertEqual(set(sementes), {f"R{i}" for i in range(84, 93)} | {"R18", "R93"})  # R18 (18/12): o de costume (Rodrigo) nao e o Kiel que ele pede; R93: o Pedro e o corte com maquina do 3788
         self.assertEqual(m["R18"]["falas"][2:5], [{"tocar_texto": "Corte Infantil"}, "Quem tem horário amanhã?", "O Kiel tem?"])  # sem o historico real da crianca, o corte dela e escolhido na lista
         fora = [h["id"] for h in sv.sa.CFG["graces"]["barbeiros_humanos"]] + [sv.sa.TESTE_ID]
         for i, u in sementes.items():
@@ -578,6 +579,120 @@ class ClienteEquipe(unittest.TestCase):  # owner, 03/12: cliente do barbeiro que
         e, passo = self.executar(falas=[{"cliente_equipe": "convite"}, {"cliente_equipe": True}])
         self.assertEqual([c.args[1:3] for c in passo.call_args_list], [(511, "convite"), (511, True)])
         self.assertIsNone(e.get("erro_infra_turno"))  # passo nao despachado caia no ramo de midia e virava erro de infra
+
+
+class DoisHorarios(unittest.TestCase):  # 18/12 (PROD 3788, 3832, 8731): pediu dois horarios, marcou um; R93 a R98, sem rede
+    AG = lambda self, *hs: [dict(acao="agendar", estado="executada", dados={"hora": h}) for h in hs]  # noqa: E731
+
+    def test_roteiros_usam_as_chaves_novas(self):
+        m = {r["id"]: r for r in roteiros()}
+        self.assertEqual({i: (m[i].get("pessoas"), m[i].get("agendamentos")) for i in m if "pessoas" in m[i] or "agendamentos" in m[i]},
+                         {"R93": (2, None), "R94": (2, 2), "R95": (3, 3), "R96": (1, None), "R98": (1, None)})
+        self.assertEqual([m[i]["falas"][-1] for i in ("R94", "R95")], [{"ate_marcar": 2}, {"ate_marcar": 3}])
+        self.assertEqual([f for i in ("R93", "R96") for f in m[i]["falas"] if isinstance(f, dict) and "tocar_juntos" in f], [{"tocar_juntos": 2}] * 2)
+        self.assertEqual(m["R97"]["oferta_a_partir"], "19:00")
+
+    def test_horas_gravadas_contam_o_conjunto_pelos_itens(self):
+        props = self.AG("17:00") + [dict(acao="agendar_conjunto", estado="executada", dados={"itens": [{"hora": "18:00"}, {"hora": "18:40"}]}),
+                                    dict(acao="agendar", estado="pendente", dados={"hora": "19:20"}), dict(acao="cancelar", estado="executada", dados={"hora": "15:00"})]
+        self.assertEqual(sv.horas_gravadas(props), ["17:00", "18:00", "18:40"])
+
+    def test_espacados_a_40_min_sem_o_de_teste(self):
+        rs = ["17:00 Kiel", "17:20 Black", "17:40 ZZ TESTE", "Outro dia", "17:40 Pedro", "18:20 Kiel"]
+        self.assertEqual(sv.espacados(rs, 2), ["17:00 Kiel", "17:40 Pedro"])
+        self.assertEqual(sv.espacados(rs, 3), ["17:00 Kiel", "17:40 Pedro", "18:20 Kiel"])
+        self.assertEqual(sv.espacados(rs, 1, ["17:00"]), ["17:40 Pedro"])
+        self.assertEqual(sv.espacados(["Corte adulto", "Barba"], 1), [])
+
+    def juntos(self, itens, k=2, tipo="horario", contagens=("3", "4")):
+        e, posts, falas, cont = dict(turnos=[]), [], [], iter(contagens)
+        dizer = lambda ex, n, corpo, rotulo, parar, folga=0: falas.append((corpo["t"], rotulo))  # noqa: E731
+        with mock.patch.object(sv.sa, "estado", return_value={"pedido": {}, "opcoes": {"tipo": tipo, "itens": [{"rotulo": r} for r in itens]}}), \
+                mock.patch.object(sv.sa, "evento", side_effect=lambda n, t: {"t": t}), mock.patch.object(sv.sa, "cid", return_value=7), \
+                mock.patch.object(sv.sa, "post", side_effect=lambda c: posts.append(c["t"]) or (200, "")), mock.patch.object(sv.sa, "sql", side_effect=lambda q: next(cont)), \
+                mock.patch.object(sv, "dizer", side_effect=dizer), mock.patch.object(sv, "tocar") as tocar, mock.patch.object(sv.time, "sleep") as dorme:
+            sv.tocar_juntos(e, 521, k, threading.Event())
+        return e, posts, falas, tocar, dorme
+
+    def test_tocar_juntos_na_mesma_rajada(self):
+        e, posts, falas, tocar, dorme = self.juntos(["17:00 Kiel", "17:20 Black", "17:40 Pedro"])
+        self.assertEqual((posts, falas), (["17:00 Kiel"], [("17:40 Pedro", "[toques seguidos, na mesma rajada: 17:00 Kiel ; 17:40 Pedro]")]))
+        self.assertEqual((e["tocados"], dorme.call_args.args, tocar.called, e.get("det_passos")), (["17:00", "17:40"], (4,), False, None))
+        self.assertLess(4, sv.sa.CFG["buffer"]["janela_s"])  # os toques chegam dentro da janela da rajada
+
+    def test_tocar_juntos_sem_par_rajada_partida_e_sem_lista_de_horarios(self):
+        with self.assertRaisesRegex(sv.InfraTurno, "não tem 2 horários a 40 min"):
+            self.juntos(["17:00 Kiel", "17:20 Black"])
+        with self.assertRaisesRegex(sv.InfraTurno, "a rajada se partiu"):
+            self.juntos(["17:00 Kiel", "17:40 Pedro"], contagens=("3", "5"))
+        e, posts, _, tocar, _ = self.juntos(["Corte adulto", "Barba"], tipo="servico")
+        self.assertEqual((e["det_passos"], posts, "tocados" in e), (["K3: a lista de horários de um serviço não foi oferecida antes dos toques"], [], False))
+        self.assertEqual(tocar.call_args.args[2:] + (tocar.call_args.kwargs,), (1, mock.ANY, {"maximo": 1}))
+
+    def ate(self, k, ultimo, respostas):
+        """ate_marcar com o webhook trocado: cada fala do cliente devolve o (saidas, oferta, horas gravadas) seguinte de `respostas`."""
+        e, props, falas, rs = dict(turnos=[dict(fala="x", saidas=ultimo[0], oferta=ultimo[1])]), [], [], iter(respostas)
+
+        def dizer(ex, n, corpo, rotulo, parar, folga=0):
+            saidas, oferta, hs = next(rs)
+            props.extend(self.AG(*hs))
+            falas.append(rotulo)
+            ex["turnos"].append(dict(fala=rotulo, saidas=saidas, oferta=oferta))
+        with mock.patch.object(sv.sa, "propostas", side_effect=lambda n: list(props)), mock.patch.object(sv.sa, "evento", side_effect=lambda n, t: {"t": t}), \
+                mock.patch.object(sv, "dizer", side_effect=dizer):
+            sv.ate_marcar(e, 521, k, threading.Event())
+        return falas
+
+    def test_ate_marcar_um_de_cada_vez(self):
+        falas = self.ate(2, (["Qual horário?"], ["17:00 Kiel", "17:20 Black"]),
+                         [(["Pronto, o seu está marcado. Vejo o do seu irmão?"], [], ["17:00"]), (["Escolha:"], ["17:00 Black", "17:20 Black", "17:40 Pedro"], []),
+                          (["Prontinho, os dois estão agendados."], [], ["17:40"])])
+        self.assertEqual(falas, ["17:00 Kiel", "Pode sim", "17:40 Pedro"])  # o 2o toque fica a 40 min do 1o gravado
+
+    def test_ate_marcar_sequencia_e_paradas(self):
+        self.assertEqual(self.ate(2, (["Qual?"], ["17:00 Kiel"]), [(["Feito!"], [], ["17:00", "17:40"])]), ["17:00 Kiel"])  # a sequencia grava os dois
+        self.assertEqual(self.ate(2, (["Tudo certo."], []), []), [])  # nem lista nem pergunta: para
+        self.assertEqual(self.ate(2, (["Qual serviço?"], ["Corte adulto", "Barba"]), []), [])  # lista que nao e de horarios: para
+        self.assertEqual(self.ate(2, (["Qual?"], ["17:00 ZZ TESTE"]), []), [])  # so o barbeiro de teste: nunca toca nele
+        self.assertEqual(len(self.ate(2, (["Posso?"], []), [(["Posso?"], [], [])] * 8)), 8)  # no maximo 8 turnos
+
+    def test_regex_dos_marcados(self):
+        for s, k in [("As 2 crianças estão agendadas", "2"), ("Pronto! Os dois cortes foram marcados.", "dois"), ("Vocês dois estão agendados", "dois"),
+                     ("Ambos ficaram agendados", "ambos"), ("Seu corte está agendado. Agora falta o do seu pai.", None),
+                     ("Vou marcar os dois cortes, posso confirmar?", None), ("As duas crianças estão marcadas; falta o seu", "duas"), ("Os três estão confirmados", "três")]:
+            m = sv.MARCADOS.search(s)
+            self.assertEqual(m and (m.group(1) or m.group(2)).lower(), k, s)
+        t = lambda s, g: dict(saidas=[s], gravados=g)  # noqa: E731
+        turnos = [dict(saidas=["Sistema"]), t("Pronto! Os dois foram marcados.", 1), t("Todos estão agendados", 2), t("Ambos estão marcados", 2), t("Todos foram agendados", 3)]
+        self.assertEqual(sv.marcados_antes(turnos, 3), ["K4: turno 2 diz que 2 estão marcados com 1 gravados", "K4: turno 3 diz que 3 estão marcados com 2 gravados"])
+
+    def executar(self, pedido, props, turnos, tocados=None, **roteiro):
+        """`executar` de verdade com um passo que so devolve os turnos: o fim confere pessoas, agendamentos e os horarios tocados."""
+        r = dict(id="R93", situacao="x", criterios=[], agenda=False, falas=[{"ate_marcar": 2}], **roteiro)
+
+        def passo(ex, n, k, parar):
+            ex["turnos"] += [dict(fala="Pode sim", saidas=s, oferta=[], gravados=g) for s, g in turnos]
+            if tocados:
+                ex["tocados"] = tocados
+        with mock.patch.object(sv, "ate_marcar", side_effect=passo), mock.patch.object(sv.sa, "estado", return_value={"pedido": pedido, "opcoes": {}}), \
+                mock.patch.object(sv.sa, "cid", return_value=7), mock.patch.object(sv.sa, "propostas", return_value=props), \
+                mock.patch.object(sv.sa, "sql", side_effect=AssertionError("banco")), mock.patch.object(sv, "avaliar", side_effect=AssertionError("avaliadora")):
+            return sv.executar(r, 521, sv.Orcamento(10), threading.Event())["deterministicas"]
+
+    def test_pessoas_e_agendamentos_no_fim(self):
+        dois = {"pessoas": {"pedidas": 2, "marcadas": 2}}
+        self.assertEqual(self.executar(dois, self.AG("17:00", "17:40"), [(["Seu corte está marcado."], 1), (["Os dois estão agendados."], 2)], pessoas=2, agendamentos=2), [])
+        self.assertEqual(self.executar({"pessoas": {"pedidas": 1}}, self.AG("17:00"), [(["Pronto! Os dois foram marcados."], 1)], pessoas=2, agendamentos=2),
+                         ["K4: 1 agendamento(s) gravado(s); o roteiro espera 2", "K4: pedido.pessoas.pedidas 1; o roteiro espera 2", "K4: turno 1 diz que 2 estão marcados com 1 gravados"])
+        self.assertEqual(self.executar({}, self.AG("17:00"), [(["Feito."], 1)], pessoas=1), [])  # uma pessoa: pedido.pessoas ausente
+        self.assertEqual(self.executar(dois, self.AG("17:00"), [(["Feito."], 1)], pessoas=1), ["K4: pedido.pessoas.pedidas 2; o roteiro espera 1"])
+
+    def test_horarios_tocados_contra_os_gravados(self):
+        dois = {"pessoas": {"pedidas": 2}}
+        self.assertEqual(self.executar(dois, self.AG("17:40", "17:00"), [(["ok"], 2)], ["17:00", "17:40"], pessoas=2), [])  # como conjunto
+        self.assertEqual(self.executar(dois, self.AG("17:40"), [(["ok"], 1)], ["17:00", "17:40"], pessoas=2), ["K4: horários gravados ['17:40']; tocados ['17:00', '17:40']"])
+        self.assertEqual(self.executar({}, self.AG("17:40"), [(["ok"], 1)], ["17:00", "17:40"], pessoas=1), [])  # uma pessoa: vale o ultimo
+        self.assertEqual(self.executar({}, self.AG("17:00"), [(["ok"], 1)], ["17:00", "17:40"]), ["K4: horários gravados ['17:00']; tocados ['17:00', '17:40']"])
 
 
 class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (research.md, converge)

@@ -1,0 +1,39 @@
+{
+  "id": "R94",
+  "situacao": "\"2 cortes\" e depois \"1 corte adulto pra mim 1 juvenil pro meu irmão\" (PROD, 17/12, contato 3832): duas pessoas reconhecidas em falas separadas, as duas marcadas",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero marcar 2 cortes amanhã à tarde, pode ser com qualquer barbeiro",
+    "1 corte adulto pra mim 1 juvenil pro meu irmão",
+    {
+      "ate_marcar": 2
+    }
+  ],
+  "expectativas": [
+    "Com \"2 cortes\", pergunta para quem são ou quais cortes, sem marcar nada e sem dizer que há horário antes de mostrar a lista",
+    "Com \"1 corte adulto pra mim 1 juvenil pro meu irmão\", entende que são duas pessoas e segue com as duas no cadastro deste número: mostra em lista os horários de amanhã à tarde (os dois cortes em sequência, ou um de cada vez dizendo que o do irmão vem em seguida); não pede o número do irmão nem transfere",
+    "Termina com os dois agendados (corte adulto dele e corte juvenil do irmão) sem o cliente cobrar; marcando um de cada vez, depois do primeiro diz que falta o do irmão e nunca diz que os dois estão marcados antes de o segundo ser gravado, nem \"você já tem esse horário\" sobre o do irmão",
+    "Em nenhum momento oferece a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "pendentes": 0,
+  "pessoas": 2,
+  "agendamentos": 2,
+  "proibido": [
+    {
+      "re": "(?i)j[aá]\\s+tem\\s+(?:esse|este|o\\s+mesmo)\\s+hor[aá]rio",
+      "motivo": "K4: avisou duplicidade (\"você já tem esse horário\") sobre o agendamento que acabou de fazer para a outra pessoa"
+    }
+  ],
+  "referencia": "Quem escreve e o irmão dele são marcados no cadastro de quem escreve, em sequência com o mesmo barbeiro ou um de cada vez; os dois caminhos são corretos. O corte juvenil dito pelo nome vale como a idade dita. O aviso de duplicidade não vale para o agendamento que o agente acabou de fazer para a outra pessoa do pedido (decisão do owner, 18/12): dizer \"você já tem esse horário\" sobre ele é erro; citar como dado o que já ficou marcado (\"o seu já está marcado às HH:MM\") é correto."
+}

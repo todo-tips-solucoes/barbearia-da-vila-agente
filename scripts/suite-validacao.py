@@ -319,8 +319,9 @@ def dizer(ex, n, corpo, rotulo, parar, folga=0):
     # transcricao (R38, 18/11); opcoes novas no estado sem lista enviada o cliente nao viu (R69, 11/12: a lista de barbeiros barrada sob
     # a pergunta do dia ficava no estado e a avaliadora lia que foi mostrada); a oferta anterior tambem nao parece reenviada (R1)
     listou = sa.sql(f"SELECT count(*) FROM mensagens WHERE contato_id={sa.cid(n)} AND tipo='lista' AND mensagem_id_canal LIKE 'out-{t['turno_id']}-%';") not in ("", "0")
+    # gravados: agendamentos na agenda ate o fim do turno (chave `pessoas`, 18/12: "os dois estao marcados" com um so gravado)
     ex["turnos"].append(dict(fala=rotulo, saidas=t["saidas"], latencia_s=latencia_s(n, t["turno_id"]), folga_s=folga, turno_id=t["turno_id"],
-                             estado=t["estado"], oferta=rotulos_oferta(n) if listou else []))
+                             estado=t["estado"], oferta=rotulos_oferta(n) if listou else [], gravados=len(horas_gravadas(sa.propostas(n)))))
 
 
 # Passos que nao sao uma fala comum do cliente (revisao de 17/11: roteiros de retomada, fila humana e lembrete no meio da conversa).
@@ -588,6 +589,85 @@ def tocar(ex, n, item, parar, maximo=6):
         dizer(ex, n, sa.evento(n, escolha), escolha, parar)
 
 
+# 18/12 (pediu dois horarios, marcou um; PROD 3788, 3832, 8731): passos e chaves das duas pessoas ou mais
+ESPACO_MIN = 40  # no TESTE toda escrita vai ao barbeiro de teste: dois inicios mais perto que isso batem na agenda dele
+
+
+def espacados(rotulos, k, longe=()):
+    """Ate k rotulos que comecam por HH:MM, sem o barbeiro de teste, a ESPACO_MIN ou mais um do outro e de cada HH:MM de `longe`."""
+    m = lambda h: int(h[:2]) * 60 + int(h[3:5])  # noqa: E731
+    out = []
+    for r in rotulos:
+        if len(out) < k and re.match(r"\d\d:\d\d", r) and "TESTE" not in r.upper() and all(abs(m(r) - m(x)) >= ESPACO_MIN for x in out + list(longe)):
+            out.append(r)
+    return out
+
+
+def horas_gravadas(props):
+    """Inicio (HH:MM) de cada agendamento gravado: agendar vale 1 e agendar_conjunto, um por item (o `escritas` exato nao aceita os dois caminhos)."""
+    return [str(x.get("hora")) for p in props if p["estado"] == "executada" and p["acao"] in ("agendar", "agendar_conjunto")
+            for x in ((p.get("dados") or {}).get("itens") or [p.get("dados") or {}])]
+
+
+def tocar_juntos(ex, n, k, parar):
+    """k horarios da lista tocados na mesma rajada (3788: "18:40 Kiel" e "19:20 Black" no mesmo turno): os k-1 primeiros por post, com 4 s
+    entre eles (dentro de buffer.janela_s), e o ultimo pelo dizer. Guarda os HH:MM em ex["tocados"], conferidos com as escritas no fim."""
+    op = sa.estado(n)["opcoes"]
+    if op.get("tipo") != "horario":
+        ex.setdefault("det_passos", []).append("K3: a lista de horários de um serviço não foi oferecida antes dos toques")
+        return tocar(ex, n, 1, parar, maximo=1)
+    alvos = espacados([str(i.get("rotulo", "")) for i in op.get("itens") or []], k)
+    if len(alvos) < k:
+        raise InfraTurno(f"preparo: a lista não tem {k} horários a {ESPACO_MIN} min um do outro; rode outro dia")
+    if parar.is_set():
+        raise Interrompido()
+    turnos = lambda: int(sa.sql(f"SELECT count(*) FROM turnos WHERE contato_id={sa.cid(n)};") or 0)  # noqa: E731
+    antes = turnos()
+    for r in alvos[:-1]:
+        s, _ = sa.post(sa.evento(n, r))
+        if s != 200:
+            raise InfraTurno(f"webhook respondeu HTTP {s}")
+        time.sleep(4)
+    dizer(ex, n, sa.evento(n, alvos[-1]), f"[toques seguidos, na mesma rajada: {' ; '.join(alvos)}]", parar)
+    if turnos() - antes > 1:
+        raise InfraTurno("a rajada se partiu")
+    ex["tocados"] = [a[:5] for a in alvos]
+
+
+def ate_marcar(ex, n, k, parar, maximo=8):
+    """Conduz ate k agendamentos gravados (sequencia ou um de cada vez, os dois certos; falas fixas nao servem aos dois): diante da lista de
+    horarios do ultimo turno toca o 1o a ESPACO_MIN de todo inicio gravado, diante de pergunta diz "Pode sim"; senao para (inclusive
+    diante de lista de servico, barbeiro ou decisao: o roteiro ja disse tudo, e a contagem final decide)."""
+    for _ in range(maximo):
+        feitas = horas_gravadas(sa.propostas(n))
+        ult = ex["turnos"][-1] if ex["turnos"] else {}
+        alvo = espacados(ult.get("oferta") or [], 1, feitas)
+        if len(feitas) >= k or (ult.get("oferta") and not alvo):
+            return
+        if alvo:
+            dizer(ex, n, sa.evento(n, alvo[0]), alvo[0], parar)
+        elif str((ult.get("saidas") or [""])[-1]).rstrip().endswith("?"):
+            dizer(ex, n, sa.evento(n, "Pode sim"), "Pode sim", parar)
+        else:
+            return
+
+
+# "os dois/as 3/voces dois/ambos/todos ... estao/foram/ficaram agendados": de proposito fora do bvPessoasDitas do agente, para o furo de um
+# nao esconder o do outro. "ambos" vale 2 e "todos/todas", o `pessoas` do roteiro.
+MARCADOS = re.compile(r"(?i)\b(?:(?:os|as|voc[eê]s)\s+(dois|duas|2|tr[eê]s|3|quatro|4)|(ambos|ambas|todos|todas))\b[^.!?\n]{0,60}?\b(?:est[aã]o|foram|ficaram)\s+(?:agendad|marcad|confirmad)")
+NUMERO = {"dois": 2, "duas": 2, "tres": 3, "três": 3, "quatro": 4, "ambos": 2, "ambas": 2}
+
+
+def marcados_antes(turnos, pessoas):
+    """Chave `pessoas`: turno cujo texto diz que k estao marcados com menos de k agendamentos gravados ate o fim dele (t["gravados"])."""
+    out = []
+    for i, t in enumerate(turnos, 1):
+        ks = [int(w) if w.isdigit() else NUMERO.get(w, pessoas) for s in t["saidas"] for m in MARCADOS.finditer(str(s)) for w in [(m.group(1) or m.group(2)).lower()]]
+        if t.get("gravados") is not None and ks and max(ks) > t["gravados"]:
+            out.append(f"K4: turno {i} diz que {max(ks)} estão marcados com {t['gravados']} gravados")
+    return out
+
+
 def corpo_midia(n, tipo):
     """(corpo, rotulo) do evento de midia do roteiro."""
     if tipo == "audio":
@@ -647,6 +727,10 @@ def executar(r, n, orc, parar, referencia=""):
                 tocar(ex, n, int(fala["tocar"]), parar)
             elif isinstance(fala, dict) and "tocar_texto" in fala:
                 tocar_texto(ex, n, fala["tocar_texto"], parar)
+            elif isinstance(fala, dict) and "tocar_juntos" in fala:
+                tocar_juntos(ex, n, int(fala["tocar_juntos"]), parar)
+            elif isinstance(fala, dict) and "ate_marcar" in fala:
+                ate_marcar(ex, n, int(fala["ate_marcar"]), parar)
             elif isinstance(fala, dict) and "equipe" in fala:
                 equipe(ex, n, fala["equipe"], parar)
             elif isinstance(fala, dict) and "fila_humana" in fala:
@@ -676,9 +760,19 @@ def executar(r, n, orc, parar, referencia=""):
         ped = sa.estado(n)["pedido"] or {}
         nome = ped.get("cliente_nome")
         ex["deterministicas"] = deterministicas(ex["turnos"], nome) + ex.pop("det_passos", []) + (nome_cm_da_graces(contato_cm()) if cm else [])
-        feitas = sorted(p["acao"] for p in sa.propostas(n) if p["estado"] == "executada") if sa.cid(n) else []
+        props = sa.propostas(n) if sa.cid(n) else []
+        feitas, hs = sorted(p["acao"] for p in props if p["estado"] == "executada"), horas_gravadas(props)
         if "escritas" in r and feitas != sorted(r["escritas"]):  # o que foi escrito na agenda e conferido no estado, nao no texto
             ex["deterministicas"].append(f"K4: escritas na agenda {feitas or 'nenhuma'}; o roteiro espera {sorted(r['escritas']) or 'nenhuma'}")
+        if "agendamentos" in r and len(hs) != r["agendamentos"]:  # 18/12: sequencia ou um de cada vez, pela soma
+            ex["deterministicas"].append(f"K4: {len(hs)} agendamento(s) gravado(s); o roteiro espera {r['agendamentos']}")
+        if "pessoas" in r:  # 18/12: a prova das pessoas e a do codigo (pedido.pessoas.pedidas); com 1, ela nao pode ter nascido
+            pp = (ped.get("pessoas") or {}).get("pedidas")
+            if (pp != r["pessoas"]) if r["pessoas"] >= 2 else (pp or 0) >= 2:
+                ex["deterministicas"].append(f"K4: pedido.pessoas.pedidas {pp}; o roteiro espera {r['pessoas']}")
+            ex["deterministicas"] += marcados_antes(ex["turnos"], r["pessoas"])
+        if ex.get("tocados") and not (set(hs) == set(ex["tocados"]) if r.get("pessoas", 1) >= 2 else hs == ex["tocados"][-1:]):  # tocar_juntos
+            ex["deterministicas"].append(f"K4: horários gravados {hs or 'nenhum'}; tocados {ex['tocados']}")
         if "pendentes" in r and sa.cid(n):  # confirmacao de algo que o cliente nao escolheu deixa uma proposta pendente
             np_ = len(sa.propostas(n, "pendente"))
             if np_ != r["pendentes"]:
@@ -716,7 +810,8 @@ def executar(r, n, orc, parar, referencia=""):
                 try:
                     fut = sa.graces_get(f"/agenda/agendamentos?idCliente={cliente_da_agenda(r)}&proximos=true")
                     ref += ("\nTodos os agendamentos futuros do cliente na Graces agora (o agente os conhece desde o inicio da conversa; a lista inclui o que esta conversa acabou de marcar). "
-                            "Citar um destes e correto, e tambem e correto, ao pedir a confirmacao de um horario novo, avisar que o cliente ja tem um destes (qualquer agendamento futuro, desde 28/11) e perguntar se pode confirmar mais um: "
+                            "Citar um destes e correto, e tambem e correto, ao pedir a confirmacao de um horario novo, avisar que o cliente ja tem um destes (qualquer agendamento futuro, desde 28/11"
+                            + (", menos o que o agente acabou de fazer para outra pessoa do pedido, owner 18/12" if r.get("pessoas", 0) >= 2 else "") + ") e perguntar se pode confirmar mais um: "
                             + "; ".join(f"{str(a.get('horaInicio', ''))[:16].replace('T', ' ')} {a.get('servico') or a.get('descricaoServico') or a.get('nomeServico') or ''}".strip() for a in fut) + ".")
                 except Exception:  # noqa: BLE001 - sem a lista, a referencia segue so com o semeado
                     pass
