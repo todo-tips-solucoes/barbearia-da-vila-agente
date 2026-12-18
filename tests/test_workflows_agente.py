@@ -1293,7 +1293,7 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
         self.assertIn("const simSolto = rec.sessaoNova && !bvLojaFalouPrimeiro(ctx, convite, bvMRecusa(ctx.pedido, Date.now(), {{BV:conversa.janela_recencia_min}}));", p)
         self.assertIn("+ (sinais.corrida ? '' : (sinais.laco_ativo ? bvLaco(hist, rec.opcoes) : bvPerguntaAberta(simSolto ? ctx.historico : hist, fala, Date.now(), simSolto, ctx.pendente)))", p)
         # 04/12: com a prova do toque, a linha do toque unico; D1 (18/12): com duas pessoas por marcar, todos os horarios tocados valem
-        self.assertIn("const faltam = (Number((pedT.pessoas || {}).pedidas) || 0) - (Number((pedT.pessoas || {}).marcadas) || 0);\nconst toque = bvEscolhaNaLista(itens, rec.opcoes, direto, hist, faltam);", p)
+        self.assertIn("const faltam = !pedT.idCliente ? 0 : (Number((pedT.pessoas || {}).pedidas) || 0) - (Number((pedT.pessoas || {}).marcadas) || 0);\nconst toque = bvEscolhaNaLista(itens, rec.opcoes, direto, hist, faltam);", p)
         # o toque com id poupa so a terceira vez; na quarta transfere (07/12: o toque num titulo repetido nao poupa)
         self.assertIn("const sinais = bvSinaisTurno({ itens, hist, opcoes: rec.opcoes, fala: falaBarreira, retorno });\nconst poupa = sinais.poupa;", p)
         self.assertIn("+ bvContextoOferta(rec.opcoes) + (toque ? toque.linha : '');", p)

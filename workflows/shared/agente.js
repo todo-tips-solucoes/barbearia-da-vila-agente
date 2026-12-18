@@ -575,7 +575,9 @@ function bvTextoFaltam(p, modelo) {
 // saiu com a cobranca do cliente). No Compor: marcadas subiu neste turno (p: pedido.pessoas depois do turno; antes: as marcadas de antes)
 // e nenhuma mensagem fala da proxima pessoa: acrescenta textos.pessoas_faltam (bvTextoFaltam sem os resumos). Quem chama poupa o turno
 // com resumo ou lista nova (ja fala dela) e o texto ja trocado pelo que falta. shortcut: a fala da pessoa e uma lista de palavras.
-const BV_FALA_FALTA = /(?:^|[^a-z])(?:falt[ao]m?|outr[ao]s?|segund[ao]|terceir[ao]|proxim[ao]|tambem|pai|mae|filh[oa]s?|irma[os]?|amig[oa]s?|esposa|marido|namorad[oa]|criancas?|del[ea])(?:$|[^a-z])/;
+// "outro", "próximo" e "também" so contam junto de pessoa ou corte: os fechos "qualquer outra coisa", "até a próxima" e "também te mando
+// um lembrete" calavam a barreira (revisao 18/12); "segunda-feira" nao e a segunda pessoa
+const BV_FALA_FALTA = /(?:^|[^a-z])(?:falt[ao]m?|segund[ao](?![\s-]*feira)|terceir[ao]|pai|mae|filh[oa]s?|irma[os]?|amig[oa]s?|esposa|marido|namorad[oa]|criancas?|del[ea]|(?:outr[ao]|proxim[ao])\s+(?:pessoa|corte|crianca|agendamento))(?:$|[^a-z])/;
 function bvFaltaCalada(saida, p, antes, modelo, cfg) {
   const ms = Array.isArray(saida) ? saida : [], m = p && typeof p === 'object' ? Number(p.marcadas) || 0 : 0;
   const t = m > (Number(antes) || 0) && !ms.some((x) => BV_FALA_FALTA.test(bvNormalizarDescricao(String(x.texto || '')).toLowerCase())) ? bvTextoFaltam({ pedidas: p.pedidas, marcadas: m }, modelo) : '';
@@ -978,7 +980,8 @@ function bvEscolhaNaLista(itens, opcoes, direto = '', hist = [], faltam = 0) {
   if (!vale) return { linha: '' };
   const tocados = [...new Map(ts.filter((x) => x.o).map((x) => [String(x.o.id), x.o])).values()], nome = (o) => `"${bvNeutralizar(String(o.rotulo))}" (id ${o.id})`;
   const e = (xs) => xs.join(', ').replace(/, (?=[^,]*$)/, ' e ');
-  if (Number(faltam) >= 2 && opcoes.tipo === 'horario') {
+  // lista de remarcacao (`rec`) segue com reagendar; mais tocados que pessoas, a ultima vale e o modelo pergunta (revisao 18/12)
+  if (Number(faltam) >= 2 && opcoes.tipo === 'horario' && tocados.length <= Number(faltam) && !tocados.some((o) => (o.valor || {}).rec)) {
     return { linha: `\nO cliente tocou em mais de um horário da lista neste turno (dado): ${e(tocados.map(nome))}. O pedido tem ${Number(faltam)} pessoas por marcar: todos valem, um agendamento de cada vez. Chame agendar com id_opcao_horario ${tocados[0].id} neste turno, sem buscar de novo; mande o resumo, diga que ${tocados.length > 2 ? 'os outros horários ficam para as próximas pessoas' : 'o outro horário fica para a próxima pessoa'} e pergunte só se pode confirmar este. Depois do sim, a ferramenta diz qual é o próximo.` };
   }
   const outros = e(tocados.filter((o) => o !== ult.o).map(nome));
@@ -1196,6 +1199,9 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
     escolha: !corrida && ts.length && ['horario', 'sequencia'].includes(opcoes.tipo) && opcoes.em ? `${ts[ts.length - 1].o.id}@${opcoes.em}` : null,
     // D1 (18/12): todos os tocados no turno, na ordem, so quando sao mais de um (a ferramenta guarda os outros para as proximas pessoas)
     ...(!corrida && ids.length > 1 && ['horario', 'sequencia'].includes(opcoes.tipo) && opcoes.em ? { toques: ids.map((id) => `${id}@${opcoes.em}`) } : {}),
+    // item de sequencia tocado por ultimo no turno, sem dado novo na fala: o bv-graces nao busca de novo (ja_tocou; 994 e 3788, 18/12)
+    ...(!corrida && ts.length && ts[ts.length - 1].k === itens.length - 1 && opcoes.tipo === 'sequencia' && opcoes.em && !bvDadoNovo(fala, opcoes, hist, chegadas.length ? Math.max(...chegadas) : NaN)
+      ? { escolha_seq: `${ts[ts.length - 1].o.id}@${opcoes.em}` } : {}),
     idade_dita: bvIdadeDita(hist, fala),
     falas: bvFalasSessao(hist, fala),
   };

@@ -1058,6 +1058,11 @@ console.log('agente.test.js retomada longa ok');
     assert.match(d1(itens, faltam, o), /vale a última/, JSON.stringify([faltam, o.tipo])); // 1 pessoa so, sem pedido ou lista de sequencia: a ultima
   }
   assert.deepEqual([d1(it('18:40 Black'), 2), d1(it('18:40 Black', 'ops, é o das 18:00'), 2)], ['', '']); // um toque, ou fala depois: como antes
+  // revisao 18/12: mais tocados que pessoas, ou lista de remarcacao (`rec`, que vai a reagendar): vale a ultima e o modelo pergunta
+  assert.match(d1(it('18:00 Black', '18:40 Black', '19:20 Black'), 2), /vale a última, "19:20 Black" \(id 3\).*também "18:00 Black" \(id 1\) e "18:40 Black" \(id 2\), e para quem/);
+  const ofRec = { tipo: 'horario', itens: of().itens.map((x) => ({ ...x, valor: { rec: { idAgenda: 'a1' } } })) };
+  assert.match(d1(it('18:40 Black', '19:20 Black'), 2, ofRec), /vale a última/);
+  assert.doesNotMatch(d1(it('18:40 Black', '19:20 Black'), 2, ofRec), /Chame agendar/);
   // um toque so, ou o mesmo item duas vezes: escolheu, sem linha a mais (a "Ultima oferta" ja leva os ids)
   assert.deepEqual([linha(it('18:40 Black'), of()), linha(it('18:40 Black', '18:40 black '), of())], ['', '']);
   // caixa, acento e pontuacao em volta do titulo nao impedem o toque
@@ -1495,6 +1500,13 @@ console.log('agente.test.js retomada longa ok');
   for (const [itens, o] of [[toque('14:00', '2026-12-07T15:11:00.000Z'), ofT], [dois2, { ...ofT, em: undefined }], [dois2, { ...ofT, tipo: 'servico' }], [[...toque('14:00', '2026-12-07T15:10:10.000Z'), ...toque('19:20 Black', '2026-12-07T15:10:11.000Z')], ofT]]) {
     assert.equal(sinais({ itens, hist: hLista, opcoes: o, fala: 'x' }).toques, undefined); // um toque, sem carimbo, outro tipo ou corrida
   }
+  // escolha_seq (revisao 18/12): item de sequencia tocado por ultimo no turno e sem dado novo na fala; o bv-graces nao busca de novo
+  const ofSq = { tipo: 'sequencia', em: ofH.em, itens: [{ id: '1', rotulo: '18:00 Kiel', valor: { data: '2026-12-07' } }, { id: '2', rotulo: '18:40 Kiel', valor: { data: '2026-12-07' } }] };
+  const sq = (...cs) => { const its = cs.flatMap((c, k) => toque(c, `2026-12-07T15:11:0${k}.000Z`)); return sinais({ itens: its, hist: hLista, opcoes: ofSq, fala: cs.join(' ') }).escolha_seq; };
+  assert.deepEqual([sq('18:00 Kiel'), sq('pode ser esse', '18:00 Kiel')], [`1@${ofH.em}`, `1@${ofH.em}`]);
+  for (const cs of [['18:00 Kiel', 'ah não, tem amanhã com o Black?'], ['18:00 Kiel', 'ou melhor, mais tarde, depois das 20'], ['18:00 Kiel', 'só o cabelo'], ['amanhã', '18:00 Kiel'], ['mais tarde', '18:00 Kiel']])
+    assert.equal(sq(...cs), undefined, JSON.stringify(cs)); // o toque nao e o ultimo, ou a fala traz dia ou periodo novo: a busca segue
+  assert.equal(sinais({ itens: toque('18:00 Kiel', '2026-12-07T15:11:00.000Z'), hist: hLista, opcoes: { ...ofSq, tipo: 'horario' }, fala: '18:00 Kiel' }).escolha_seq, undefined); // so sequencia
   assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null, escolha: null, idade_dita: false, falas: [] });
   // falas (G-a, 16/12): um texto por turno do cliente na sessao (as mensagens seguidas juntas), o atual por ultimo; imagem descrita e
   // fala da equipe nao entram, e a marca do audio sai. O bv-graces conta as pessoas sobre elas (bvgPessoas)
@@ -1756,6 +1768,10 @@ console.log('agente.test.js o primeiro como escolha ok');
   // o modelo ja falou da pessoa que falta: nada muda
   for (const t of ['Marquei o seu às 18:40. Agora falta o do seu pai: qual serviço ele vai fazer?', 'Pronto, o primeiro está marcado. Vamos ver o da segunda pessoa?', 'Feito! E para o outro corte, qual serviço?', 'Agora o seu pai: corte adulto às 19:20 com o Black, pode ser?'])
     assert.equal(a.bvFaltaCalada(msg(t), P3788, 0, M, cfg1).length, 1, t);
+  // revisao 18/12: os fechos comuns do modelo nao falam da pessoa que falta, nem o dia "segunda-feira": o texto fixo vai junto
+  for (const t of ['Prontinho! Seu corte com o Kiel ficou marcado para hoje às 18:40. Qualquer outra coisa, é só chamar!', 'Pronto, seu corte está agendado para hoje às 18:40 com o Kiel. Até a próxima!',
+    'Pronto, seu corte está agendado. Também te mando um lembrete antes.', 'Pronto! Agendado com o Kiel às 18:40. Se precisar de outro horário é só falar.', 'Pronto! Seu corte ficou para segunda-feira, 21/12, às 18:40.'])
+    assert.equal(a.bvFaltaCalada(msg(t), P3788, 0, M, cfg1).length, 2, t);
   // sem escrita neste turno, ou ninguem faltando: nada muda
   for (const [p, antes] of [[P3788, 1], [{ ...P3788, marcadas: 2 }, 1], [null, 0], [{ pedidas: 0, marcadas: 1 }, 0]]) assert.equal(a.bvFaltaCalada(msg('Marquei.'), p, antes, M, cfg1).length, 1, JSON.stringify([p, antes]));
   // no limite de mensagens, vai no fim da ultima
