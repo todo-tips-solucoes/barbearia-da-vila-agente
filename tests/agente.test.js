@@ -68,6 +68,9 @@ assert.deepEqual(a.bvFrases('Fale com contato@loja.com.br. Ou no site loja.com.b
 // suite-validacao: loja da config no prompt (K4), contato da loja em vez de prometer humano, convite apos duvida (K5), saudacao (K1).
 const pl = a.bvPrompt({ ...cfg, loja: { endereco: 'Rua X, 1', contatos: '(11) 0000-0000' } });
 assert.ok(pl.includes('Rua X, 1') && pl.includes('(11) 0000-0000') && /funcionamento/.test(pl) && /convite leve/.test(pl) && /motivo pediu_pessoa/.test(pl) && /cumprimente/.test(pl));
+// owner, 17/12: o horario da loja nao limita a marcacao (barbeiro abre antes ou depois); a busca de outros dias nao pula dia fechado
+assert.ok(p.includes('Horário de funcionamento: use a ferramenta funcionamento. Esse é o horário da loja e não limita a marcação, porque um barbeiro pode abrir a agenda antes ou depois dele: nunca o use para recusar ou cortar um dia ou hora pedidos; a busca segue as regras de horarios_livres abaixo, e o que ela devolver é oferecido e marcado como os outros, sem comentar a diferença. Se o cliente estranhar um horário oferecido fora dele, diga que nesse dia o barbeiro abriu a agenda mais cedo ou mais tarde que o horário da loja, conforme o caso, e que o horário pode ser marcado.'));
+assert.ok(p.includes('se ela não disser como, os próximos dias, uma chamada por dia') && !p.includes('dias de funcionamento'));
 // owner, 2026-10-28: pergunta o horario antes de listar; hora aproximada vai em hora=HH:mm
 assert.ok(/Qual horário fica melhor pra você\?/.test(p) && /hora=HH:mm/.test(p) && /tanto faz/.test(p) && /ainda não buscou horários/.test(p));
 assert.ok(/não informado/.test(p)); // sem loja na config nao inventa endereco

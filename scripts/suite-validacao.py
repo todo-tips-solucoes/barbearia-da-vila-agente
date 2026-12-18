@@ -964,7 +964,8 @@ def referencia_graces(get=None):
     partes.append("Cliente sem cadastro (roteiros sem agenda, contato simulado): duvidas e horarios livres saem sem cadastro; o cadastro (nome completo, data de nascimento e como conheceu) so e pedido na hora de marcar um horario (quem pede um barbeiro que so a equipe agenda e transferido sem cadastro, a equipe cadastra; quem diz que ja e cliente segue a regra do numero do cadastro antes); o cadastro no TESTE nao vai a Graces")
     # owner, 16/12: o horario da loja e o fixo da config, nao o da Graces; para marcar vale a grade de horarios-livres
     partes.append("Funcionamento da loja (fixo; 1 = segunda ... 7 = domingo, [abre, fecha]; os horarios para marcar sao os da grade da Graces): "
-                  + json.dumps(sa.CFG["handoff"]["funcionamento"], ensure_ascii=False))
+                  + json.dumps(sa.CFG["handoff"]["funcionamento"], ensure_ascii=False)
+                  + "; um barbeiro pode abrir a agenda antes ou depois desse horário (owner, 17/12): oferecer esse horário ou dizer isso ao cliente não é invenção")
     partes.append("A lista de servicos vem com os mais pedidos primeiro (config, medido na agenda): " + ", ".join(sa.CFG["graces"].get("servicos_destaque", [])) + ". Dizer que sao os mais pedidos e correto.")
     partes.append("Loja: " + json.dumps(sa.CFG["loja"], ensure_ascii=False))
     return "\n".join(partes)[:8000]
