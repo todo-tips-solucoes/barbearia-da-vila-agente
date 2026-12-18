@@ -5767,6 +5767,17 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.equal(etapa(busca({ id_opcoes_servicos: ['s2', 's1', 's1'] })), 'enc_prof');
   assert.equal(etapa(busca({ sinais: sinais([...FALAS, 'Então pode ser em horários diferentes mas começando às 19?']) })), 'enc_prof');
   assert.equal(etapa(busca()), 'dif_prof');
+  // R99 (TESTE 18/12, 2 de 3): com a sequencia dos 2 servicos oferecida, o "juntos" e o modelo buscando um servico so -> a lista simultanea
+  const sq = rodar(busca({ sinais: sinais(FALAS.slice(0, 3)) })).f.efeitos, c99 = { pedido: { ...ped, ...sq.pedido }, opcoes: sq.opcoes };
+  assert.deepEqual([sq.opcoes.tipo, sq.pedido.servicos.map((z) => z.nome)], ['sequencia', ['corte com maquina', 'corte adulto']]);
+  const um = (falas, data = '2026-12-18') => g.bvGPlano(entS({ operacao: 'horarios_livres', data, hora: '19:00', id_opcao_servico: 's2', sinais: sinais(falas) }), c99, cS);
+  x = rodar(um(FALAS));
+  assert.deepEqual([x.f.resultado.simultaneo, x.f.efeitos.opcoes.itens.map((y) => y.rotulo)], [true, ['18:00 Kiel e Black', '18:40 Kiel e Black', '20:00 Black e Rodrigo']]);
+  // sem o juntos, em outro dia ou com a chave desligada, um servico segue um servico
+  for (const p of [um(FALAS.slice(0, 3)), um(FALAS, '2026-12-19'), g.bvGPlano(entS({ operacao: 'horarios_livres', data: '2026-12-18', hora: '19:00', id_opcao_servico: 's2', sinais: sinais() }, { ...cS, simultaneo: false }), { pedido: { ...c99.pedido, juntos_avisado: true }, opcoes: c99.opcoes }, { ...cS, simultaneo: false })]) {
+    assert.ok(p.reqs && !p.st.meta.enc && !p.st.meta.juntos, JSON.stringify(p.st && p.st.meta));
+    assert.deepEqual([...new Set(p.reqs.map((q) => q.qs && q.qs.idServico).filter(Boolean))], [MAQ]); // so o servico da chamada
+  }
   // chave desligada (PROD ate a sonda D18): uma vez por sessao, nada e buscado e o modelo diz a verdade; depois, a sequencia de hoje
   const cOff = { ...cS, simultaneo: false };
   const off = busca({}, ped, cOff).final;

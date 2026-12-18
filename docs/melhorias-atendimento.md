@@ -2618,6 +2618,7 @@ No 3788 o cliente pediu os dois cortes "com dois diferentes, mas ao mesmo tempo"
   - Só vale com 2 ou 3 serviços e não mais serviços que pessoas (`bvgPedidas`, a mesma conta da cobrança, com `bvgPessoasSessao`): cabelo e barba de uma pessoa só seguem em sequência. Até 3 pessoas (D3-f).
 - **Busca.** Reusa o modo de barbeiros diferentes (`bvgDifProf`, `bvgDifGrade`), com o mesmo início para todos (`bvgCasaJuntos`, com volta atrás).
   - Passa pelas barreiras da sequência: Jayme e o barbeiro de teste nunca são consultados, o cliente do barbeiro que só a equipe agenda vai para a equipe, idade e barbeiro listado.
+  - Medição no TESTE (R99, 18/12: 2 de 3 reprovadas): depois da sequência oferecida, o modelo buscava com o "juntos" um serviço só, e o pai ficava de fora. Agora o código decide: com o "juntos", um serviço que está entre os da sequência oferecida no mesmo dia (`pedido.servicos`, cabendo nas pessoas) busca todos ao mesmo tempo.
   - O escolhido e o de costume da faixa de cada serviço (adulto e criança separados, 17/12) vêm antes da fila da vez e não são `indicado`.
   - Item da lista: "18:40 Kiel e Black" (`bvgRotuloBarbeiros`; longo, só os primeiros nomes, depois "Kiel+Black+Pedro", depois "3 barbeiros"). `modo_encadeamento` `simultaneo`.
   - Hora, período e "a partir de" valem como na sequência. Nenhum início no dia: "Outro dia / Agendar separado" em lista.
