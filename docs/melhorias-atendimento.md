@@ -2542,6 +2542,7 @@ A equipe disse que o agente não considerava os últimos 5 cortes para indicar o
 - **Medido offline** (472 históricos reais): `servicos` sem barbeiro caiu de 47 para 1, e "2ª vez" sem nada de 16 para 0.
 - **Efeito conservador aceito:** com as crianças do cadastro na equipe, citar uma criança leva a sessão para a equipe. "Aqui é o Neto" pode cair nisso; fica para medir em PROD.
 - **"Outro dia com" o de costume (D5, owner 17/12):** quando o de costume não tem horário no período, a lista dos outros barbeiros termina com o item "Outro dia com X". Ele só aparece na busca de um serviço e nunca na remarcação. O toque busca os próximos dias só com ele, pelo mesmo caminho do "Outro dia com ele". O item nunca vira agendamento: `bvgResolver` o recusa como horário e ele não vale como toque. Em sequência, só a orientação ao modelo muda.
+- **Suíte sem cópia da regra:** a referência da avaliadora sai do próprio `graces.js`, rodado por node (`costume_do_agente`), e um teste impede a cópia em Python de voltar. Roteiros novos: R84 a R92, com a chave determinística `proibido`.
 - **Deploy:** sem migração e sem chave nova. O `bv-graces` sobe antes do `entregar-rajada`, e a volta atrás é na ordem inversa. Fica uma janela de até 120 min em sessões vivas.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
