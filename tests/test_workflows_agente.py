@@ -1547,8 +1547,8 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         self.assertEqual([c["graces"]["confirma_ate_dias"] for c in self.cfgs.values()], [3, 3])
         self.assertEqual(ler("workflows/shared/config.js").count("confirmaAteDias: {{BV:graces.confirma_ate_dias}},"), 1)
         self.assertEqual(ler("workflows/shared/graces.js").count("cfg.confirmaAteDias"), 1)
-        # "ao mesmo tempo" (D3, owner 18/12): ligado no TESTE, desligado em PROD ate o owner ligar; lido num lugar so (config.js)
-        self.assertEqual([c["graces"]["simultaneo"] for c in self.cfgs.values()], [True, False])
+        # "ao mesmo tempo" (D3, owner 18/12): ligado no TESTE e em PROD (owner ligou depois da sonda com o Pedro); lido num lugar so
+        self.assertEqual([c["graces"]["simultaneo"] for c in self.cfgs.values()], [True, True])
         self.assertEqual(ler("workflows/shared/config.js").count("simultaneo: '{{BV:graces.simultaneo}}' === 'True',"), 1)
         # "Outro dia com ele" busca os proximos dias (owner, 10/12): a chave vem da config, lida num lugar so (config.js -> bvgDiasAdiante)
         self.assertEqual([c["graces"]["outro_dia_dias"] for c in self.cfgs.values()], [6, 6])
