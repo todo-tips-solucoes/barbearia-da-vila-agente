@@ -4521,6 +4521,11 @@ console.log('graces.test.js segunda analise ok');
       // revisao 18/12: o "sim" so prova logo depois da fala do numero (a resposta a "para você e mais alguém?"); vale o ultimo numero dito
       [['Oi, tudo bem? Queria marcar dois cortes amanhã às 17', 'Sim, para o meu pai'], 2], [['dois cortes amanhã', 'tem com o Kiel?', 'sim pro meu pai'], 0],
       [['dois cortes pra mim e pro meu filho', 'na verdade três cortes, meu irmão vai junto'], 3],
+      // revisao 18/12 (2a): o "sim" tem de citar a pessoa e a fala do numero nao; um "sim" a outra pergunta nao prova
+      [['dois horários pro meu filho', 'sim'], 0], [['quero 2 cortes pro meu filho, um hoje e outro daqui 15 dias', 'Sim, corte infantil'], 0],
+      [['me manda dois horários pra eu escolher', 'sim, pode ser hoje', 'é pro meu filho'], 0],
+      [['Queria marcar dois cortes hoje às 19', 'Isso, pro meu pai'], 2], [['Queria marcar dois cortes hoje às 19', 'Simm pro meu pai'], 2],
+      [['Queria marcar dois cortes hoje às 19', 'É sim, pro meu pai'], 2],
       // limite aceito (revisao 18/12): sem quem escreve nem o "sim", o numero com uma pessoa so nao prova; o agente pergunta
       [['duas barbas', 'pro meu irmão'], 0], [['Queria marcar dois cortes hoje às 19', 'Para o meu pai'], 0],
       // nao provam: sem outra pessoa, pacote, cancelar, remarcar, cabelo e barba de uma pessoa, "N servicos", hora, dois nomes sem numero (280)

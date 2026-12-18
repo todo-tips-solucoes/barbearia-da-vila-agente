@@ -372,9 +372,10 @@ const bvgPessoas = (t) => {
 // horarios seguidos de uma pessoa so, BVG_CABELO_E_BARBA). "São 2" com crianca ou outra pessoa na sessao tambem conta (PROD 10/12, contato
 // 3851: "Criança São 2 <nome> e <nome>"); a hora ("são 2 horas", "são 2 e meia", "são 2 da tarde") nao. Dois nomes proprios sem numero
 // (contato 280) seguem fora. Revisao (18/12): "N cortes" so prova com quem escreve ou uma 2a pessoa dita em alguma fala ("pra mim",
-// "comigo", "outro pro", "mais alguém", BVG_TITULAR_EU) ou com o "sim" logo depois da fala do numero (a resposta a "para você e mais
-// alguém?"): "dois horários pro meu filho" (dois dias dele) e "me manda dois horários pra eu escolher" sao de uma pessoa. Vale o ultimo
-// numero dito ("na verdade três cortes"). shortcut: "duas barbas" + "pro meu irmão" fica 0; o agente pergunta e a resposta prova.
+// "comigo", "outro pro", "mais alguém", BVG_TITULAR_EU) ou com o "sim" que cita a pessoa, logo depois da fala do numero que nao a
+// cita (a resposta a "para você e mais alguém?"; um "sim" a outra pergunta nao prova): "dois horários pro meu filho" (dois dias dele)
+// e "me manda dois horários pra eu escolher" sao de uma pessoa. Vale o ultimo numero dito ("na verdade três cortes").
+// shortcut: "duas barbas" + "pro meu irmão" fica 0; o agente pergunta e a resposta prova.
 const BVG_SAO_N = new RegExp(`\\bsao\\s+(${BVG_NUM}|duas)\\b(?!\\s*(?:h\\b|hs\\b|horas?\\b|e\\s+(?:meia|\\d)|[:\\d]|d[ae]\\s+(?:manha|tarde|noite)|reais|minutos?|mes(?:es)?|semanas?|dias?|anos?|vezes|hrs?))`);
 const BVG_N_SERVICO = new RegExp(`(?<!\\b(?:tenho|tem|temos|tinha|falta|faltam|resta|restam|sobram|fiz|os|as|nos|dos|esses|essas|meus|minhas|seus|ultimos|proximos)\\s+)\\b(${BVG_NUM}|duas)\\s+(cortes|barbas|horarios|agendamentos|vagas)\\b`);
 const BVG_N_NAO_NOVO = /\b(?:cancel|desmarc|remarc|reagend|pacote|plano)/;
@@ -383,7 +384,7 @@ const BVG_N_LADOS = new RegExp(`${BVG_TITULAR_EU}|\\b(?:pr[ao]|para)\\s+mim\\b|\
 const bvgPessoasSessao = (falas) => {
   const cru = (Array.isArray(falas) ? falas : []).map((f) => String(f || '').slice(0, 600)), fs = cru.map(bvgNomeNorm);
   const ms = fs.map((f) => !BVG_N_NAO_NOVO.test(f) && (BVG_N_SERVICO.exec(f) || BVG_SAO_N.exec(f))), m = ms.filter(Boolean).pop();
-  const lados = !!m && (!m[2] || fs.some((f, k) => BVG_N_LADOS.test(f) || (k > 0 && !!ms[k - 1] && /^sim\b/.test(f))));
+  const lados = !!m && (!m[2] || fs.some((f, k) => BVG_N_LADOS.test(f) || (k > 0 && !!ms[k - 1] && /^(?:(?:e\s+)?s+i+m+|isso|s)\b/.test(f) && bvgCitaOutraPessoa(cru[k]) && !bvgCitaOutraPessoa(cru[k - 1]))));
   const outra = lados && cru.some((f, k) => bvgCitaOutraPessoa(f) || BVG_MAIS_ALGUEM.test(fs[k])) && (/^(?:cortes|barbas)$/.test(m[2]) || !fs.some((f) => BVG_CABELO_E_BARBA.some((re) => re.test(f))));
   return Math.max(0, outra ? bvgNumGente(m[1]) : 0, ...cru.map(bvgPessoas));
 };
