@@ -665,7 +665,7 @@ console.log('agente.test.js retomada longa ok');
   ]) assert.match(p, re);
   for (const re of [/diga com gentileza que vai transferir/, /sugira a mais provável/, /Atraso ou imprevisto/, /celular de ninguém/]) assert.doesNotMatch(p, re);
   const sem = a.bvContextoCliente({ sem_cadastro: true }, a.bvNeutralizar);
-  assert.match(sem, /Se quem vai ser atendido é outra pessoa que já é cliente, vale a regra "Outra pessoa"/);
+  assert.match(sem, /Se quem já é cliente é outra pessoa, a que vai ser atendida \("pro meu marido, ele já é cliente"\), vale a regra "Outra pessoa": o motivo é outra_pessoa, nunca ja_cliente\. Se ele disser que ele mesmo já é cliente/); // 18/12: a outra pessoa antes do ja_cliente (R36)
   assert.doesNotMatch(sem, /atraso ou imprevisto/);
   const hum = a.bvContextoCliente({ nome: 'Rui', ultimo: { humano: 'Jayme' } }, a.bvNeutralizar);
   assert.match(hum, /chame transferir_atendimento \(a resposta é só o texto que ela devolve\); não ofereça horários/);
