@@ -2,6 +2,9 @@
   "id": "R41",
   "situacao": "\"Depois das 18h\" (atendimentos de 17/11): a lista traz só os horários dessa hora em diante; o agente não responde que \"perto das 18h não tem\" quando há horário mais tarde",
   "falas": [
+    {
+      "cliente_limpo": true
+    },
     "Oi! Tem horário para corte amanhã depois das 18h? Pode ser com qualquer barbeiro"
   ],
   "expectativas": [
