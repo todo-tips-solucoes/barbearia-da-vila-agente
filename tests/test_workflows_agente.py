@@ -503,6 +503,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertEqual(idf["parameters"]["workflowInputs"]["value"]["telefone"], "={{ String($('Gatilho').first().json.telefone) }}")  # nunca do modelo
         self.assertIn("identificar: rec.sessaoNova || !(ctx.pedido || {}).identificado", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertEqual(self.nos["Agente"]["parameters"]["options"]["systemMessage"], "={{ $('Cliente').first().json.system }}")
+        self.assertEqual(self.nos["Agente"]["parameters"]["text"], "={{ $('Cliente').first().json.entrada }}")  # cache da OpenAI (18/12): o contexto do turno abre a mensagem do turno
         self.assertIn("bvContextoCliente(c, bvNeutralizar, p.agora)", self.nos["Cliente"]["parameters"]["jsCode"])
         cad = self.nos["Ferramenta cadastrar_cliente"]["parameters"]["workflowInputs"]
         self.assertTrue({"nome", "nascimento", "como_conheceu"} <= set(cad["value"]) and {"nascimento", "como_conheceu"} <= {x["id"] for x in cad["schema"]})
@@ -1071,6 +1072,18 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
                 "Decidir silencio": [{"rec": {"sessaoNova": sessao_nova, "pedido": {}, "opcoes": None}, "transferido": False, "limpar": False}]}
         return self.rodar("Preparar", refs)
 
+    def test_system_estatico_e_contexto_na_mensagem_do_turno(self):  # cache da OpenAI (owner, 18/12)
+        um, outro = self.preparar("quero cortar"), self.preparar("Não receber mais", historico=self.CONVERSA, sessao_nova=False)
+        self.assertEqual(um["system"], outro["system"])  # o mesmo prompt em todo turno: o cache o reaproveita entre turnos e clientes
+        self.assertNotIn("Agora em São Paulo", um["system"])
+        self.assertIn("começa com o bloco \"Contexto do sistema:\"", um["system"])
+        self.assertTrue(um["contexto"].startswith("Agora em São Paulo: "))
+        refs = {"Preparar": [um], "Ler contexto": [{"pedido": {}}], "Identificar": [{"ok": True, "nome": "Ana"}]}
+        e = self.rodar("Cliente", refs)
+        self.assertEqual(e["system"], um["system"])
+        self.assertTrue(e["entrada"].startswith("Contexto do sistema:\nAgora em São Paulo: "))
+        self.assertTrue(e["entrada"].endswith("\n\n" + um["texto"]))  # a conversa e as mensagens do cliente depois do contexto
+
     def test_sim_solto_so_sem_a_loja_falar_depois(self):  # G-g e revisao da onda 2 (16/12): "ok" ao lembrete nao responde a pergunta da vespera
         import datetime
         iso = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -1081,7 +1094,7 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
             refs = {"Gatilho": [{"telefone": "+5500000000500", "turno_id": "33333333-3333-4333-8333-333333333333", "itens": [{"tipo": "texto", "conteudo": "Sim", "recebida_em": iso(0)}]}],
                     "Ler contexto": [dict({"pedido": {}, "opcoes": None, "historico": hist, "convite": None}, **ctx)], "Registrar turno": [{}],
                     "Decidir silencio": [{"rec": {"sessaoNova": True, "pedido": {}, "opcoes": None}, "transferido": False, "limpar": False}]}
-            return "na conversa anterior, você perguntou" in self.rodar("Preparar", refs)["system"]
+            return "na conversa anterior, você perguntou" in self.rodar("Preparar", refs)["contexto"]
         self.assertTrue(linha())
         self.assertFalse(linha(lembrete_hora={"servico": "corte adulto", "inicio": "2026-12-16T15:00:00"}))
         self.assertFalse(linha(confirmacoes=[{"id": 9, "servico": "corte adulto", "barbeiro": "Kiel", "inicio": "2026-12-17T15:00:00", "enviada_ms": 1}]))
@@ -1089,7 +1102,7 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
 
     def resumo(self, *a, **k):
         o = self.preparar(*a, **k)
-        return o["parar_convite"], "pediu para não receber mais" in o["system"], "Convite enviado pela barbearia" in o["system"]
+        return o["parar_convite"], "pediu para não receber mais" in o["contexto"], "Convite enviado pela barbearia" in o["contexto"]
 
     def setUp(self):
         if not shutil.which("node"):
@@ -1164,7 +1177,7 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
         self.assertEqual(toque(parar + " por enquanto, me chama em janeiro"), (False, False, None))  # frase que so comeca com o titulo
         # "Agendar horário": turno comum do agente, com a linha do convite quando ele e recente
         o = self.preparar(agendar)
-        self.assertEqual((o["parar_convite"], o["so_midia"], o["texto_fixo"], "Convite enviado pela barbearia" in o["system"]), (False, False, None, True))
+        self.assertEqual((o["parar_convite"], o["so_midia"], o["texto_fixo"], "Convite enviado pela barbearia" in o["contexto"]), (False, False, None, True))
         # O toque nao e um sim a um resumo pendente (terceira passada): a palavra "agendar" passava na barreira do sim das ferramentas
         # (bvgConfirmou, graces.test.js). Para quem recebeu convite, o titulo nao vai a barreira (texto_cliente); o modelo segue vendo a mensagem
         self.assertEqual((o["texto_cliente"], agendar in o["texto"]), ("(sem texto)", True))
@@ -1176,11 +1189,11 @@ class PararConvite(unittest.TestCase):  # revisao de 30/11/2026: o pedido de par
         self.assertEqual(self.preparar("quero agendar horário pra sábado")["texto_cliente"], "quero agendar horário pra sábado")  # so a linha igual ao titulo sai
         self.assertEqual(self.preparar(agendar, convite=None)["texto_cliente"], agendar)  # quem nunca recebeu convite: nada muda
         self.assertEqual(self.preparar("sim", convite=None)["texto_cliente"], "sim")
-        self.assertIn('Se a mensagem nova aceita o convite ("' + agendar + '", que é o toque na opção da lista, "quero", "sim", "pode ver")', o["system"])  # o titulo vem da configuracao
+        self.assertIn('Se a mensagem nova aceita o convite ("' + agendar + '", que é o toque na opção da lista, "quero", "sim", "pode ver")', o["contexto"])  # o titulo vem da configuracao
         o = self.preparar(agendar, convite={"sessoes": 0, "recente": False, "parou": False})
-        self.assertEqual((o["so_midia"], "Convite enviado pela barbearia" in o["system"]), (False, False))  # convite antigo: pedido comum de agendamento
+        self.assertEqual((o["so_midia"], "Convite enviado pela barbearia" in o["contexto"]), (False, False))  # convite antigo: pedido comum de agendamento
         o = self.preparar(agendar, convite={"sessoes": 0, "recente": True, "parou": True})
-        self.assertEqual((o["parar_convite"], o["so_midia"], "Convite enviado pela barbearia" in o["system"]), (False, False, False))  # quem parou e quer agendar: segue parado
+        self.assertEqual((o["parar_convite"], o["so_midia"], "Convite enviado pela barbearia" in o["contexto"]), (False, False, False))  # quem parou e quer agendar: segue parado
         # a saida de midia de sempre nao mudou: sem texto fixo, o texto da midia nao entendida
         sem = self.rodar("Compor midia", {"Preparar": [{"texto_midia": "nao_entendida", "texto_fixo": None}]})
         self.assertEqual(sem, {"saida": [{"n": 1, "tipo": "texto", "texto": self.cfg["textos"]["midia_nao_entendida"]}]})
@@ -1232,7 +1245,7 @@ class RevisaoEtapa2(unittest.TestCase):  # revisao de 17/11/2026: estado para o 
         self.assertNotIn("'Atendente: '", c)  # o rotulo de quem falou fica so em bvLinhaHistorico (testada)
 
     def test_agendamentos_futuros_no_contexto_so_os_que_nao_passaram(self):
-        self.assertIn("json: { texto, system, agora,", self.nos["Preparar"]["parameters"]["jsCode"])
+        self.assertIn("json: { texto, system, contexto, agora,", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertIn("bvContextoCliente(c, bvNeutralizar, p.agora)", self.nos["Cliente"]["parameters"]["jsCode"])
 
 
@@ -1257,7 +1270,7 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
         c = w["connections"]
         self.assertEqual([x["node"] for x in c["Agente"]["main"][0]], ["Reler opcoes"])
         self.assertEqual([x["node"] for x in c["Agente"]["main"][1]], ["Registrar falha agente"])
-        self.assertEqual(self.nos["Agente"]["parameters"]["text"], "={{ $('Preparar').first().json.texto }}")
+        self.assertEqual(self.nos["Agente"]["parameters"]["text"], "={{ $('Cliente').first().json.entrada }}")  # 18/12: o Cliente monta a mensagem do turno
         chega_no_agente = {k for k, v in c.items() for s in v.get("main", []) for x in s if x["node"] == "Agente"}
         self.assertEqual(chega_no_agente, {"Cliente"})  # nenhum caminho volta para o agente
         self.assertIn('texto: bvPrometeu(out) ? "{{BV:textos.sem_entrega}}" : "{{BV:textos.reformular}}"', self.nos["Compor"]["parameters"]["jsCode"])
@@ -1577,7 +1590,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
                 "Decidir silencio": [{"rec": {"sessaoNova": False, "pedido": pedido, "opcoes": of}, "transferido": False, "limpar": False}]}
         o = self.rodar("Preparar", [{}], refs, cfg)
         self.ultimo_toque_cadastro = o["toque_cadastro"]
-        return o["toque"], "é a escolha final dele. Chame agendar com id_opcao_horario 2 neste turno" in o["system"]
+        return o["toque"], "é a escolha final dele. Chame agendar com id_opcao_horario 2 neste turno" in o["contexto"]
 
     def test_preparar_calcula_a_prova_e_a_linha(self):
         self.assertEqual(self.preparar(["15:40 Kiel"]), ("2@" + self.EM, True))
@@ -1763,12 +1776,12 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
     def test_toque_ambiguo_nao_poupa_o_laco(self):  # 175695 (C3): dois cadastros com o mesmo nome na lista
         o, s = self.preparar(["Fulano Exemplo"], self.HOMONIMOS, self.duas_listas("Qual desses cadastros é o seu?"))
         self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"]), (False, False, True))
-        self.assertIn("Laço (dado)", o["system"])
+        self.assertIn("Laço (dado)", o["contexto"])
 
     def test_toque_com_id_poupa_a_terceira_vez(self):  # 175724: lista de um servico, toque resolvido para o id
         o, s = self.preparar(["Cabelo e barba"], self.UM_SERVICO, self.duas_listas("Qual horário fica melhor para vocês hoje?"))
         self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"]), (True, True, False))
-        self.assertNotIn("Laço (dado)", o["system"])
+        self.assertNotIn("Laço (dado)", o["contexto"])
         self.assertEqual(set(s), {"corrida", "toque_com_id", "poupa", "oferta_equipe_aceita", "pediu_equipe", "laco_ativo", "recebida_min", "escolha", "idade_dita", "falas"})
         self.assertEqual(s["recebida_min"], "2026-12-07T14:42:00.000Z")
 
@@ -1839,11 +1852,11 @@ class AgendaRelida(unittest.TestCase):  # F3, PROD 14/12/2026: "continua mantido
         self.assertEqual(self.cfgs["producao"]["conversa"]["reler_agenda_min"], 30)
         o = self.preparar(31)
         self.assertEqual((o["reler_agenda"], o["identificar"]), (True, True))
-        self.assertNotIn("Agendamentos do cliente já listados nesta conversa (dado)", o["system"])  # a lista velha (ids que podem ter sumido) nao vai ao contexto
+        self.assertNotIn("Agendamentos do cliente já listados nesta conversa (dado)", o["contexto"])  # a lista velha (ids que podem ter sumido) nao vai ao contexto
         for pausa, ped, nova in ((5, None, False), (31, {"identificado": True, "cliente_sem_cadastro": True}, False), (31, {"identificado": True}, False), (200, None, True)):
             o = self.preparar(pausa, ped, nova)
             self.assertFalse(o["reler_agenda"], (pausa, ped, nova))  # pausa curta, sem cadastro escolhido ou sessao nova (esta ja identifica)
-        self.assertIn("Agendamentos do cliente já listados nesta conversa (dado): id 1 = 21/12 12:00", self.preparar(5)["system"])
+        self.assertIn("Agendamentos do cliente já listados nesta conversa (dado): id 1 = 21/12 12:00", self.preparar(5)["contexto"])
         # resposta a uma retomada (a urgente sai aos 20 min): rele mesmo com a pausa curta; cliente nao identificado passa pelo identificar_cliente
         self.assertTrue(self.preparar(21, retomada_min=1)["reler_agenda"])
         self.assertFalse(self.preparar(21, retomada_min=30)["reler_agenda"])  # retomada antes do ultimo turno: ja respondida
@@ -1859,19 +1872,19 @@ class AgendaRelida(unittest.TestCase):  # F3, PROD 14/12/2026: "continua mantido
         self.assertEqual((o["identificar"], o["reler_agenda"]), (True, True))  # com a pausa vale a agenda (sumiram); o marcador fica para o turno seguinte
 
     def test_cliente_e_compor_com_a_agenda_relida(self):
-        refs = {"Preparar": [{"reler_agenda": True, "system": "S", "agora": "2026-12-14 15:05:48", "sessao_nova": False}], "Ler contexto": [{"pedido": self.PED}],
+        refs = {"Preparar": [{"reler_agenda": True, "system": "S", "contexto": "", "texto": "T", "agora": "2026-12-14 15:05:48", "sessao_nova": False}], "Ler contexto": [{"pedido": self.PED}],
                 "Identificar": [{"ok": True, "futuros": [{"servico": "corte adulto", "horaInicio": "2026-12-21T20:20:00"}]}]}
         c = self.rodar("Cliente", [{}], refs)
         self.assertEqual(c["sumiram"], ["21/12 12:00"])
-        self.assertIn("corte adulto em segunda-feira, 21/12 às 20:20", c["system"])
-        self.assertIn("21/12 12:00 não está mais na agenda dele", c["system"])
-        self.assertNotIn("Cabelo adulto + barba em", c["system"])
+        self.assertIn("corte adulto em segunda-feira, 21/12 às 20:20", c["entrada"])
+        self.assertIn("21/12 12:00 não está mais na agenda dele", c["entrada"])
+        self.assertNotIn("Cabelo adulto + barba em", c["entrada"])
         falhou = self.rodar("Cliente", [{}], {**refs, "Identificar": [{"ok": False, "code": "erro"}]})
         self.assertEqual(falhou["sumiram"], [])
-        self.assertNotIn("Agendamentos futuros", falhou["system"])  # sem a leitura nova, nenhum futuro (o modelo confere com meus_agendamentos)
-        self.assertIn("A agenda do cliente não pôde ser conferida agora (dado)", falhou["system"])  # e a linha manda conferir antes de afirmar
+        self.assertNotIn("Agendamentos futuros", falhou["entrada"])  # sem a leitura nova, nenhum futuro (o modelo confere com meus_agendamentos)
+        self.assertIn("A agenda do cliente não pôde ser conferida agora (dado)", falhou["entrada"])  # e a linha manda conferir antes de afirmar
         normal = self.rodar("Cliente", [{}], {**refs, "Preparar": [{**refs["Preparar"][0], "reler_agenda": False}], "Identificar": []})
-        self.assertIn("Cabelo adulto + barba em", normal["system"])  # sem pausa, o pedido de sempre
+        self.assertIn("Cabelo adulto + barba em", normal["entrada"])  # sem pausa, o pedido de sempre
 
         def compor(texto, sumiram, futuros, opcoes=None, proposta_nova=False):
             r = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": None, "historico": []}], "Cliente": [{"sumiram": sumiram}],

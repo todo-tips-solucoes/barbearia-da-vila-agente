@@ -630,8 +630,8 @@ class RevisaoOnda7(CodeNodes):
         ds = rodar("workflows/sub/entregar-rajada.json", "Decidir silencio", [], {"Gatilho": [{"itens": [{"tipo": "texto", "conteudo": "oi"}]}], "Ler contexto": [ctx]})[0]
         r = rodar("workflows/sub/entregar-rajada.json", "Preparar", [], {"Gatilho": [{"itens": [{"tipo": "texto", "conteudo": "oi"}]}], "Ler contexto": [ctx], "Registrar turno": [{"turnos_hora": 0}], "Decidir silencio": [ds]})[0]
         self.assertTrue(r["sessao_nova"])
-        self.assertIn("id=9 (Corte com Ze", r["system"])
-        self.assertIn("não vai poder comparecer ao agendamento A", r["system"])
+        self.assertIn("id=9 (Corte com Ze", r["contexto"])
+        self.assertIn("não vai poder comparecer ao agendamento A", r["contexto"])
         self.assertIs(r["recusa_valida"], True)  # 27/11: o no Sessao guarda a recusa valida na sessao nova
 
     def test_planejar_resolve_o_agendamento_recusado_com_o_relogio_e_a_janela(self):  # 27/11: o no renderizado, com a configuracao de verdade
@@ -661,11 +661,11 @@ class RevisaoOnda7(CodeNodes):
         rec = lambda ms: {"confirmacao_recusada": {"idAgenda": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "inicio": "2026-11-28T11:20:00", "servico": "corte adulto", "barbeiro": "Pedro", "em": iso(ms)}}
         r = preparar(rec(agora - 60000), agora - 3 * 86400000)
         self.assertEqual((r["sessao_nova"], r["recusa_valida"]), (True, True))
-        self.assertIn("não vai poder comparecer ao agendamento de corte adulto de sábado (28/11) às 11:20 (dado; nas ferramentas ele é o id_opcao_agendamento rec)", r["system"])
-        self.assertNotIn("3fa85f64", r["system"])  # o id da agenda nao vai mais ao modelo
+        self.assertIn("não vai poder comparecer ao agendamento de corte adulto de sábado (28/11) às 11:20 (dado; nas ferramentas ele é o id_opcao_agendamento rec)", r["contexto"])
+        self.assertNotIn("3fa85f64", r["contexto"])  # o id da agenda nao vai mais ao modelo
         velha = preparar(rec(agora - 3 * 3600000), agora - 60000)  # mesma sessao, recusa de 3 h atras: sai do pedido e do contexto
         self.assertEqual((velha["sessao_nova"], velha["recusa_valida"]), (False, False))
-        self.assertNotIn("não vai poder comparecer", velha["system"])
+        self.assertNotIn("não vai poder comparecer", velha["contexto"])
         self.assertIs(preparar({}, agora - 60000)["recusa_valida"], False)
 
     def test_item3_lista_antiga_encerrada_e_desatualizada_sem_graces(self):
