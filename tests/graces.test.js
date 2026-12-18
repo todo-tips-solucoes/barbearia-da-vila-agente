@@ -4574,7 +4574,12 @@ console.log('graces.test.js segunda analise ok');
     assert.match(w.resultado.falta_pessoas, /falta 1\. .*a 2ª pessoa; o horário que o cliente já tocou para ela é 14:40 com Black em quinta-feira, 10\/12 \(era da lista de corte adulto, mas o serviço é o dela\)\. Na mesma resposta, sem esperar o cliente pedir: .*data 2026-12-10 e hora 14:40 \(o barbeiro já fica Black\)/);
     // a marca `tocado` leva o barbeiro tambem na outra faixa (a 2a pessoa pode ser crianca; a lista de um barbeiro so nao tem o nome no titulo)
     assert.deepEqual([w.efeitos.pedido.barbeiro, w.efeitos.pedido.barbeiro_ag], [{ idProfissional: 'black', apelido: 'Black', tocado: true }, null]);
-    assert.deepEqual(w.efeitos.pedido.pessoas, { pedidas: 2, marcadas: 1, feitos: [RK], inicios: ['2026-12-10T14:00'] }); // o guardado saiu: foi entregue
+    assert.deepEqual(w.efeitos.pedido.pessoas, { pedidas: 2, marcadas: 1, feitos: [RK], inicios: ['2026-12-10T14:00'], vez: { data: D, hora: '14:40', apelido: 'Black' } }); // o guardado saiu: foi entregue
+    // a lista antiga, apagada na gravacao (TESTE 18/12, R93): o id velho manda buscar o horario da proxima pessoa, nunca a equipe
+    const vz = plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ pessoas: w.efeitos.pedido.pessoas }), opcoes: {} }).final;
+    assert.deepEqual([vz.resultado.code, vz.efeitos.falha.motivo], ['buscar_proxima', 'graces|proxima_sem_busca']);
+    assert.match(vz.resultado.orientacao, /chame agora horarios_livres com o serviço dela .*data 2026-12-10 e hora 14:40 \(o barbeiro já fica Black\)/);
+    assert.equal(plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ pessoas: { pedidas: 2, marcadas: 1, feitos: [RK] } }), opcoes: {} }).final.resultado.code, 'opcao_desconhecida');
     // registro do que ficou faltando (D, 18/12): quantos de quantos; a escrita que completa nao registra
     assert.deepEqual(w.efeitos.falha, { motivo: 'graces|falta_pessoas', operacao: 'agendar', code: '1_de_2', status: 0, trace: null });
     const w2 = g.bvgPessoasFalta(fim2('executada'), st2('agendar', { falas: F3788 }, w.efeitos.pedido.pessoas, { acao: 'agendar', dados: { resumo: R1 } })).final;

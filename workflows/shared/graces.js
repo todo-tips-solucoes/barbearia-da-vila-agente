@@ -1514,6 +1514,11 @@ function bvgFase1(i, ctx, cfg, chamar) {
   // trocar o servico de um agendamento do pacote cancelaria o antigo (a sessao nao volta): fica com a equipe
   if (i.operacao === 'agendar' && antigo && agAnt.pacote) return bvgFim(bvgRecusa('pacote_equipe', 'esse agendamento é do pacote do cliente e trocar o serviço por aqui faria ele perder a sessão: ofereça passar para a equipe e, se ele aceitar, chame transferir_atendimento com motivo pacote'));
   if (i.operacao === 'agendar') {
+    // A gravacao apaga a oferta (TESTE 18/12, R93: 1 de 2): o id antigo do horario tocado para a proxima pessoa caia em opcao_desconhecida
+    // e o modelo oferecia a equipe. Com a vez guardada (pessoas.vez), a ferramenta manda buscar o horario dela, sem escrever nada
+    const vz = !h && !i.substitui_id_opcao_agendamento && (ctx.pedido.pessoas || {}).vez;
+    if (vz) return bvgFim(bvgRecusa('buscar_proxima', `a lista anterior foi apagada quando o agendamento anterior foi gravado e este id não vale mais; nada foi proposto. Para a próxima pessoa do pedido, chame agora horarios_livres com o serviço dela (o que o cliente disse para ela na conversa), data ${vz.data} e hora ${vz.hora} (o barbeiro já fica ${vz.apelido}), e depois agendar com o id que ela devolver; não ofereça a equipe por isso`),
+      { falha: { motivo: 'graces|proxima_sem_busca', operacao: 'agendar', code: 'buscar_proxima', status: 0, trace: null } });
     if (!h || (i.substitui_id_opcao_agendamento && !antigo)) return bvgFim(bvgOpcaoInvalida());
     const soUm = antigo ? null : bvgSoUmDosDois(i, ctx, { nome: h.servico, idServico: h.idServico }, h.data);
     if (soUm) return soUm;
@@ -1794,7 +1799,7 @@ function bvgPessoasFalta(r, st) {
   // registro do que ficou faltando (18/12, consulta da frente D): o codigo diz quantos de quantos; a falha da escrita, se houver, vale mais
   const falha = falta > 0 && !e.falha ? { falha: { motivo: 'graces|falta_pessoas', operacao: (st.in || {}).operacao, code: `${marcadas}_de_${pedidas}`, status: 0, trace: null } } : {};
   return bvgFim(falta > 0 ? { ...res, falta_pessoas: aviso } : { ...res, ...guardou }, { ...e, ...falha, pedido: { ...(e.pedido || {}), ...(vez ? { barbeiro: { idProfissional: vez.idProfissional, apelido: vez.apelido, tocado: true }, barbeiro_ag: null } : {}),
-    pessoas: { pedidas, marcadas, feitos, ...(inicios.length ? { inicios } : {}), ...(proximos.length ? { proximos } : {}) } } });
+    pessoas: { pedidas, marcadas, feitos, ...(inicios.length ? { inicios } : {}), ...(proximos.length ? { proximos } : {}), ...(vez ? { vez: { data: vez.data, hora: vez.hora, apelido: vez.apelido } } : {}) } } });
 }
 // D1 (owner, 18/12; PROD 18/12, contato 3788: "18:40 Kiel" e "19:20 Black" no mesmo turno, e o Kiel caiu calado): no resumo (fase 1 do
 // agendar) de um dos horarios tocados no turno (sinais.toques, do fluxo), com duas pessoas ou mais por marcar, os outros tocados da mesma
