@@ -5414,6 +5414,10 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.equal((r.final || { resultado: {} }).resultado.code, 'barbeiro_nao_escolhido');
   assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', texto_cliente: 'E pra mim também, no sábado de manhã' }, { servico: CIs })), ['bp', 'bp']);
   assert.equal(busca({ sinais: IDADE }, { servico: CIs }).final.resultado.code, 'barbeiro_nao_escolhido'); // sem a fala do turno (fora do fluxo): como antes
+  // R88: o barbeiro escolhido para a crianca nao vale no pedido adulto (vale o de costume dele); na mesma faixa, segue valendo
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult' }, { servico: CIs, barbeiro: { idProfissional: 'bk', apelido: 'Kiel' } })), ['bp', 'bp']);
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'si', sinais: IDADE }, { servico: CIs, barbeiro: { idProfissional: 'bk', apelido: 'Kiel' } })), ['bk', 'bk']);
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'sb' }, { servico: { idServico: SV.CA[0], nome: 'corte adulto', opcao_id: 'sa' }, barbeiro: { idProfissional: 'bk', apelido: 'Kiel' } })), ['bk', 'bk']);
 
   // D6 e S1: a crianca do cadastro com a equipe -> o pedido de crianca vai para a equipe, sem consulta, em todos os caminhos
   const EQ = { ...ULT, idade: { rank: [], humano: 'Jayme' } }, enc = (r) => r.final && r.final.resultado.code === 'encaminhar_equipe' && !r.reqs;
