@@ -520,6 +520,7 @@ class Converge(unittest.TestCase):  # achados da rodada real 20261021-031240 (re
         # owner, 16/12: o funcionamento e o fixo da config (domingo 09:20-15:00), nunca lido da Graces
         func = '"7": ["09:20", "15:00"]'
         self.assertIn(func, r)
+        self.assertIn("um barbeiro pode abrir a agenda antes ou depois desse horário (owner, 17/12)", r)  # K4: horario fora do fixo nao e invencao
         self.assertNotIn("/agenda/configuracao", pedidos)
         self.assertIn("Loja:", r)
         sem = sv.referencia_graces(lambda c: (_ for _ in ()).throw(OSError()))  # sem Graces: a loja e o funcionamento
