@@ -2576,27 +2576,33 @@ A equipe avisou que um cliente pediu dois horários e o agente marcou só um (PR
   - **Aviso de duplicidade.** Ele valia também para o agendamento recém-gravado de outra pessoa do pedido e dizia "esse horário", sem dia nem hora.
   - **"Começando às 19".** Era lido como 19:00 com 60 min de folga para cada lado, e a lista trouxe 18:00 e 18:40.
 - **Decisões do owner (18/12), por item:**
-  - **D2, prova de duas pessoas** (`bvgPessoasSessao`, `graces.js`). "N cortes/barbas/horários/agendamentos/vagas" numa fala, mais outra pessoa citada em qualquer fala da sessão (`bvgCitaOutraPessoa`, "mais alguém", "outra pessoa"), vale N.
-    - Também contam "São 2" com criança (3851) e a soma de grupos ("2 crianças e 1 adulto" = 3, 8731, em `bvgPessoas`).
-    - "Dois cortes" sozinho não prova: o agente pergunta para quem, e a resposta que cita a pessoa prova.
-    - Ficam fora: pacote, plano, o que já existe ("tenho/faltam/os dois cortes"), cancelar, remarcar, "N serviços" e horário/agendamento com cabelo e barba na sessão.
+  - **D2, prova de duas pessoas** (`bvgPessoasSessao`, `graces.js`). "N cortes/barbas/horários/agendamentos/vagas" numa fala vale N quando a sessão também cita outra pessoa (`bvgCitaOutraPessoa`, "mais alguém") e tem um sinal de quem escreve ou de uma segunda pessoa:
+    - o sinal é "pra mim", "comigo", "outro pro", "mais alguém" ou "eu e" (`BVG_N_LADOS`), ou o "sim" na fala logo depois da do número, que é a resposta a "para você e mais alguém?" (3788: "Sim Para o meu pai");
+    - vale o último número dito ("na verdade três cortes, meu irmão vai junto" = 3);
+    - também contam "São 2" com criança (3851) e a soma de grupos ("2 crianças e 1 adulto" = 3, 8731, em `bvgPessoas`);
+    - "Dois cortes" sozinho não prova, e "dois cortes" com uma pessoa só ("dois horários pro meu filho", "me manda dois horários pra eu escolher" e "é pro meu filho") também não. O agente pergunta para quem, e a resposta prova;
+    - ficam fora: pacote, plano, o que já existe ("tenho/faltam/os dois cortes"), cancelar, remarcar, "N serviços", horário/agendamento com cabelo e barba na sessão, e "são 2" de hora ou de tempo ("são 2 meses", "são 2 hrs").
   - **D1, vários horários tocados** (`bvEscolhaNaLista` e `sinais.toques` no `agente.js`; `bvgGuardarToques` no `graces.js`). Com duas pessoas ou mais por marcar, todos os horários tocados valem:
     - o primeiro vai ao resumo e ao sim, e os outros ficam em `pedido.pessoas.proximos`, com dia, hora e barbeiro, porque a escrita zera a oferta;
     - a escrita com alguém faltando entrega o próximo ao modelo (`falta_pessoas`), com o barbeiro dele no pedido, e diz que o serviço é o da próxima pessoa (no caso real, o pai pediu corte adulto e a lista era de corte com máquina);
-    - sem duas pessoas, vale o último, mas a linha manda dizer qual ficou e perguntar se ele queria também o outro, e para quem.
+    - sem duas pessoas, vale o último, mas a linha manda dizer qual ficou e perguntar se ele queria também o outro, e para quem. O mesmo vale com mais tocados que pessoas, na lista de remarcação (`rec`, que segue para `reagendar`) e com cliente sem cadastro, em que nada é guardado;
+    - o barbeiro guardado vai ao pedido com a marca `tocado` e vale também quando a próxima pessoa é de outra faixa (adulto e criança), mesmo sem o nome no título da lista.
   - **b, duplicidade** (`bvgJaTem`, `bvgDeOutraPessoa`, `bvgIncluso`). A orientação cita o agendamento pelo serviço, dia e hora, nunca "esse horário". O gravado nesta sessão para outra pessoa do pedido (`pessoas.inicios`, com alguém por marcar) não é duplicidade nem serviço contido.
   - **c, "começando às N"** (`bvgDepoisDas`). "Começando/começar/começa às N" vai das N até o fechamento, como "das N em diante".
   - **d, registro.** A escrita que deixa gente por marcar grava `graces|falta_pessoas` em `falhas_agente`, com o código `marcadas_de_pedidas` (ex.: `1_de_2`).
     - Sem alerta: o registro marca também o estado normal entre a 1ª e a 2ª escrita, e um alerta por contagem daria falso aviso.
     - A leitura é por sessão: o contato cujo último registro do dia é `graces|falta_pessoas`, sem `agendar` executado depois dele em `propostas`, ficou com gente por marcar. A consulta completa da frente D, que também acha "só marcou depois de cobrar", fica fora do git em `relatorios/atendimentos/dois-1812-d-alerta.sql`.
-  - **e, barreira no `Compor`** (`bvFaltaCalada`). Quando a escrita do turno deixa gente por marcar e nenhuma mensagem fala da próxima pessoa, entra o texto fixo de `textos.pessoas_faltam` (`bvTextoFaltam`, sem repetir o resumo). O turno com resumo ou lista nova não recebe o texto.
+  - **e, barreira no `Compor`** (`bvFaltaCalada`). Quando a escrita do turno deixa gente por marcar e nenhuma mensagem fala da próxima pessoa, entra o texto fixo de `textos.pessoas_faltam` (`bvTextoFaltam`, sem repetir o resumo). O turno com resumo ou lista nova não recebe o texto. "Outro", "próximo" e "também" só contam como falar da pessoa junto de pessoa ou corte: os fechos "Qualquer outra coisa, é só chamar", "Até a próxima" e "Também te mando um lembrete" não calam a barreira, nem "segunda-feira".
   - **f, cabeçalho da lista** (`bvCompor`). Dois serviços iguais aparecem os dois ("corte adulto + corte adulto"), e não um só.
 - **Item 9, sequência que virou `agendar` de um serviço (994, 3788).**
   - O código não converte: o `agendar` sobre uma oferta de sequência sempre resolve a sequência inteira (`agendar_conjunto`).
-  - O único caminho é o modelo buscar de novo um serviço só depois do toque, porque a busca troca a oferta. Isso foi fechado: com o item da sequência tocado (`sinais.escolha` nesta oferta), `horarios_livres` não busca e devolve `ja_tocou` com o id (registro `graces|toque_sem_busca`).
+  - O único caminho é o modelo buscar de novo um serviço só depois do toque, porque a busca troca a oferta. Isso foi fechado: com o item da sequência tocado por último no turno e sem dia, período, barbeiro ou serviço novo na fala (`sinais.escolha_seq`, do fluxo, com `bvDadoNovo`), `horarios_livres` não busca e devolve `ja_tocou` com o id (registro `graces|toque_sem_busca`). "18:00 Kiel" seguido de "tem amanhã com o Black?" busca normalmente.
   - Em 3788 as buscas de um serviço foram do modelo, depois de "ao mesmo tempo, barbeiros diferentes" (D3). Em 994 não há execução salva para confirmar.
-- **Fica de fora:** o modo "ao mesmo tempo" com barbeiros diferentes (D3, desenho de outro especialista) e a frase "Consigo ver … às 19h" antes da busca. Também "dois horários pro meu filho" (dois dias dele) conta 2 pessoas; medir pelo registro `falta_pessoas`.
-- **Prova:** as falas reais de 3788, 3832, 8731 e 3851 e os negativos da frente B (`tests/graces.test.js`, nenhum dos 43 dispara). Também o caminho de 3788 do resumo à escrita, com o guardado, o barbeiro e o registro, mais as linhas de D1, os `toques`, a barreira e o cabeçalho (`tests/agente.test.js` e `tests/test_workflows_agente.py`) e "começando às 19" (`tests/mais-tarde.test.js`). Falta medir no TESTE com o modelo, de 6 a 8 vezes: o roteiro de 3788, "dois cortes" sem pessoa, cabelo e barba de uma pessoa e as regressões de duas pessoas (R61, R63 a R66, R83, R88).
+- **Fica de fora:**
+  - o modo "ao mesmo tempo" com barbeiros diferentes (D3, desenho de outro especialista) e a frase "Consigo ver … às 19h" antes da busca;
+  - limites aceitos na revisão: "duas barbas" seguido de "pro meu irmão", sem "pra mim" nem o "sim", não prova (o agente pergunta);
+  - se o cliente desiste da outra pessoa antes de buscar o horário dela, o barbeiro guardado segue como o escolhido da sessão até ele pedir outro (o resumo mostra o barbeiro antes do sim).
+- **Prova:** as falas reais de 3788, 3832, 8731 e 3851 e os negativos da frente B (`tests/graces.test.js`, nenhum dos 43 dispara), mais as 16 falas de uma pessoa só da revisão independente. Também o caminho de 3788 do resumo à escrita, com o guardado, o barbeiro e o registro, mais as linhas de D1, os `toques`, a barreira e o cabeçalho (`tests/agente.test.js` e `tests/test_workflows_agente.py`) e "começando às 19" (`tests/mais-tarde.test.js`). Falta medir no TESTE com o modelo, de 6 a 8 vezes: o roteiro de 3788, "dois cortes" sem pessoa, cabelo e barba de uma pessoa e as regressões de duas pessoas (R61, R63 a R66, R83, R88).
 - **Deploy:** sem migração e sem chave nova. O `bv-graces` sobe antes do `entregar-rajada`.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
