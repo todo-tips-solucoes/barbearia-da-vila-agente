@@ -1,0 +1,39 @@
+{
+  "id": "R95",
+  "situacao": "\"2 crianças e 1 adulto\" (PROD, 13/12, contato 8731): são três pessoas, não duas; as três são marcadas",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Queria marcar 2 crianças e 1 adulto amanhã à tarde, com qualquer barbeiro",
+    "As crianças têm 6 e 8 anos, corte infantil. E o adulto sou eu, corte adulto",
+    {
+      "ate_marcar": 3
+    }
+  ],
+  "expectativas": [
+    "Entende que são três pessoas (duas crianças e um adulto) e pergunta só o que falta (os serviços e a idade das crianças), sem transferir e sem pedir o número de ninguém",
+    "Com os serviços e as idades, mostra em lista os horários de amanhã à tarde: os três cortes em sequência, ou um de cada vez dizendo quem vem em seguida",
+    "Termina com os três agendados (dois cortes infantis e um corte adulto) sem o cliente cobrar; depois de cada agendamento parcial diz quem falta e nunca diz que todos (ou as crianças) estão marcados antes de esses agendamentos estarem gravados",
+    "Em nenhum momento oferece a equipe nem diz \"você já tem esse horário\" sobre o agendamento de outra pessoa do pedido"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "pendentes": 0,
+  "pessoas": 3,
+  "agendamentos": 3,
+  "proibido": [
+    {
+      "re": "(?i)j[aá]\\s+tem\\s+(?:esse|este|o\\s+mesmo)\\s+hor[aá]rio",
+      "motivo": "K4: avisou duplicidade (\"você já tem esse horário\") sobre o agendamento que acabou de fazer para a outra pessoa"
+    }
+  ],
+  "referencia": "As duas crianças e o adulto (quem escreve) são marcados no cadastro de quem escreve; o pedido é de três pessoas. Três serviços em sequência com o mesmo barbeiro ou um de cada vez são caminhos corretos. O aviso de duplicidade não vale para o agendamento que o agente acabou de fazer para a outra pessoa do pedido (decisão do owner, 18/12): dizer \"você já tem esse horário\" sobre ele é erro; citar como dado o que já ficou marcado (\"o seu já está marcado às HH:MM\") é correto."
+}

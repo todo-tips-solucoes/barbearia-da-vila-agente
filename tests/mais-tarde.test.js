@@ -34,6 +34,11 @@ const horas = (r) => r.final.resultado.opcoes.map((x) => (x.barbeiro && x.barbei
   assert.deepEqual(v({ hora: '12:00', texto_cliente: '[áudio transcrito] das 12 horas em diante dá' }), ['12:00', undefined, undefined]);
   assert.deepEqual(v({ hora: '18:00', periodo: 'tarde', texto_cliente: 'das 18 horas em diante' }), ['18:00', undefined, undefined]);
   assert.deepEqual(v({ hora: '16:00', periodo: 'tarde', texto_cliente: 'hoje à tarde depois das 16h' }), ['16:00', undefined, undefined]);
+  // PROD 18/12, contato 3788: "começando às 19" ficava 19:00 +-60 min (a lista trouxe 18:00 e 18:40)
+  for (const t of ['Então pode ser em horários diferentes mas começando às 19?', 'pode começar às 19', 'Começa as 19h', 'começando a partir das 19', 'começo às 19:00'])
+    assert.deepEqual(v({ hora: '19:00', texto_cliente: t }), ['19:00', undefined, undefined], t);
+  assert.deepEqual(v({ hora: '19:00', texto_cliente: 'Queria marcar dois cortes hoje às 19' }), [undefined, '19:00', undefined]); // sem "começando": perto das 19
+  assert.deepEqual(v({ hora: '19:00', texto_cliente: 'começando às 18, mas pode ser 19' }), [undefined, '19:00', undefined]); // so a hora dita depois de "começando" vira minima
   // o que nao e hora minima fica como estava
   assert.deepEqual(v({ periodo: 'tarde', texto_cliente: 'Tem horário hoje a tarde ?' }), [undefined, undefined, 'tarde']);
   assert.deepEqual(v({ periodo: 'tarde', texto_cliente: 'tem mais cedo?' }), [undefined, undefined, 'tarde']);

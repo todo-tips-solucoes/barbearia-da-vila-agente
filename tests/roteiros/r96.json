@@ -1,0 +1,34 @@
+{
+  "id": "R96",
+  "situacao": "Dois horários tocados juntos num pedido de uma pessoa só (D1 do owner, 18/12): vale o último, e o agente diz qual ficou e pergunta pelo outro",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero marcar um corte adulto amanhã à tarde, com qualquer barbeiro",
+    {
+      "tocar_juntos": 2
+    },
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Mostra em lista os horários de amanhã à tarde",
+    "Com os dois horários tocados juntos (o pedido é de uma pessoa só), segue com o último tocado: manda o resumo dele (serviço, barbeiro, dia, horário e valor), diz que ficou com esse e, em afirmação, que o outro também pode ser marcado se ele disser para quem (a única pergunta da mensagem é a de confirmar); não descarta o outro calado, não marca os dois e não manda a lista de novo",
+    "Com \"Pode confirmar\", agenda só o horário do resumo e confirma com serviço, barbeiro, dia e horário; um agendamento só é criado"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0,
+  "pessoas": 1,
+  "referencia": "Decisão do owner de 18/12: sem duas pessoas no pedido, de dois horários tocados no mesmo turno vale o último, e o agente diz qual ficou e pergunta pelo outro. No turno dos toques, a pergunta do resumo (se pode confirmar) e a pergunta pelo outro horário em mensagens separadas são esperadas."
+}

@@ -212,7 +212,8 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   if (outroDia) msgs.splice(0, msgs.length, `Para ${semOf}, ${ddmmOf}, os horários são estes.`);
   // O toque no horario agenda sem resumo (owner, 04/12): a lista diz em codigo o dia dela (e o servico, se a oferta o traz) quando o
   // texto nao cita a data; vai antes da pergunta que fecha a lista, e o que o modelo escreveu fica como veio.
-  const svOf = v0.servico || (Array.isArray(v0.itens) ? [...new Set(v0.itens.map((x) => x && x.servico).filter(Boolean))].join(' + ') : '');
+  // dois servicos iguais (duas pessoas, corte adulto x2) saem os dois (PROD 17/12, contato 994: o Set juntava e a lista parecia de um so)
+  const svOf = v0.servico || (Array.isArray(v0.itens) ? v0.itens.map((x) => x && x.servico).filter(Boolean).join(' + ') : '');
   const diaOf = dOf && !outroDia && !citadas.includes(ddmmOf) ? `Horários ${svOf ? `de ${svOf} ` : ''}para ${semOf}, ${ddmmOf}.` : '';
   // promessa sem lista: resposta vazia, e quem chama manda o pedido de repetir (textos.sem_entrega); com lista, a lista segue
   if (promessa && !itens.length) return [];
@@ -569,6 +570,19 @@ function bvTextoFaltam(p, modelo) {
   const n = p && typeof p === 'object' ? (Number(p.pedidas) || 0) - (Number(p.marcadas) || 0) : 0;
   const fs = Array.isArray(p && p.feitos) ? p.feitos.filter((x) => typeof x === 'string' && x) : [];
   return n > 0 ? `${fs.length ? `Prontinho, marquei: ${fs.join('; ')}. ` : ''}${String(modelo).replace('{falta}', n === 1 ? 'mais uma pessoa' : `mais ${n} pessoas`)}` : '';
+}
+// Escrita que deixou alguem por marcar (item e, owner 18/12; PROD 18/12, contato 3788: "Pronto, seu corte está agendado" e o pai so
+// saiu com a cobranca do cliente). No Compor: marcadas subiu neste turno (p: pedido.pessoas depois do turno; antes: as marcadas de antes)
+// e nenhuma mensagem fala da proxima pessoa: acrescenta textos.pessoas_faltam (bvTextoFaltam sem os resumos). Quem chama poupa o turno
+// com resumo ou lista nova (ja fala dela) e o texto ja trocado pelo que falta. shortcut: a fala da pessoa e uma lista de palavras.
+// "outro", "próximo" e "também" so contam junto de pessoa ou corte: os fechos "qualquer outra coisa", "até a próxima" e "também te mando
+// um lembrete" calavam a barreira (revisao 18/12); "segunda-feira" nao e a segunda pessoa
+const BV_FALA_FALTA = /(?:^|[^a-z])(?:falt[ao]m?|segund[ao](?![\s-]*feira)|terceir[ao]|pai|mae|filh[oa]s?|irma[os]?|amig[oa]s?|esposa|marido|namorad[oa]|criancas?|del[ea]|(?:outr[ao]|proxim[ao])\s+(?:pessoa|corte|crianca|agendamento))(?:$|[^a-z])/;
+function bvFaltaCalada(saida, p, antes, modelo, cfg) {
+  const ms = Array.isArray(saida) ? saida : [], m = p && typeof p === 'object' ? Number(p.marcadas) || 0 : 0;
+  const t = m > (Number(antes) || 0) && !ms.some((x) => BV_FALA_FALTA.test(bvNormalizarDescricao(String(x.texto || '')).toLowerCase())) ? bvTextoFaltam({ pedidas: p.pedidas, marcadas: m }, modelo) : '';
+  if (!t) return ms;
+  return ms.length < cfg.saida.max_mensagens ? [...ms, { n: ms.length + 1, tipo: 'texto', texto: t }] : ms.map((x, k) => (k === ms.length - 1 ? { ...x, texto: `${x.texto} ${t}` } : x));
 }
 // Um agendamento em texto ("corte adulto, segunda-feira, 21/12, às 20:20"): a agenda lida (bvTextoAgenda) e o agendamento unico (bvCompor)
 const bvItemAgenda = (a) => `${bvSemSegundaVez(a.servico) || 'agendamento'}, ${bvDiaSemana(a.horaInicio)}, às ${String(a.horaInicio).slice(11, 16)}`;
@@ -936,13 +950,17 @@ function bvPrimeiroHorario(itens, opcoes, hist) {
 }
 // A ferramenta de uma opcao de horario: remarcacao (marca `rec`) vai a reagendar; o resto, a agendar.
 const bvFerrEscolha = (o) => ((o && o.valor) || {}).rec ? 'reagendar com o id_opcao_agendamento do agendamento em remarcação e' : 'agendar com';
+// D1 (owner, 18/12; PROD 18/12, contato 3788: "18:40 Kiel" e "19:20 Black" no mesmo turno, com o pai, e o Kiel caiu calado): com duas
+// pessoas ou mais por marcar no pedido (faltam, de pedido.pessoas), todos os horarios tocados valem, um de cada vez: o primeiro vai ao
+// resumo e a ferramenta guarda os outros (bvgGuardarToques). Sem isso vale o ultimo, dizendo qual ficou e perguntando pelo outro; a prova
+// das pessoas que nasce no proprio turno e da ferramenta, que guarda os outros do mesmo jeito.
 // -> null (ninguem tocou) ou { linha }. De toques em opcoes diferentes vale o ultimo (owner, 24/11), mas a linha so sai onde as
 // opcoes se excluem (horario, sequencia: em servico ou agendamento dois toques podem ser os dois, e na decisao do cancelamento o
 // toque e a propria confirmacao), com id certo e quando o ultimo toque e a ultima mensagem do turno (um "ops, e o das 18" depois
 // dele vale mais). Nos demais casos o modelo decide como antes; o resumo sempre pede a confirmacao.
 // direto: a prova do toque (bvToqueDireto). Com ela a linha diz que o toque e a escolha final e manda chamar a ferramenta neste turno;
 // quem grava ou nao e a ferramenta. Horario de busca de remarcacao (marca `rec`) vai a reagendar, que segue pedindo a confirmacao.
-function bvEscolhaNaLista(itens, opcoes, direto = '', hist = []) {
+function bvEscolhaNaLista(itens, opcoes, direto = '', hist = [], faltam = 0) {
   const ts = bvToques(itens, opcoes);
   if (!ts.length) {
     const p = direto ? null : bvPrimeiroHorario(itens, opcoes, hist);
@@ -959,7 +977,15 @@ function bvEscolhaNaLista(itens, opcoes, direto = '', hist = []) {
   }
   const varias = new Set(ts.map((x) => (x.o ? String(x.o.id) : ''))).size > 1;
   const vale = varias && !!ult.o && ['horario', 'sequencia'].includes(opcoes.tipo) && ult.k === itens.length - 1;
-  return { linha: vale ? `\nO cliente tocou em mais de uma opção da lista neste turno (dado): vale a última, "${bvNeutralizar(String(ult.o.rotulo))}" (id ${ult.o.id}). Siga com ela, sem perguntar de novo qual ele quer.` : '' };
+  if (!vale) return { linha: '' };
+  const tocados = [...new Map(ts.filter((x) => x.o).map((x) => [String(x.o.id), x.o])).values()], nome = (o) => `"${bvNeutralizar(String(o.rotulo))}" (id ${o.id})`;
+  const e = (xs) => xs.join(', ').replace(/, (?=[^,]*$)/, ' e ');
+  // lista de remarcacao (`rec`) segue com reagendar; mais tocados que pessoas, a ultima vale e o modelo pergunta (revisao 18/12)
+  if (Number(faltam) >= 2 && opcoes.tipo === 'horario' && tocados.length <= Number(faltam) && !tocados.some((o) => (o.valor || {}).rec)) {
+    return { linha: `\nO cliente tocou em mais de um horário da lista neste turno (dado): ${e(tocados.map(nome))}. O pedido tem ${Number(faltam)} pessoas por marcar: todos valem, um agendamento de cada vez. Chame agendar com id_opcao_horario ${tocados[0].id} neste turno, sem buscar de novo; mande o resumo, diga que ${tocados.length > 2 ? 'os outros horários ficam para as próximas pessoas' : 'o outro horário fica para a próxima pessoa'} e pergunte só se pode confirmar este. Depois do sim, a ferramenta diz qual é o próximo.` };
+  }
+  const outros = e(tocados.filter((o) => o !== ult.o).map(nome));
+  return { linha: `\nO cliente tocou em mais de uma opção da lista neste turno (dado): vale a última, ${nome(ult.o)}. Siga com ela, sem perguntar de novo qual ele quer; na resposta, diga qual ficou e, em afirmação, sem outra pergunta, que se ele queria também ${outros} para outra pessoa é só dizer para quem; a única pergunta da mensagem é a de confirmar (se a ferramenta disser que ficou guardado para outra pessoa do pedido, siga a ferramenta).` };
 }
 // Prova do toque (owner, 04/12): o toque no horario e a ultima etapa do agendamento e grava sem resumo. O toque volta so como o texto
 // do titulo, sem dizer de qual lista: a prova exige a oferta atual de horarios, carimbada (`em`); o turno feito so de toques numa
@@ -1158,7 +1184,7 @@ function bvDadoNovo(fala, opcoes, hist, ms) {
 }
 function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
   const corrida = bvCorrida(itens, hist);
-  const ts = bvToques(itens, opcoes).filter((x) => x.o != null);
+  const ts = bvToques(itens, opcoes).filter((x) => x.o != null), ids = [...new Set(ts.map((x) => String(x.o.id)))];
   const toque_com_id = ts.length > 0 || !!bvPrimeiroHorario(itens, opcoes, hist); // "o primeiro" tambem e escolha: poupa o laco
   const poupa = toque_com_id && bvVezesDaLista(hist, opcoes) < 3;
   const ult = (Array.isArray(hist) ? hist : []).filter((h) => h && h.direcao === 'saida' && !h.equipe).pop();
@@ -1171,6 +1197,11 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
     laco_ativo: !corrida && !poupa && !retorno && !!bvLaco(hist, opcoes) && !bvDadoNovo(fala, opcoes, hist, chegadas.length ? Math.max(...chegadas) : NaN),
     recebida_min: chegadas.length ? new Date(Math.min(...chegadas)).toISOString() : null,
     escolha: !corrida && ts.length && ['horario', 'sequencia'].includes(opcoes.tipo) && opcoes.em ? `${ts[ts.length - 1].o.id}@${opcoes.em}` : null,
+    // D1 (18/12): todos os tocados no turno, na ordem, so quando sao mais de um (a ferramenta guarda os outros para as proximas pessoas)
+    ...(!corrida && ids.length > 1 && ['horario', 'sequencia'].includes(opcoes.tipo) && opcoes.em ? { toques: ids.map((id) => `${id}@${opcoes.em}`) } : {}),
+    // item de sequencia tocado por ultimo no turno, sem dado novo na fala: o bv-graces nao busca de novo (ja_tocou; 994 e 3788, 18/12)
+    ...(!corrida && ts.length && ts[ts.length - 1].k === itens.length - 1 && opcoes.tipo === 'sequencia' && opcoes.em && !bvDadoNovo(fala, opcoes, hist, chegadas.length ? Math.max(...chegadas) : NaN)
+      ? { escolha_seq: `${ts[ts.length - 1].o.id}@${opcoes.em}` } : {}),
     idade_dita: bvIdadeDita(hist, fala),
     falas: bvFalasSessao(hist, fala),
   };
@@ -1179,4 +1210,4 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 if (typeof module !== 'undefined') {
   module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvRemarcarDaEquipe, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvUltimoAoModelo, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM, bvIdadeDita, bvServicoDeIdade, BV_DADOS_CADASTRO, BV_SEMANA };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { bvTrocaServico, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });
+if (typeof module !== 'undefined') Object.assign(module.exports, { bvTrocaServico, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvFaltaCalada, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });

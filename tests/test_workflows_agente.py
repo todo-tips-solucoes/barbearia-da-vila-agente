@@ -1292,7 +1292,8 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
         # G-g (16/12): em sessao nova (hist vazio) o sim solto le a ultima pergunta da sessao anterior, sem o pedido anterior
         self.assertIn("const simSolto = rec.sessaoNova && !bvLojaFalouPrimeiro(ctx, convite, bvMRecusa(ctx.pedido, Date.now(), {{BV:conversa.janela_recencia_min}}));", p)
         self.assertIn("+ (sinais.corrida ? '' : (sinais.laco_ativo ? bvLaco(hist, rec.opcoes) : bvPerguntaAberta(simSolto ? ctx.historico : hist, fala, Date.now(), simSolto, ctx.pendente)))", p)
-        self.assertIn("const toque = bvEscolhaNaLista(itens, rec.opcoes, direto, hist);", p)  # 04/12: com a prova do toque, a linha do toque unico
+        # 04/12: com a prova do toque, a linha do toque unico; D1 (18/12): com duas pessoas por marcar, todos os horarios tocados valem
+        self.assertIn("const faltam = !pedT.idCliente ? 0 : (Number((pedT.pessoas || {}).pedidas) || 0) - (Number((pedT.pessoas || {}).marcadas) || 0);\nconst toque = bvEscolhaNaLista(itens, rec.opcoes, direto, hist, faltam);", p)
         # o toque com id poupa so a terceira vez; na quarta transfere (07/12: o toque num titulo repetido nao poupa)
         self.assertIn("const sinais = bvSinaisTurno({ itens, hist, opcoes: rec.opcoes, fala: falaBarreira, retorno });\nconst poupa = sinais.poupa;", p)
         self.assertIn("+ bvContextoOferta(rec.opcoes) + (toque ? toque.linha : '');", p)
@@ -1620,8 +1621,8 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
             self.assertEqual(self.ultimo_toque_cadastro, "", ped)
         self.assertEqual(self.preparar(["15:40 Kiel"], pedido=dict(self.CLIENTE, retorno="outro-turno")), ("2@" + self.EM, True))
 
-    def compor(self, texto, reler, toque="", feita=None, oferta=None, antes=0):
-        refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": oferta if antes == 0 else antes, "historico": [self.LISTA], "feita": feita}],
+    def compor(self, texto, reler, toque="", feita=None, oferta=None, antes=0, pedido=None):
+        refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": oferta if antes == 0 else antes, "historico": [self.LISTA], "feita": feita, "pedido": pedido}],
                 "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": True, "toque": toque}],
                 "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "15:40 Kiel", "recebida_em": "2026-12-04T15:02:00.000Z"}]}]}
         return self.rodar("Compor", [dict({"opcoes": oferta, "proposta_nova": False}, **reler)], refs)
@@ -1667,6 +1668,15 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         dois = "Marquei o primeiro para 10/12 às 15:40. O segundo fica corte adulto com Kiel em quinta-feira, 10/12 às 16:20 (R$ 90,00). Posso confirmar?"
         self.assertEqual(self.compor(dois, dict(gravou, proposta_nova=True), "2@" + self.EM)["saida"], [{"n": 1, "tipo": "texto", "texto": dois}])
         self.assertEqual(self.nos["Compor"]["parameters"]["jsCode"].count("{{BV:textos.pessoas_faltam}}"), 1)
+        # barreira (e, 18/12; PROD 18/12, contato 3788): o sim gravou o 1o de dois e o texto so fala do gravado: o que falta vai junto
+        falta = self.cfgs["integracao"]["textos"]["pessoas_faltam"].replace("{falta}", "mais uma pessoa")
+        calado = "Prontinho! Seu corte adulto com o Kiel ficou agendado para quinta-feira, 10/12, às 15:40."
+        pelo_sim = dict(gravou, direta=None)
+        self.assertEqual(self.compor(calado, pelo_sim, pedido={"pessoas": dict(conta, marcadas=0)})["saida"], [{"n": 1, "tipo": "texto", "texto": calado}, {"n": 2, "tipo": "texto", "texto": falta}])
+        # o texto que ja fala da proxima pessoa, a escrita de outro turno (marcadas ja era 1) e o resumo novo no turno: como veio
+        for texto, ped, reler in ((calado + " Agora o do seu pai: qual serviço ele vai fazer?", {"pessoas": dict(conta, marcadas=0)}, pelo_sim),
+                                  (calado, {"pessoas": conta}, pelo_sim), (calado, {"pessoas": dict(conta, marcadas=0)}, dict(pelo_sim, proposta_nova=True))):
+            self.assertEqual(self.compor(texto, reler, pedido=ped)["saida"], [{"n": 1, "tipo": "texto", "texto": texto}], texto)
 
     def test_toque_sem_escrita_com_texto_que_afirma(self):  # 6b
         falso = "Prontinho! Seu corte ficou agendado para quinta-feira, 10/12, às 15:40."
