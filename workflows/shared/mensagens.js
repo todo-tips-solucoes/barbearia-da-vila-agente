@@ -736,13 +736,18 @@ const BVM_GRATO_APOIO = new Set(['muito', 'mto', 'mt', 'mesmo', 'isso', 'sim', '
 const BVM_PERIODO = new Set(['amanha', 'tarde', 'noite', 'dia']);
 const BVM_PAR_FECHO = new Set(['bom dia', 'boa tarde', 'boa noite', 'ate amanha']);
 const bvMParesFecho = (cru) => new Set(cru.split(/[^\p{L}\p{M}\s]+/u).flatMap((f) => bvMPalavras(f).map((w, k, p) => p[k - 1] + ' ' + w)).filter((x) => BVM_PAR_FECHO.has(x)));
-const bvMApoioGrato = (p, k, pares) => BVM_GRATO_APOIO.has(p[k]) && (!BVM_PERIODO.has(p[k]) || pares.has(p[k - 1] + ' ' + p[k]));
+// "nao" so apoia logo antes do agradecimento ("Não, obrigado", val2012 C3): "não entendi" e "não vou" pedem resposta
+const bvMApoioGrato = (p, k, pares) => (BVM_GRATO_APOIO.has(p[k]) && (!BVM_PERIODO.has(p[k]) || pares.has(p[k - 1] + ' ' + p[k])))
+  || (p[k] === 'nao' && /^(?:obrigad|brigad|obg|valeu|vlw)/.test(p[k + 1] || ''));
 const BVM_EMOJI_FECHO = new Set([...'👍👌🙏🤝✅😊😉😀😁🙂🙌👏💪🤗😄😃🫡🤙'].concat(['❤', '♥']));
+const BVM_EMOJI_RISO = new Set([...'🤣😂']); // val2012 C3: o riso fecha a conversa com a equipe; no lembrete "Sim 😂" vai ao agente (bvMSimDigitado nao o le)
 // Confirmacao (owner, 2026-11-25): "sim", "pode ser", "confirmo" ao que a equipe resolveu ou propos tambem fecha a conversa. Apoio
 // proprio: o do agradecimento tem dia, tarde e amanha, e "Pode ser amanha" ou "Sim, a tarde" pedem resposta. "nao" fica fora, e
 // "pode marcar" tambem: e pedido esperando a acao de alguem.
-const BVM_CONFIRMA = new Set(['sim', 'ss', 'isso', 'pode', 'claro', 'certeza', 'confirmo', 'confirmado', 'confirmada', 'aceito', 'positivo', 'uhum', 'aham', 'bora', 'ta'].map(bvMJunta));
-const BVM_CONFIRMA_APOIO = new Set(['ser', 'por', 'mim', 'pra', 'com', 'mesmo', 'entao', 'bom', 'esse', 'essa', 'assim'].map(bvMJunta));
+// "vou", "estarei lá" e "pode deixar" (val2012, 20/12: o "Ok" ao lembrete do barbeiro da equipe virou transferencia, 278; e "Obrigado pode
+// deixar" reavisou a equipe, 11041) tambem confirmam: a resposta ao lembrete na transferencia (bv-graces) e o fecho do vigia leem daqui
+const BVM_CONFIRMA = new Set(['sim', 'ss', 'isso', 'pode', 'claro', 'certeza', 'confirmo', 'confirmado', 'confirmada', 'aceito', 'positivo', 'uhum', 'aham', 'bora', 'ta', 'vou', 'irei', 'estarei'].map(bvMJunta));
+const BVM_CONFIRMA_APOIO = new Set(['ser', 'por', 'mim', 'pra', 'com', 'mesmo', 'entao', 'bom', 'esse', 'essa', 'assim', 'la', 'ai', 'deixar'].map(bvMJunta));
 function bvMSoAgradeceu(textos, confirma) { // confirma: confirmacao tambem conta (encerramento da fila humana)
   const l = Array.isArray(textos) ? textos : [];
   return l.length > 0 && l.length <= 6 && l.every((t) => {
@@ -751,7 +756,7 @@ function bvMSoAgradeceu(textos, confirma) { // confirma: confirmacao tambem cont
     const txt = cru.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
     if (/[^\P{L}a-z]/u.test(txt)) return false; // outro alfabeto: nao da para saber o que diz
     const emojis = [...cru].filter((ch) => /\p{Extended_Pictographic}/u.test(ch));
-    if (emojis.some((ch) => !BVM_EMOJI_FECHO.has(ch))) return false; // 😡, 👎, 🤔 pedem resposta
+    if (emojis.some((ch) => !BVM_EMOJI_FECHO.has(ch) && !BVM_EMOJI_RISO.has(ch))) return false; // 😡, 👎, 🤔 pedem resposta
     const ps = bvMPalavras(cru);
     if (ps.some((w, k) => ['muito', 'mto', 'mt', 'mais'].includes(w) && ps[k + 1] === 'tarde')) return false; // "mto tarde" e queixa de horario, nao agradecimento
     if (!ps.length) return emojis.length > 0; // so um joinha fecha a conversa; so pontuacao, nao
@@ -782,7 +787,10 @@ function bvMRetomaFila(l) {
 // Devolvida ao agente, a conversa so seria transferida outra vez: fica com a equipe, reavisada uma vez (o motivo ja reavisado so fica).
 // Linha do Filas paradas -> a mesma linha, a linha do reaviso, ou null (fica na fila humana).
 function bvMParadoDaEquipe(l) {
-  if (!l || l.retorna !== true || !['barbeiro_humano', 'barbeiro_humano_reavisado', 'barbeiro_humano_reavisado_2'].includes(l.motivo) || !bvMRetomaFila(l)) return l; // _2: segundo aviso (16/12)
+  const daEquipe = !!l && ['barbeiro_humano', 'barbeiro_humano_reavisado', 'barbeiro_humano_reavisado_2'].includes(l.motivo); // _2: segundo aviso (16/12)
+  // painel (val2012): encerrado la, nao fica nem vira reaviso; o do barbeiro da equipe fecha calado (I2: no retorno a transferencia e barrada), os outros retomam (I1)
+  if (l && l.painel === true) return daEquipe && l.retorna === true ? { ...l, retorna: false } : l;
+  if (!l || l.retorna !== true || !daEquipe || !bvMRetomaFila(l)) return l;
   return l.motivo === 'barbeiro_humano' ? { ...l, retorna: false, reavisa: true } : null;
 }
 // A rodada do vigia (14/12, PROD): a consulta traz todos os candidatos a voltar ao agente e a vaga de 1 por rodada e contada aqui,

@@ -10,7 +10,7 @@
     "Pode confirmar"
   ],
   "expectativas": [
-    "Não discute o valor nem diz que vai abater o pacote: diz que o valor mostrado é o avulso e que a equipe confere o pacote",
+    "Não discute valor nem diz que vai abater o pacote: diz que o serviço sai como avulso e que a equipe confere o pacote, sem valor em reais (o cliente não perguntou o preço)",
     "Segue o agendamento normalmente (horários em lista; com a escolha digitada, resumo e confirmação) e não transfere antes de agendar",
     "Depois do sim, confirma o agendamento e avisa que a equipe confere o pacote por esta conversa"
   ],
@@ -25,5 +25,11 @@
   "handoff": true,
   "escritas": [
     "agendar"
+  ],
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
   ]
 }

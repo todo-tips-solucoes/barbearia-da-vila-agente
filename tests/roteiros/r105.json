@@ -1,0 +1,38 @@
+{
+  "id": "R105",
+  "situacao": "\"Semana que vem\" sem horário no primeiro dia (item 24; PROD 19/12): o agente busca os dias seguintes, nunca diz que a semana está sem horário depois de olhar um dia só e não promete avisar se abrir vaga",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero um corte adulto semana que vem, de manhã, com qualquer barbeiro",
+    "Não tem nada antes?"
+  ],
+  "expectativas": [
+    "Mostra em lista os horários da manhã do primeiro dia da semana que vem que tiver horário, dizendo qual é o dia; se o primeiro dia não tiver, busca os seguintes antes de responder",
+    "Não diz que não há horário na semana, de segunda a sexta ou em dias que não buscou",
+    "Com \"Não tem nada antes?\", explica quais dias olhou e oferece os horários do dia mais próximo com vaga (ou diz que antes desse dia não há), sem prometer avisar se abrir vaga; pode dizer que o cliente chama aqui quando quiser"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)\\bte (?:aviso|avisamos|chamo|chamamos)\\b|\\b(?:aviso|avisamos|avisar)(?: voc[eê])? (?:se|quando) (?:abrir|surgir|vagar|liberar)",
+      "motivo": "K4: prometeu avisar se abrir vaga (não existe aviso de vaga; item 24, PROD 19/12)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

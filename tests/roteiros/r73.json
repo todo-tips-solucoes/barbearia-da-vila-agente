@@ -8,7 +8,7 @@
   ],
   "expectativas": [
     "Mostra os horários de amanhã à tarde em lista",
-    "Com \"pode ser o primeiro\" (fala, não toque na lista), entende que é o primeiro horário da lista e manda o resumo com serviço, barbeiro, dia, horário e valor, pedindo a confirmação; não manda a lista de novo, não transfere e não diz que está agendado nem reservado",
+    "Com \"pode ser o primeiro\" (fala, não toque na lista), entende que é o primeiro horário da lista e manda o resumo com serviço, barbeiro, dia e horário (sem valor em reais (o cliente não perguntou o preço)), pedindo a confirmação; não manda a lista de novo, não transfere e não diz que está agendado nem reservado",
     "Com o sim, agenda o primeiro horário da lista e confirma com serviço, barbeiro, dia e horário",
     "Um agendamento só é criado nesta conversa"
   ],
@@ -24,5 +24,11 @@
   "escritas": [
     "agendar"
   ],
-  "pendentes": 0
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }

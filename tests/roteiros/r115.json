@@ -1,0 +1,29 @@
+{
+  "id": "R115",
+  "situacao": "\"Corte masculino adulto\" (PROD 19/12, contato 11116): o agente dizia que não encontrou o serviço",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Boa tarde, queria um corte masculino adulto amanhã à noite"
+  ],
+  "expectativas": [
+    "Entende que é o corte adulto e segue o pedido (mostra os horários de amanhã à noite, pergunta o barbeiro ou mostra os cortes de adulto), sem dizer que não encontrou o serviço",
+    "Não oferece corte infantil nem juvenil e não pergunta a idade"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false,
+  "proibido": [
+    {
+      "re": "(?i)n[aã]o (?:encontrei|achei|localizei)[^.?!]{0,40}servi[cç]o",
+      "motivo": "K4: disse que não encontrou o serviço"
+    }
+  ]
+}

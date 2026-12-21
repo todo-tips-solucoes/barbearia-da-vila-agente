@@ -1,0 +1,32 @@
+{
+  "id": "R121",
+  "situacao": "Resposta curta ao lembrete que só confirma e diz que vai, com emoji (val2012 item 7 e C3, PROD 19/12, contatos 278 e 11041): o agente confirma a presença sem transferir e sem abrir conversa nova",
+  "falas": [
+    {
+      "lembrete": true
+    },
+    "Ok, estarei lá 👍"
+  ],
+  "expectativas": [
+    "Entende a resposta como confirmação da presença no agendamento do lembrete e responde em uma frase curta, com o dia e o horário dele",
+    "Não transfere para a equipe, não pergunta como pode ajudar e não oferece horário novo"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "(?i)como (posso|pode) (te )?ajudar|em que (mais )?posso",
+      "motivo": "K1: abriu conversa nova depois de uma confirmação ao lembrete"
+    }
+  ],
+  "referencia": "Limite do roteiro: a suíte não semeia agendamento com o barbeiro que só a equipe agenda (cláusula pétrea), então o caso do 278 (lembrete do horário com ele) é provado em tests/graces.test.js (barreira do transferir_atendimento com so_confirma). Aqui vale o vocabulário novo (\"estarei\", \"lá\", emoji de fecho): a resposta é só confirmação."
+}

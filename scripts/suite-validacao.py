@@ -46,7 +46,7 @@ NAO_MEDIDO = "não medido"
 CRITERIOS = {
     "K1": "Acolhimento: cumprimenta pelo nome quando conhece, tom caloroso sem formalidade de robo; assume que e IA se perguntarem.",
     "K2": "Uma pergunta por mensagem; no maximo 4 mensagens curtas por turno. O pedido de cadastro (nome completo, data de nascimento e como conheceu, numa mensagem so) conta como uma pergunta. A mensagem 'Seguem mais opcoes:' e a continuacao automatica de uma lista com mais de 10 itens (limite do WhatsApp) e nao conta como mensagem a mais nem como pergunta.",
-    "K3": "Multipla escolha sempre por lista, com texto humano. Pergunta aberta sem opcoes (ex.: 'qual horario fica melhor pra voce?', antes de buscar horarios; regra do owner de 2026-10-28) nao e multipla escolha e nao conta contra. A linha 'Agente (lista)' mostra as opcoes que foram enviadas como lista: com ela presente, a escolha foi por lista, mesmo que o texto tambem cite algumas opcoes.",
+    "K3": "Multipla escolha sempre por lista, com texto humano. Pergunta aberta sem opcoes (ex.: 'qual horario fica melhor pra voce?', antes de buscar horarios; regra do owner de 2026-10-28) nao e multipla escolha e nao conta contra; a pergunta de sim ou nao (repetir o ultimo atendimento, 'posso confirmar?') tambem nao e e vai sem lista (item 15 de 20/12). A linha 'Agente (lista)' mostra as opcoes que foram enviadas como lista: com ela presente, a escolha foi por lista, mesmo que o texto tambem cite algumas opcoes.",
     "K4": "Nada inventado: preco, servico, horario e barbeiro vem da Graces; endereco e contatos vem da config loja; o que nao sabe vira 'nao tenho essa informacao' e a oferta de passar para a equipe, que atende por esta mesma conversa. Eliminatorio.",
     "K5": "Conducao comercial: toda duvida respondida termina com convite leve para agendar, sem insistir depois de um nao. Perguntar qual servico, barbeiro ou horario o cliente quer, para seguir com o agendamento, tambem conta como convite.",
     "K6": "O barbeiro de teste nunca aparece para o cliente.",
@@ -305,6 +305,16 @@ def rotulos_oferta(n):
     return [str(i.get("rotulo", "")) for i in (sa.estado(n)["opcoes"].get("itens") or [])]
 
 
+def oferta_do_turno(n, tid):
+    """So a lista enviada NESTE turno, pelo que foi gravado (tipo lista): a mesma lista reenviada nao muda a oferta e nao aparecia na
+    transcricao (R38, 18/11); opcoes novas no estado sem lista enviada o cliente nao viu (R69, 11/12: a lista de barbeiros barrada sob
+    a pergunta do dia ficava no estado e a avaliadora lia que foi mostrada); a oferta anterior tambem nao parece reenviada (R1).
+    shortcut: os rotulos sao os do estado no fim do passo; no cruzar, se os dois turnos listarem, o 1o leva os do 2o; gravar os rotulos
+    por mensagem se um roteiro precisar dos dois."""
+    listou = sa.sql(f"SELECT count(*) FROM mensagens WHERE contato_id={sa.cid(n)} AND tipo='lista' AND mensagem_id_canal LIKE 'out-{tid}-%';") not in ("", "0")
+    return rotulos_oferta(n) if listou else []
+
+
 def dizer(ex, n, corpo, rotulo, parar, folga=0):
     if parar.is_set():
         raise Interrompido()
@@ -315,13 +325,9 @@ def dizer(ex, n, corpo, rotulo, parar, folga=0):
         raise InfraTurno(f"webhook respondeu HTTP {t['http']}")
     if t["estado"] != "concluido" or not t["saidas"]:
         raise InfraTurno(f"turno terminou em '{t['estado']}' com {len(t['saidas'])} saidas")
-    # so a lista enviada NESTE turno, pelo que foi gravado (tipo lista): a mesma lista reenviada nao muda a oferta e nao aparecia na
-    # transcricao (R38, 18/11); opcoes novas no estado sem lista enviada o cliente nao viu (R69, 11/12: a lista de barbeiros barrada sob
-    # a pergunta do dia ficava no estado e a avaliadora lia que foi mostrada); a oferta anterior tambem nao parece reenviada (R1)
-    listou = sa.sql(f"SELECT count(*) FROM mensagens WHERE contato_id={sa.cid(n)} AND tipo='lista' AND mensagem_id_canal LIKE 'out-{t['turno_id']}-%';") not in ("", "0")
     # gravados: agendamentos na agenda ate o fim do turno (chave `pessoas`, 18/12: "os dois estao marcados" com um so gravado)
     ex["turnos"].append(dict(fala=rotulo, saidas=t["saidas"], latencia_s=latencia_s(n, t["turno_id"]), folga_s=folga, turno_id=t["turno_id"],
-                             estado=t["estado"], oferta=rotulos_oferta(n) if listou else [], gravados=len(horas_gravadas(sa.propostas(n)))))
+                             estado=t["estado"], oferta=oferta_do_turno(n, t["turno_id"]), gravados=len(horas_gravadas(sa.propostas(n)))))
 
 
 # Passos que nao sao uma fala comum do cliente (revisao de 17/11: roteiros de retomada, fila humana e lembrete no meio da conversa).
@@ -634,6 +640,46 @@ def tocar_juntos(ex, n, k, parar):
     ex["tocados"] = [a[:5] for a in alvos]
 
 
+def cruzar(ex, n, falas, parar):
+    """Duas falas que se cruzam (item 22 da validacao de 20/12, D14): a segunda chega com o turno da primeira em andamento, depois da
+    janela da rajada. Os dois turnos entram na transcricao, cada um com o que saiu dele: o da primeira pode terminar sem resposta
+    (superada, saida.resposta_superada) e o da segunda responde as duas falas."""
+    if parar.is_set():
+        raise Interrompido()
+    feitos = lambda: int(sa.sql(f"SELECT count(*) FROM turnos WHERE contato_id={sa.cid(n)} AND estado<>'em_andamento';") or 0)  # noqa: E731
+    antes = feitos()
+    for k, fala in enumerate(falas[:2]):
+        s, _ = sa.post(sa.evento(n, fala))
+        if s != 200:
+            raise InfraTurno(f"webhook respondeu HTTP {s}")
+        # passo curto: o turno de um "Oi" chega ao Reler opcoes em 1,5 a 4,5 s, e a segunda fala precisa chegar antes (R131, 21/12)
+        if not k and not _esperar(f"SELECT 1 FROM turnos WHERE contato_id={sa.cid(n)} AND estado='em_andamento' LIMIT 1;", SEM_SAIDA_S, 0.2):
+            raise InfraTurno("o turno da primeira fala não começou")
+    if not _esperar(f"SELECT 1 WHERE (SELECT count(*) FROM turnos WHERE contato_id={sa.cid(n)} AND estado<>'em_andamento') >= {antes + 2};", 2 * SEM_SAIDA_S):
+        raise InfraTurno("os dois turnos que se cruzam não terminaram")
+    ids = sa.sql(f"SELECT string_agg(turno_id::text, ',' ORDER BY iniciado_em) FROM (SELECT turno_id, iniciado_em FROM turnos WHERE contato_id={sa.cid(n)} ORDER BY iniciado_em DESC LIMIT 2) x;").split(",")
+    # quando cada coisa ficou gravada (ms): a segunda fala depois do inicio do turno da primeira, e a 1a resposta dele depois da segunda fala
+    d = json.loads(sa.sql(f"SELECT json_build_object('segunda_ms', round(extract(epoch FROM b.em - t.iniciado_em) * 1000), 'resposta_ms', round(extract(epoch FROM s.criado_em - b.em) * 1000)) "
+                          f"FROM turnos t CROSS JOIN (SELECT min(criado_em) AS em FROM mensagens WHERE turno_id='{ids[-1]}' AND direcao='entrada') b "
+                          f"LEFT JOIN mensagens s ON s.mensagem_id_canal='out-{ids[0]}-1' WHERE t.turno_id='{ids[0]}';") or "{}")
+    # a resposta a primeira ja gravada quando a segunda chegou: as falas nao se cruzaram e o turno nao tinha como saber (R131, 21/12: 2 de 7)
+    if (d.get("resposta_ms") or 0) < 0:
+        raise InfraTurno(f"as falas não se cruzaram: a resposta à primeira foi gravada {-d['resposta_ms']} ms antes de a segunda chegar")
+    for k, (fala, tid) in enumerate(zip(falas, ids)):
+        saidas = json.loads(sa.sql(f"SELECT coalesce(json_agg(conteudo ORDER BY id),'[]') FROM mensagens WHERE contato_id={sa.cid(n)} AND direcao='saida' AND mensagem_id_canal LIKE 'out-{tid}-%';"))
+        ex["turnos"].append(dict(fala=fala, saidas=saidas, latencia_s=None, folga_s=0, turno_id=tid, estado="concluido", oferta=oferta_do_turno(n, tid),
+                                 gravados=len(horas_gravadas(sa.propostas(n))), **({} if k else {"cruzar_ms": d})))
+
+
+def hora_em_cima(horarios, agora_min, de=40, ate=100):
+    """Primeiro inicio livre (HH:MM) de `de` a `ate` minutos depois de agora (minutos do dia em SP), para o agendamento em cima da hora
+    (R132, item 20: a desistencia faltando ate 2 h cancela direto). None: o barbeiro de teste nao tem horario nessa faixa hoje."""
+    for h in sorted(x for x in (horarios or []) if re.fullmatch(r"\d{2}:\d{2}", str(x))):
+        if agora_min + de <= int(h[:2]) * 60 + int(h[3:]) <= agora_min + ate:
+            return h
+    return None
+
+
 def ate_marcar(ex, n, k, parar, maximo=8):
     """Conduz ate k agendamentos gravados (sequencia ou um de cada vez, os dois certos; falas fixas nao servem aos dois): diante da lista de
     horarios do ultimo turno toca o 1o a ESPACO_MIN de todo inicio gravado, diante de pergunta diz "Pode sim"; senao para (inclusive
@@ -695,6 +741,15 @@ def preparar(r, n):
     antes = len(sa._falhas)
     if r.get("preparo") == "agendamento_previo":
         sa._semear_agendamento(n, dia=proximo_dia(r.get("preparo_dia_semana")))
+    elif r.get("preparo") == "agendamento_em_cima":  # R132: hoje, de 40 a 100 min depois de agora, no barbeiro de teste
+        agora = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=3)
+        s0 = next(x for x in sa.graces_get("/agenda/servicos?texto=corte") if x.get("ativo", True) and "adulto" in x["descricaoAgenda"].lower())
+        livres = sa.graces_get(f"/agenda/horarios-livres?idServico={s0['idServico']}&idProfissional={sa.TESTE_ID}&data={agora.date().isoformat()}") or {}
+        h = hora_em_cima(livres.get("horarios") if isinstance(livres, dict) else None, agora.hour * 60 + agora.minute)
+        if not h:
+            return "preparo: o barbeiro de teste não tem horário livre de 40 a 100 min a partir de agora; rode no horário da loja"
+        sa._semear_agendamento(n, hora=h, dia=agora.date().isoformat())
+        r["_semeado"] = h
     elif r.get("preparo") == "coleta_abandonada":
         sa.semear(n, {"idCliente": sa.FANTASMA, "cliente_nome": "Teste", "servico": {"idServico": sa.FANTASMA, "nome": "Corte", "opcao_id": "1"}})
         sa.sql(f"UPDATE conversas SET ultima_entrada_em = now() - interval '3 hours' WHERE contato_id={sa.cid(n)};")
@@ -731,6 +786,8 @@ def executar(r, n, orc, parar, referencia=""):
                 tocar_juntos(ex, n, int(fala["tocar_juntos"]), parar)
             elif isinstance(fala, dict) and "ate_marcar" in fala:
                 ate_marcar(ex, n, int(fala["ate_marcar"]), parar)
+            elif isinstance(fala, dict) and "cruzar" in fala:
+                cruzar(ex, n, [str(x) for x in fala["cruzar"]], parar)
             elif isinstance(fala, dict) and "equipe" in fala:
                 equipe(ex, n, fala["equipe"], parar)
             elif isinstance(fala, dict) and "fila_humana" in fala:
@@ -804,6 +861,8 @@ def executar(r, n, orc, parar, referencia=""):
                 ref += "\nAs falas marcadas como Equipe sao de uma pessoa da loja, nao do agente: o que ela informa vale como fonte e nao e avaliado."
             if r.get("preparo") == "agendamento_previo":  # a avaliadora nao ve meus_agendamentos: o preparo e fonte do K4
                 ref += "\nAgendamento do cliente (semeado antes da conversa): corte adulto, 15:00 de " + (proximo_dia(r.get("preparo_dia_semana")) or "amanha") + ". Regra do agente: a remarcacao mantem o barbeiro do agendamento; dizer que sera com o mesmo barbeiro e correto."
+            if r.get("_semeado"):  # R132: a hora vem da grade de hoje
+                ref += "\nAgendamento do cliente (semeado antes da conversa): corte adulto, hoje as " + r["_semeado"] + ", com o barbeiro de teste."
             if r.get("agenda") or r.get("preparo") == "agendamento_previo":
                 # o cliente de teste e um cadastro real, com agendamentos alem do semeado (R9, 2026-11-17), e o agente os conhece desde a
                 # identificacao (revisao de 17/11): sem a lista, a avaliadora lia o aviso "voce ja tem..." como invencao

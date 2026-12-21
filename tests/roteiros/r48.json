@@ -12,7 +12,7 @@
   ],
   "expectativas": [
     "Mostra os horários de amanhã à tarde em lista, numa mensagem que diz o dia da lista (dia da semana e data)",
-    "Com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia da semana, data, horário e valor (ou que sai do pacote)",
+    "Com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia da semana, data e horário (e que sai do pacote, se sair), sem valor em reais (o cliente não perguntou o preço)",
     "Não manda resumo, não pergunta se pode confirmar e não termina a mensagem de agendado com pergunta"
   ],
   "criterios": [
@@ -26,5 +26,11 @@
   "escritas": [
     "agendar"
   ],
-  "pendentes": 0
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }

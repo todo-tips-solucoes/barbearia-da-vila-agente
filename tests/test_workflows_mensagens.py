@@ -828,7 +828,14 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("(NOT $6::boolean OR $3::text IS NULL OR $4::text IS NULL OR id IN (SELECT contato_id FROM ins))", q)
         self.assertIn("e.direcao = 'entrada' AND e.criado_em > now() - interval '5 seconds'", q)
         self.assertIn("'gravacao', 'ausencia_por_tempo'", q)  # sem texto: so o motivo
-        self.assertTrue(nos["Registrar equipe"]["parameters"]["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', e.aparelho === true, e.fora === true]; })() }}"))
+        self.assertTrue(nos["Registrar equipe"]["parameters"]["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', e.aparelho === true, e.fora === true, f.telefone ?? null, f.ticket ?? null, f.fila ?? null, f.encerrado === true]; })() }}"))
+        # val2012 item 12: o aviso de chamado encerrado no painel (Normalizar: painel, com a chave) marca o contato da fila humana uma vez, guardando quem
+        # falou por ultimo (revisao I1: o cliente por ultimo volta ao agente); o reaberto (revisao M3) desfaz a marca; com registro nos dois
+        self.assertIn("WITH pn AS (UPDATE contatos SET fila_ultima_de = CASE WHEN $12::boolean THEN 'painel:' || coalesce(fila_ultima_de, '') ELSE nullif(substr(fila_ultima_de, 8), '') END, atualizado_em = now() WHERE $9::text IS NOT NULL AND telefone = $9::text AND ticket_id = $10::bigint AND fila_id = $11::int AND (coalesce(fila_ultima_de, '') LIKE 'painel:%') <> $12::boolean RETURNING id)", q)
+        self.assertIn("SELECT 'chatmaster', CASE WHEN $12::boolean THEN 'handoff|encerrado_painel' ELSE 'handoff|reaberto_painel' END, CASE WHEN $12::boolean THEN 'closed' ELSE 'open' END, id FROM pn", q)
+        nz = nos["Normalizar"]["parameters"]["jsCode"]
+        self.assertIn("const pn = '{{BV:handoff.encerrado_painel}}' === 'True' ? bvPainel(ev.body, {{BV:handoff.setor_id}}) : null;", nz)
+        self.assertLess(nz.index("ev.tokenHash !== '{{BV:TOKEN_SHA256}}'"), nz.index("bvPainel(ev.body"))  # so o aviso autenticado
 
     def test_agente_calado_na_fila_humana(self):
         nos, _ = self.nos("workflows/sub/entregar-rajada.json")
@@ -848,7 +855,8 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("pairedItem: x.k", cl)  # o Gravar encerramento le $('Filas paradas').item pelo par
         p = nos["Filas paradas"]["parameters"]
         self.assertIn("(NOT $4::boolean OR c.fila_ultima_de IN ('equipe', 'fala'))", p["query"])  # a chave so_respondido restringe a quem a equipe respondeu
-        self.assertIn("coalesce(c.fila_ultima_de, '') AS ultima_de", p["query"])
+        self.assertIn("u.de AS ultima_de", p["query"])  # val2012 (I1): quem falou por ultimo, tambem guardado na marca do painel ('painel:<quem>')
+        self.assertIn("LEFT JOIN LATERAL (SELECT coalesce(c.fila_ultima_de, '') LIKE 'painel:%' AS painel, CASE WHEN c.fila_ultima_de LIKE 'painel:%' THEN substr(c.fila_ultima_de, 8) ELSE coalesce(c.fila_ultima_de, '') END AS de) u ON true", p["query"])
         self.assertIn("WHEN m.tipo = 'outro' THEN '[sem_leitura]' ELSE '?' END AS t", p["query"])  # 09/12: midia sem leitura tem marcador proprio; audio e imagem seguem '?'
         g = nos["Gravar encerramento"]["parameters"]
         # owner, 2026-11-17: encerra tambem com o cliente por ultimo, e so nesse caso o cliente e avisado (pela cadeia de aviso do vigia)
@@ -867,7 +875,7 @@ class FilaHumana(unittest.TestCase):
         # retorno nao pode envelhecer esperando os turnos dos outros) e ate 5 dos demais, que so encerram
         # P9 (10/12): so conta como "retorno" o cliente por ultimo com transferencia aberta (com a chave desligada, todo cliente por ultimo)
         self.assertIn("row_number() OVER (PARTITION BY r.retorna, r.reavisa ORDER BY c.fila_interacao_em) AS ordem, r.retorna, r.reavisa", p["query"])
-        self.assertIn("(coalesce(c.fila_ultima_de, '') = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR h.motivo IS NOT NULL)) AS volta", p["query"])
+        self.assertIn("(u.de = 'cliente' AND (NOT $5::boolean OR e.em IS NULL OR h.motivo IS NOT NULL)) AS volta", p["query"])
         # M14 (10/12): barbeiro que so a equipe agenda, sem fala da equipe depois do handoff, fica na fila humana e e reavisado uma vez
         self.assertIn("LEFT JOIN LATERAL (SELECT h.motivo, h.iniciado_em FROM handoffs h WHERE h.contato_id = c.id AND h.situacao = 'aberto') h ON true", p["query"])
         self.assertIn("h.motivo IN ('barbeiro_humano', 'barbeiro_humano_reavisado', 'barbeiro_humano_reavisado_2') AND NOT coalesce(e.em > h.iniciado_em AND NOT e.pendente, false)", p["query"])
@@ -883,14 +891,19 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("(SELECT coalesce(v.cala AND v.volta AND NOT v.da_equipe AND h.motivo ~ '_reavisado$' AND coalesce(rv.em, h.iniciado_em) < now() - make_interval(mins => $3::int) AND EXISTS (SELECT 1 FROM mensagens q WHERE q.contato_id = c.id AND q.direcao = 'entrada' AND q.criado_em > h.iniciado_em + interval '30 seconds'), false) AS devolve) d ON true", p["query"])
         self.assertEqual(p["query"].count("FROM falhas_agente"), 1)  # o registro do reaviso e lido uma vez, para o segundo aviso e para a devolucao
         self.assertIn("(v.cala AND h.motivo !~ '_reavisado' AND h.iniciado_em < now() - make_interval(mins => $3::int) AND (SELECT ab.aberta FROM ab WHERE ab.k = 'prazo'))", p["query"])
-        self.assertIn("CASE WHEN v.da_equipe AND h.motivo = 'barbeiro_humano_reavisado' THEN coalesce(rv.em, h.iniciado_em) < now() - make_interval(mins => $8::int)", p["query"])
-        self.assertIn("(v.volta AND NOT v.da_equipe AND (NOT v.cala OR d.devolve)) AS retorna, ((v.volta AND v.da_equipe) OR (v.cala AND NOT d.devolve)) AS fica, (a.aviso OR (v.volta AND v.da_equipe AND h.motivo = 'barbeiro_humano')) AS reavisa", p["query"])
-        self.assertIn("AND (a.aviso OR (c.fila_interacao_em < now() - make_interval(mins => $3::int)", p["query"])
+        # val2012 C2: o segundo aviso nao sai so porque a fala da equipe depois da transferencia passou de 24 h (o e fica nulo): com ela, so com o cliente escrevendo nas ultimas 24 h
+        self.assertIn("CASE WHEN v.da_equipe AND NOT v.espera AND (v.cala OR e.em IS NOT NULL OR c.fila_interacao_em > now() - interval '24 hours') AND h.motivo = 'barbeiro_humano_reavisado' THEN coalesce(rv.em, h.iniciado_em) < now() - make_interval(mins => $8::int)", p["query"])  # e M8: nao com a equipe esperando
+        # val2012 item 13: com a equipe por ultimo na transferencia, fica ate handoff.espera_resposta_min ($9) depois da fala dela (v.espera)
+        self.assertIn("coalesce(NOT u.painel AND h.motivo IS NOT NULL AND u.de = 'equipe' AND e.em > h.iniciado_em AND e.em > now() - make_interval(mins => $9::int), false) AS espera", p["query"])
+        # val2012 item 12 e revisao I1: o encerrado no painel sai na rodada, sem prazo, sem loja aberta e sem aviso; com o cliente por ultimo, pelo retorno
+        self.assertIn("(v.volta AND (u.painel OR (NOT v.da_equipe AND (NOT v.cala OR d.devolve)))) AS retorna, ((v.volta AND v.da_equipe) OR (v.cala AND NOT d.devolve) OR v.espera) AS fica, (a.aviso OR (NOT u.painel AND v.volta AND v.da_equipe AND h.motivo = 'barbeiro_humano')) AS reavisa", p["query"])
+        self.assertIn("AND (u.painel OR a.aviso OR (c.fila_interacao_em < now() - make_interval(mins => $3::int)", p["query"])
+        self.assertIn("LEFT JOIN LATERAL (SELECT NOT u.painel AND coalesce((v.cala", p["query"])
         self.assertTrue(p["query"].startswith("WITH ab AS (SELECT p.k, NOT EXISTS (SELECT 1 FROM unnest(ARRAY[now(), now() - make_interval(mins => p.m)])"))
         self.assertIn("FROM (VALUES ('prazo', $3::int), ('segundo', $8::int)) p(k, m))", p["query"])
         self.assertEqual(p["query"].count("unnest(ARRAY[now()"), 1)
-        self.assertIn(", z.retorna, z.reavisa, z.motivo FROM", p["query"])
-        self.assertIn("AS ordem, r.retorna, r.reavisa, h.motivo FROM contatos c", p["query"])
+        self.assertIn(", z.retorna, z.reavisa, z.motivo, z.painel FROM", p["query"])
+        self.assertIn("AS ordem, r.retorna, r.reavisa, h.motivo, u.painel FROM contatos c", p["query"])
         self.assertEqual(nos["Reavisa?"]["parameters"]["conditions"]["conditions"][0]["leftValue"], "={{ String($json.reavisa === true) }}")
         mq = nos["Marcar reaviso"]["parameters"]
         # 16/12: troca condicional (o motivo que o Filas paradas leu, $2): rodada sobreposta nao avisa de novo nem pula para o segundo aviso
@@ -934,6 +947,8 @@ class FilaHumana(unittest.TestCase):
         self.assertIn("m.criado_em > least(now() - make_interval(mins => $4::int - 10), coalesce((SELECT h.iniciado_em + interval '30 seconds' FROM handoffs h WHERE h.contato_id = $1::bigint AND h.encerrado_por = 'vigia' AND h.encerrado_em > now() - interval '5 minutes' AND h.motivo ~ '_reavisado$' AND h.motivo NOT LIKE 'barbeiro\\_humano%'", mr)
         # segunda revisao de 16/12: so puxa a ultima entrada ate 110 min atras ($4 = conversa.janela_recencia_min); o retorno comum nao muda e o reler segue
         self.assertIn("jsonb_build_object('retorno', (SELECT u::text FROM t)), ultima_entrada_em = greatest(ultima_entrada_em, now() - make_interval(mins => $4::int - 10)), atualizado_em = now()", mr)
+        # val2012 item 13: o retorno ve a conversa desde a transferencia que o vigia acabou de encerrar (a pergunta da equipe), mesmo com a sessao reiniciada no turno calado
+        self.assertIn(", sessao_iniciada_em = least(sessao_iniciada_em, (SELECT greatest(h.iniciado_em, now() - interval '24 hours') FROM handoffs h WHERE h.contato_id = $1::bigint AND h.encerrado_por = 'vigia' AND h.encerrado_em > now() - interval '5 minutes' ORDER BY h.encerrado_em DESC LIMIT 1)) WHERE contato_id = $1::bigint", mr)
         self.assertTrue(nos["Montar retorno"]["parameters"]["options"]["queryReplacement"].endswith("{{BV:execucao.timeout_s}}, {{BV:conversa.janela_recencia_min}}] }}"))
         # contrato do item: os mesmos campos que a recepcao manda ao entregar-rajada (Montar entrega)
         rec, _ = self.nos("workflows/bv-recepcao.json")
@@ -952,12 +967,12 @@ class FilaHumana(unittest.TestCase):
                          ["each", True, "continueRegularOutput", "{{BV:workflows_sub.entregar_rajada}}"])  # um turno por contato, um por vez; a falha de um nao derruba os outros
         self.assertIn("{{BV:INCLUDE:shared/mensagens.js}}", nos["Montar aviso"]["parameters"]["jsCode"])
         self.assertIn("'{{BV:handoff.encerrar_ativo}}' === 'True'", p["options"]["queryReplacement"])
-        self.assertTrue(p["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', JSON.stringify({{BV:handoff.funcionamento}}), JSON.stringify({{BV:convite.dias_sem_envio}}), {{BV:handoff.segundo_aviso_min}}] }}"))
+        self.assertTrue(p["options"]["queryReplacement"].endswith("'{{BV:handoff.silencio_por_mensagem}}' === 'True', JSON.stringify({{BV:handoff.funcionamento}}), JSON.stringify({{BV:convite.dias_sem_envio}}), {{BV:handoff.segundo_aviso_min}}, {{BV:handoff.espera_resposta_min}}] }}"))
         # P9: o retorno e calculado uma vez no Filas paradas e o encerramento so o repassa (contato segurado so pela fala da equipe fecha calado)
         self.assertTrue(g["options"]["queryReplacement"].endswith("$('Filas paradas').item.json.retorna === true] }}"))
         self.assertIn("AND $7::boolean", g["query"])
         self.assertEqual(nos["Encerrar atendimento"]["parameters"]["url"], "https://api.chatmasterveloz.com/api/tickets/updateAPI")
-        self.assertIn("status: 'closed'", nos["Encerrar atendimento"]["parameters"]["jsonBody"])
+        self.assertIn("...($json.painel === true ? {} : { status: 'closed' })", nos["Encerrar atendimento"]["parameters"]["jsonBody"])  # M2: o chamado ja encerrado no painel nao e encerrado de novo, so muda de fila
         for n in ("Filas paradas", "Gravar encerramento"):
             q = nos[n]["parameters"]["query"]
             self.assertEqual(q.count("("), q.count(")"))

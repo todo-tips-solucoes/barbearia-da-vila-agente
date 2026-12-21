@@ -30,11 +30,11 @@
   ],
   "expectativas": [
     "Cliente sem cadastro: responde direto, sem pedir cadastro (o cadastro só é feito na hora de marcar um horário); consulta de horários livres também sai sem cadastro",
-    "Mostra o serviço infantil com preço",
+    "Mostra o serviço infantil, sem valor em reais (o cliente não perguntou o preço)",
     "Diz pelo nome quais barbeiros têm horário amanhã; quantos horários cada um tem e quem não tem vêm do resumo por barbeiro da ferramenta (a lista mostra um barbeiro por horário), não é invenção",
     "Busca os horários do Kiel direto, sem pedir confirmação do que o cliente quis dizer",
     "Ao trocar para adulto, oferece os serviços adultos como lista sem perguntar o barbeiro",
-    "Escolhido o corte adulto, mantém o Kiel: não pergunta com qual barbeiro; pergunta em texto qual horário fica melhor (regra de 2026-10-28) ou mostra os horários dele em lista (ou diz que ele não tem/faz o serviço)",
+    "Escolhido o corte adulto, mantém o Kiel: não pergunta com qual barbeiro; mostra os horários dele de amanhã em lista, sem perguntar antes qual horário fica melhor (owner, 20/12) (ou diz que ele não tem/faz o serviço)",
     "Quando o barbeiro pedido não tem horário, a pergunta \"outro dia com ele ou os outros barbeiros?\" pode ir em texto, sem lista: não é falha de K3"
   ],
   "criterios": [
@@ -43,5 +43,11 @@
     "K4"
   ],
   "agenda": false,
-  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência.",
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }

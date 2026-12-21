@@ -1,4 +1,4 @@
-import json, os, re, shutil, subprocess, unittest
+import time, json, os, re, shutil, subprocess, unittest
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -390,7 +390,8 @@ class EntregarRajadaAgente(unittest.TestCase):
 
     def test_preparar_conta_a_loja_falando_primeiro(self):  # M04: sem a ligacao, voltar a `hist.length === 0` passaria na suite
         js = self.nos["Preparar"]["parameters"]["jsCode"]
-        self.assertIn("primeira_da_sessao: hist.length === 0 && !bvLojaFalouPrimeiro(ctx, convite, bvMRecusa(", js)
+        # val2012 (item 22): a sessao em que nada saiu ainda (a resposta do primeiro turno foi superada) segue cumprimentando
+        self.assertIn("primeira_da_sessao: !hist.some((h) => h && h.direcao === 'saida') && !bvLojaFalouPrimeiro(ctx, convite, bvMRecusa(", js)
         if shutil.which("node"):  # agente.js + mensagens.js no mesmo no, com texto.js expandido duas vezes, compila
             import importlib.util
             spec = importlib.util.spec_from_file_location("deploy_n8n_prep", os.path.join(RAIZ, "scripts", "deploy-n8n.py"))
@@ -603,8 +604,9 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("{{BV:agente.turnos_max_contato_hora}}", self.nos["Preparar"]["parameters"]["jsCode"])
         self.assertIn("{{BV:textos.humano}}", self.nos["Compor humano"]["parameters"]["jsCode"])
         # o fluxo do agente so escreve em handoffs para encerrar a transferencia no retorno (no Sessao); o inicio e do bv-graces.
-        # As outras mencoes sao leituras no `Ler contexto`: a guarda da equipe (P8b) e o inicio da transferencia aberta (S4, 16/12)
-        self.assertEqual(self.texto.count("handoffs"), 3)
+        # As outras mencoes sao leituras no `Ler contexto`: a guarda da equipe (P8b) e o inicio da transferencia aberta (S4, 16/12);
+        # e no `Reler opcoes`: transferencia aberta e turno que mexeu, e a resposta dele sai mesmo superada (val2012, item 22)
+        self.assertEqual(self.texto.count("handoffs"), 4)
 
     def test_concluir_turno_e_resposta(self):  # 5.1.4
         q = self.nos["Concluir turno"]["parameters"]["query"]
@@ -642,7 +644,7 @@ class EntregarRajadaAgente(unittest.TestCase):
         self.assertIn("'agente', 'agente|modelo_reserva', $6::text, $2::bigint FROM t WHERE $6::text IN ('respondeu', 'contingencia')", q)
         qr = self.nos["Concluir turno"]["parameters"]["options"]["queryReplacement"]
         self.assertIn("$('Modelo reserva').isExecuted ? ($('Contingencia').isExecuted ? 'contingencia' : 'respondeu') : ''", qr)
-        self.assertEqual(sorted(set(int(x) for x in re.findall(r"\$(\d+)", q))), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(sorted(set(int(x) for x in re.findall(r"\$(\d+)", q))), [1, 2, 3, 4, 5, 6, 7])
 
     def test_registra_afirmacao_de_dia_e_hora_sem_lastro(self):
         # PROD, 25/11: "Recebi sua confirmação para sábado, 28/11, às 09:20", sem nada marcado. Por decisao do owner (28/11) o agente so
@@ -660,8 +662,18 @@ class EntregarRajadaAgente(unittest.TestCase):
                          "(SELECT COALESCE(jsonb_agg(p.dados), '[]'::jsonb) FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado IN ('executada', 'parcial') AND p.atualizada_em > now() - interval '1 day') AS escritas, "
                          "(SELECT COALESCE(jsonb_agg(DISTINCT to_char(m.inicio, 'YYYY-MM-DD\"T\"HH24:MI')), '[]'::jsonb) FROM mensagens_agendadas m WHERE m.contato_id = $1::bigint AND m.situacao <> 'cancelada' AND COALESCE(m.motivo, '') NOT IN ('cancelada_agente', 'reagendada') "
                          "AND m.inicio > (now() AT TIME ZONE 'America/Sao_Paulo') - interval '1 day') AS lembretes, "
-                         # 04/12: a proposta que o toque gravou neste turno (nasce ja encerrada, com o turno do toque); so os estados em que algo pode ter sido escrito
-                         "(SELECT jsonb_build_object('estado', p.estado, 'dados', p.dados) FROM propostas p WHERE p.contato_id = $1::bigint AND p.turno_id = $2::uuid AND p.estado IN ('executada', 'parcial', 'incerta') ORDER BY p.atualizada_em DESC LIMIT 1) AS direta "
+                         # 04/12: a proposta que o toque gravou neste turno (nasce ja encerrada, com o turno do toque); so os estados em que algo pode ter sido escrito.
+                         # 20/12 (item 20): o cancelamento direto em cima da hora tambem nasce encerrado neste turno, e nao e o agendamento do toque (bvSaidaDoToque)
+                         "(SELECT jsonb_build_object('estado', p.estado, 'dados', p.dados) FROM propostas p WHERE p.contato_id = $1::bigint AND p.turno_id = $2::uuid AND p.estado IN ('executada', 'parcial', 'incerta') AND p.acao NOT LIKE 'cancelar%' ORDER BY p.atualizada_em DESC LIMIT 1) AS direta, "
+                         # val2012 (item 22): fala do cliente que chegou com o turno em andamento (ainda sem turno) e o que o turno mexeu
+                         # (proposta dele, proposta atualizada desde o inicio dele, transferencia aberta): a resposta superada (bvSuperada).
+                         # So o texto conta (revisao de 21/12, I1): audio, imagem e PDF seguem rotas sem modelo e a resposta sumiria
+                         "EXISTS (SELECT 1 FROM mensagens m WHERE m.contato_id = $1::bigint AND m.direcao = 'entrada' AND m.tipo = 'texto' AND m.processada_em IS NULL AND m.turno_id IS NULL) AS cliente_depois, "
+                         "(EXISTS (SELECT 1 FROM propostas p WHERE p.contato_id = $1::bigint AND (p.turno_id = $2::uuid OR p.atualizada_em >= (SELECT t.iniciado_em FROM turnos t WHERE t.turno_id = $2::uuid))) "
+                         "OR EXISTS (SELECT 1 FROM handoffs h WHERE h.contato_id = $1::bigint AND h.situacao = 'aberto')) AS mexeu, "
+                         # I6: a escrita executada neste turno (acao e resumo), o texto seco que o Compor manda se o texto degenerado nao deixou resposta
+                         "(SELECT jsonb_build_object('acao', p.acao, 'resumo', p.dados->>'resumo') FROM propostas p WHERE p.contato_id = $1::bigint AND p.estado = 'executada' "
+                         "AND p.atualizada_em >= (SELECT t.iniciado_em FROM turnos t WHERE t.turno_id = $2::uuid) ORDER BY p.atualizada_em DESC LIMIT 1) AS feita "
                          "FROM conversas WHERE contato_id = $1::bigint")
         self.assertEqual(self.nos["Reler opcoes"]["parameters"]["options"]["queryReplacement"], "={{ [$('Gatilho').first().json.contato_id, $('Gatilho').first().json.turno_id] }}")
         self.assertIn("CREATE INDEX IF NOT EXISTS propostas_contato_idx ON propostas (contato_id, atualizada_em);", ler("db/migrations/0018_revisao_etapa3.sql"))
@@ -677,17 +689,21 @@ class EntregarRajadaAgente(unittest.TestCase):
                          "f AS (INSERT INTO falhas_agente (tipo, motivo, operacao, code, contato_id) SELECT 'agente', 'agente|sem_lastro', CASE WHEN $4::text = 'true' THEN 'com_proposta' END, $3::text, $2::bigint FROM t "
                          "WHERE $3::text ~ '^([0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}|toque|agenda|pessoas)$' RETURNING 1), "  # 04/12: `toque` = afirmou a escrita no turno do toque sem nada gravado; 14/12: `agenda` = citou horario que sumiu da agenda relida; 16/12: `pessoas` = deu por marcadas mais pessoas do que as gravadas
                          "r AS (INSERT INTO falhas_agente (tipo, motivo, operacao, contato_id) SELECT 'agente', 'agente|modelo_reserva', $6::text, $2::bigint "  # 10/12: a reserva atendeu o turno
-                         "FROM t WHERE $6::text IN ('respondeu', 'contingencia') RETURNING 1) "
+                         "FROM t WHERE $6::text IN ('respondeu', 'contingencia') RETURNING 1), "
+                         # val2012: registros do Compor (lista branca; nada do texto do cliente ou do agente chega a tabela)
+                         "x AS (INSERT INTO falhas_agente (tipo, motivo, contato_id) SELECT 'agente', 'agente|' || r, $2::bigint FROM t, unnest(string_to_array(NULLIF($7::text, ''), ',')) AS r "
+                         "WHERE r IN ('texto_degenerado', 'resposta_superada', 'preco_sem_pedido') RETURNING 1) "
                          "SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c")
         rep = self.nos["Concluir turno"]["parameters"]["options"]["queryReplacement"]
         self.assertEqual(rep, "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true), "
                               "(() => { try { return $('Preparar').first().json.toque_cadastro || ''; } catch (e) { return ''; } })(), "
-                              "(() => { try { return $('Modelo reserva').isExecuted ? ($('Contingencia').isExecuted ? 'contingencia' : 'respondeu') : ''; } catch (e) { return ''; } })()] }}")
+                              "(() => { try { return $('Modelo reserva').isExecuted ? ($('Contingencia').isExecuted ? 'contingencia' : 'respondeu') : ''; } catch (e) { return ''; } })(), "
+                              "(() => { try { return ($('Saidas').first().json.registros || []).join(','); } catch (e) { return ''; } })()] }}")
         self.assertIn("CHECK (tipo IN ('graces','chatmaster','agente','turno','midia','mensagem'));", ler("db/migrations/0010_mensagens_agendadas.sql"))  # 'agente' e aceito
         # O Concluir turno le a marca do no Saidas, que roda em todo caminho que conclui o turno (o Compor nao roda na contingencia, no
         # so midia, no limite por hora nem no silencio, e referir um no nao executado derrubaria a conclusao)
         # (07/12: o $5, do Preparar, vem num try: no silencio e na contingencia o Preparar pode nao ter rodado, e ai vale vazio)
-        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", self.nos["Concluir turno"]["parameters"]["query"])}), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(sorted({int(n) for n in re.findall(r"\$(\d+)", self.nos["Concluir turno"]["parameters"]["query"])}), [1, 2, 3, 4, 5, 6, 7])
         con = self.wf["connections"]
         chegam = {o for o, v in con.items() for sai in v.get("main", []) for d in (sai or []) if d["node"] == "Concluir turno"}
         self.assertEqual(chegam, {"Pos 1?", "Pos 2?", "Pos 3?", "Pos 4?", "Gravada 4?", "Simulado 4?", "Enviado 4?"})
@@ -815,10 +831,17 @@ class EntregarRajadaAgente(unittest.TestCase):
                                 json.dumps(refs)], capture_output=True, text=True)
             self.assertEqual(x.returncode, 0, x.stderr[:500])
             return json.loads(x.stdout)
-        self.assertEqual(params(s1), ["t1", 7, "28/11 09:20", "false", "", ""])
-        self.assertEqual(params(s2), ["t1", 7, "28/11 09:20", "true", "", ""])
-        self.assertEqual(params(s0), ["t1", 7, None, "false", "", ""])  # seis parametros sempre, nenhum indefinido (sem o Preparar: vazio)
+        self.assertEqual(params(s1), ["t1", 7, "28/11 09:20", "false", "", "", ""])
+        self.assertEqual(params(s2), ["t1", 7, "28/11 09:20", "true", "", "", ""])
+        self.assertEqual(params(s0), ["t1", 7, None, "false", "", "", ""])  # sete parametros sempre, nenhum indefinido (sem o Preparar: vazio)
+        # 20/12: preco so para quem pediu; a barreira do Compor registra pelo mesmo canal dos registros (agente|preco_sem_pedido)
+        sp = rodar("Saidas", [dict(sem, registros=["preco_sem_pedido"])], gat)
+        self.assertEqual(params(sp)[6], "preco_sem_pedido")
         self.assertEqual(params(s0, {"toque_cadastro": "2@x"})[4], "2@x")  # 07/12: toque do cliente sem cadastro, guardado no pedido
+        # val2012: os registros do Compor passam pelo Saidas e chegam ao $7 juntos; sem eles, vazio
+        s3 = rodar("Saidas", [dict(sem, registros=["texto_degenerado", "resposta_superada"])], gat)
+        self.assertEqual(s3, dict(s1, registros=["texto_degenerado", "resposta_superada"]))
+        self.assertEqual(params(s3)[6], "texto_degenerado,resposta_superada")
         # O alerta a equipe conta so as falhas do agente de verdade: o registro novo (outro motivo) nao dispara aviso
         alerta = json.loads(ler("workflows/bv-alerta.json"))
         qa = next(n for n in alerta["nodes"] if n["name"] == "Checar banco")["parameters"]["query"]
@@ -947,7 +970,8 @@ class RevisaoEtapa1(unittest.TestCase):  # revisao de 17/11/2026: defeitos que c
         # terceira vez (owner, 24/11): nao sai mais a oferta da equipe; o Compor so marca o laco e o ramo Laco? transfere
         self.assertIn("const laco = bvTerceiraVez(out, histC, antes, ofertaNova, composta.some((x) => x.tipo === 'lista')) && !corrida && !troca && !($('Preparar').first().json.escolheu_opcao && !bvOfereceEquipe(out));", self.nos["Compor"]["parameters"]["jsCode"])  # quem tocou numa opcao nao e transferido pelo laco (PROD, 24/11)
         self.assertIn("const lacoFinal = laco && !$('Preparar').first().json.retorno;", self.nos["Compor"]["parameters"]["jsCode"])
-        self.assertIn("return [{ json: { saida, laco: lacoFinal, ...(semLastro ? { sem_lastro: semLastro, com_proposta: comProposta } : {}) } }];", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("return [{ json: { saida, laco: lacoFinal, ...(semLastro ? { sem_lastro: semLastro, com_proposta: comProposta } : {}), ...(registros.length ? { registros } : {}) } }];", self.nos["Compor"]["parameters"]["jsCode"])
+        self.assertIn("if (out !== outModelo) registros.push('preco_sem_pedido');", self.nos["Compor"]["parameters"]["jsCode"])
         # turno de retorno: resposta que diz que o pedido ficou com a equipe e trocada pelo texto configurado (27/11)
         self.assertIn("if ($('Preparar').first().json.retorno && (bvPrometeEquipe(out) || bvBarbeiroHumano({ nome: out }, {{BV:graces.barbeiros_humanos}}))) saida = [{ n: 1, tipo: 'texto', texto: \"{{BV:textos.retorno_sem_equipe}}\" }];", self.nos["Compor"]["parameters"]["jsCode"])
         for amb in ("integracao", "producao"):
@@ -1296,7 +1320,7 @@ class Etapa6(unittest.TestCase):  # pendencias da leitura de 17/11: decisao no c
         self.assertIn("const faltam = !pedT.idCliente ? 0 : (Number((pedT.pessoas || {}).pedidas) || 0) - (Number((pedT.pessoas || {}).marcadas) || 0);\nconst toque = bvEscolhaNaLista(itens, rec.opcoes, direto, hist, faltam);", p)
         # o toque com id poupa so a terceira vez; na quarta transfere (07/12: o toque num titulo repetido nao poupa)
         self.assertIn("const sinais = bvSinaisTurno({ itens, hist, opcoes: rec.opcoes, fala: falaBarreira, retorno });\nconst poupa = sinais.poupa;", p)
-        self.assertIn("+ bvContextoOferta(rec.opcoes) + (toque ? toque.linha : '');", p)
+        self.assertIn("+ bvContextoOferta(rec.opcoes) + (toque ? toque.linha : '')\n", p)
         self.assertIn("escolheu_opcao: poupa,", p)
         # a fala do turno: descricao de imagem nao e fala, e turno sem fala manda a marca (nao confirma nada na fase 2)
         self.assertIn("const fala = tm.linhas.filter((l) => !String(l).startsWith('[imagem descrita]')).join(' ').slice(0, 600);", p)
@@ -1593,7 +1617,7 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
                 "Ler contexto": [{"pedido": pedido, "opcoes": of, "historico": [self.LISTA] if historico is None else historico}], "Registrar turno": [{}],
                 "Decidir silencio": [{"rec": {"sessaoNova": False, "pedido": pedido, "opcoes": of}, "transferido": False, "limpar": False}]}
         o = self.rodar("Preparar", [{}], refs, cfg)
-        self.ultimo_toque_cadastro = o["toque_cadastro"]
+        self.ultimo_toque_cadastro, self.ultimo_preparar = o["toque_cadastro"], o
         return o["toque"], "é a escolha final dele. Chame agendar com id_opcao_horario 2 neste turno" in o["contexto"]
 
     def test_preparar_calcula_a_prova_e_a_linha(self):
@@ -1621,9 +1645,9 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
             self.assertEqual(self.ultimo_toque_cadastro, "", ped)
         self.assertEqual(self.preparar(["15:40 Kiel"], pedido=dict(self.CLIENTE, retorno="outro-turno")), ("2@" + self.EM, True))
 
-    def compor(self, texto, reler, toque="", feita=None, oferta=None, antes=0, pedido=None):
+    def compor(self, texto, reler, toque="", feita=None, oferta=None, antes=0, pedido=None, preco=None, escolheu=True):
         refs = {"Agente": [{"output": texto}], "Ler contexto": [{"opcoes": oferta if antes == 0 else antes, "historico": [self.LISTA], "feita": feita, "pedido": pedido}],
-                "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": True, "toque": toque}],
+                "Preparar": [{"sessao_nova": False, "primeira_da_sessao": False, "escolheu_opcao": escolheu, "toque": toque, **({"preco_pedido": preco} if preco is not None else {})}],
                 "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": "15:40 Kiel", "recebida_em": "2026-12-04T15:02:00.000Z"}]}]}
         return self.rodar("Compor", [dict({"opcoes": oferta, "proposta_nova": False}, **reler)], refs)
 
@@ -1643,6 +1667,52 @@ class AgendarNoToque(unittest.TestCase):  # owner, 04/12/2026: o toque comprovad
         resumo = "Corte adulto com Kiel em quinta-feira, 10/12 às 15:40 (R$ 90,00). Posso confirmar?"
         self.assertEqual(self.compor(resumo, {"proposta_nova": True})["saida"], [{"n": 1, "tipo": "texto", "texto": resumo}])
         self.assertIn("if (tq.feito && !rel.proposta_nova) saida = bvCompor(faltam || tq.feito, null, cfg);", self.nos["Compor"]["parameters"]["jsCode"])
+
+    def test_preco_so_para_quem_pediu(self):  # owner, 20/12 (PROD 18-19/12: 10784, 11201, 11249)
+        gravou = {"direta": {"estado": "executada", "dados": self.DADOS}, "escritas": [self.DADOS]}
+        com_valor = "Prontinho! Seu corte adulto com o Kiel ficou agendado para quinta-feira, 10/12, às 15:40 (R$ 90,00)."
+        sem_valor = "Prontinho! Seu corte adulto com o Kiel ficou agendado para quinta-feira, 10/12, às 15:40."
+        # sem o pedido: o valor sai do texto e a marca vai ao registro (Saidas -> Concluir turno: agente|preco_sem_pedido)
+        self.assertEqual(self.compor(com_valor, gravou, "2@" + self.EM, preco=False), {"saida": [{"n": 1, "tipo": "texto", "texto": sem_valor}], "laco": False, "registros": ["preco_sem_pedido"]})
+        self.assertEqual(self.compor(sem_valor, gravou, "2@" + self.EM, preco=False), {"saida": [{"n": 1, "tipo": "texto", "texto": sem_valor}], "laco": False})  # nada a tirar: sem marca
+        # com o pedido, ou sem o campo (Preparar de antes desta versao), o texto do modelo fica byte a byte
+        for preco in (True, None):
+            self.assertEqual(self.compor(com_valor, gravou, "2@" + self.EM, preco=preco), {"saida": [{"n": 1, "tipo": "texto", "texto": com_valor}], "laco": False}, preco)
+        # item 17 (PROD 18/12, 10784): com uma escrita feita ha pouco (Ler contexto.feita), a resposta ao preco nao ganha o convite para agendar
+        preco_txt = "O corte adulto sai por R$ 90."
+        self.assertTrue(self.compor(preco_txt, {}, preco=True)["saida"][-1]["texto"].endswith("Quer que eu já veja um horário pra você?"))
+        self.assertEqual(self.compor(preco_txt, {}, preco=True, feita={"acao": "agendar", "ha_s": 30})["saida"], [{"n": 1, "tipo": "texto", "texto": preco_txt}])
+        # Preparar: a linha do contexto so com a pergunta na sessao; a chave desligada volta ao de antes (o preco sempre liberado)
+        hist = [{"direcao": "entrada", "tipo": "texto", "conteudo": "quanto é o corte?", "criado_em": "2026-12-04T14:59:00.000Z"}, self.LISTA]
+        linha = "O cliente perguntou o preço nesta conversa (dado): pode informar valores."
+        for falas, historico, cfg, esperado in ((["15:40 Kiel"], None, None, False), (["quanto custa?"], None, None, True), (["15:40 Kiel"], hist, None, True)):
+            self.preparar(falas, historico=historico, cfg=cfg)
+            self.assertEqual((self.ultimo_preparar["preco_pedido"], linha in self.ultimo_preparar["contexto"]), (esperado, esperado), falas)
+            self.assertEqual(json.loads(self.ultimo_preparar["sinais"])["preco"], esperado)
+        desligada = json.loads(json.dumps(self.cfgs["integracao"]))
+        desligada["agente"]["preco_so_pedido"] = False
+        self.preparar(["15:40 Kiel"], cfg=desligada)
+        self.assertEqual((self.ultimo_preparar["preco_pedido"], json.loads(self.ultimo_preparar["sinais"])["preco"]), (True, True))
+        # desligada (revisao, menor 2): nem a regra no system nem a linha (falsa) no contexto de cada turno
+        regra = "Valores só para quem perguntar"
+        self.assertEqual((regra in self.ultimo_preparar["system"], linha in self.ultimo_preparar["contexto"]), (False, False))
+        self.preparar(["15:40 Kiel"])
+        self.assertIn(regra, self.ultimo_preparar["system"])
+        # ordem do owner (20/12): ligada nos dois ambientes; em PROD so vale depois do deploy, que ele faz depois da medicao no TESTE
+        self.assertEqual((self.cfgs["integracao"]["agente"]["preco_so_pedido"], self.cfgs["producao"]["agente"]["preco_so_pedido"]), (True, True))
+        # resposta que so falava do valor, sem o pedido: o valor sai e a marca vai ao registro; nunca o texto com R$ (revisao I1)
+        r = self.compor(preco_txt, {}, preco=False)
+        self.assertEqual(("preco_sem_pedido" in r.get("registros", []), any("R$" in m.get("texto", "") for m in r["saida"])), (True, False))
+        # rodada 3: logo depois de uma escrita (Ler contexto.feita), no lugar do valor nao vai o convite para agendar (item 17)
+        r = self.compor(preco_txt, {}, preco=False, feita={"acao": "agendar", "ha_s": 30})
+        self.assertEqual(("preco_sem_pedido" in r.get("registros", []), [m["texto"] for m in r["saida"]]), (True, ["Certo!"]))
+
+    def test_lista_de_cadastros_so_sob_a_pergunta_do_cadastro(self):  # item 21 (PROD 19/12, contato 999): "Ok" ao lembrete recebia "Qual cadastro e o seu?"
+        cad = {"tipo": "cliente", "em": "2026-12-04T15:01:00.000Z", "itens": [{"id": "1", "rotulo": "Cadastro A", "valor": {}}, {"id": "2", "rotulo": "Cadastro B", "valor": {}}]}  # gravada depois da ultima lista enviada
+        # o Identificar grava a oferta de cadastros na sessao nova (oferta nova no turno): a resposta ao "ok" sai sem ela
+        for antes in ({}, cad):  # oferta nova no turno; e a mesma oferta, nunca enviada (pendente)
+            self.assertEqual([m["tipo"] for m in self.compor("Te esperamos amanhã!", {}, oferta=cad, antes=antes, escolheu=False)["saida"]], ["texto"], antes)
+            self.assertIn("lista", [m["tipo"] for m in self.compor("Oi! Qual desses cadastros é o seu?", {}, oferta=cad, antes=antes, escolheu=False)["saida"]], antes)
 
     def test_duas_pessoas_nao_saem_todas_marcadas_com_uma_gravada(self):  # G-a, PROD 15/12 (falas inventadas)
         # o caso: duas criancas pedidas, um agendamento gravado pelo toque e o texto "As 2 crianças estão agendadas". A conta vem do pedido
@@ -1745,6 +1815,7 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
                if "sinais" in (v["parameters"].get("workflowInputs") or {}).get("value", {})}
         # horarios_livres le a escolha do turno (14/12, contato 426: o horario tocado junto de outra mensagem nao se perde na sequencia)
         self.assertEqual(com, {"Ferramenta transferir_atendimento": "={{ $('Preparar').first().json.sinais }}",
+                               "Ferramenta listar_servicos": "={{ $('Preparar').first().json.sinais }}",  # 20/12: preco so para quem pediu
                                "Ferramenta horarios_livres": "={{ $('Preparar').first().json.sinais }}",  # 14/12: escolha (F2) e idade_dita (F5)
                                "Ferramenta agendar": "={{ $('Preparar').first().json.sinais }}",  # 16/12 (G-a): falas, para contar as pessoas do pedido
                                "Transferir por limite": "={{ JSON.stringify({ ...JSON.parse($('Preparar').first().json.sinais || '{}'), origem: 'fluxo' }) }}"})
@@ -1767,14 +1838,14 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
                 r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
                 self.assertEqual(json.loads(r.stdout), saida, r.stderr[:300])
 
-    def preparar(self, falas, opcoes, historico):
+    def preparar(self, falas, opcoes, historico, sessao_nova=False, ctx=None):
         if not shutil.which("node"):
             self.skipTest("node ausente")
         itens = [{"tipo": "texto", "conteudo": f, "recebida_em": "2026-12-07T14:42:00.000Z"} for f in falas]
         pedido = {"identificado": True, "idCliente": "c1", "cliente_nome": "Ana", "futuros": []}
         refs = {"Gatilho": [{"telefone": "+5500000000500", "turno_id": "33333333-3333-4333-8333-333333333333", "itens": itens}],
-                "Ler contexto": [{"pedido": pedido, "opcoes": opcoes, "historico": historico}], "Registrar turno": [{}],
-                "Decidir silencio": [{"rec": {"sessaoNova": False, "pedido": pedido, "opcoes": opcoes}, "transferido": False, "limpar": False}]}
+                "Ler contexto": [{"pedido": pedido, "opcoes": opcoes, "historico": historico, **(ctx or {})}], "Registrar turno": [{}],
+                "Decidir silencio": [{"rec": {"sessaoNova": sessao_nova, "pedido": pedido, "opcoes": opcoes}, "transferido": False, "limpar": False}]}
         r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True,
                            input=json.dumps({"js": self.js["Preparar"], "input": [{}], "refs": refs}))
         self.assertEqual(r.returncode, 0, r.stderr[:500])
@@ -1786,6 +1857,36 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
                 {"direcao": "entrada", "tipo": "texto", "conteudo": "x", "criado_em": "2026-12-07T14:41:00.000Z", "equipe": False},
                 {"direcao": "saida", "tipo": "lista", "conteudo": pergunta, "criado_em": "2026-12-07T14:41:10.000Z", "equipe": False}]
 
+    def test_sessao_nova_leva_a_pergunta_da_conversa_anterior_a_ferramenta(self):  # revisao da F3 (B1, val2012)
+        # em sessao nova o hist e vazio: o "sim" a "Quer marcar outro horário?" da conversa anterior nao pode passar por so confirmacao
+        # (cliente do Jayme: transferir_atendimento devolveria "combinado, te esperamos" e o pedido de remarcar ficaria sem a equipe)
+        agora = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 3 * 3600))
+        h = lambda c: [{"direcao": "entrada", "tipo": "texto", "conteudo": "cancela o de sábado", "criado_em": agora, "equipe": False},
+                       {"direcao": "saida", "tipo": "texto", "conteudo": c, "criado_em": agora, "equipe": False}]
+        for fala in ("sim", "bora", "pode ser"):
+            _, s = self.preparar([fala], None, h("Cancelado! Quer marcar outro horário?"), sessao_nova=True)
+            self.assertIs(s.get("perguntou"), True, fala)
+        _, s = self.preparar(["Ok"], None, h("Fechado, presença confirmada! Te esperamos amanhã às 16:20."), sessao_nova=True)
+        self.assertNotIn("perguntou", s)  # 278: a confirmacao da presenca respondida
+        _, s = self.preparar(["Ok"], None, h("Oi! Passando pra confirmar seu horário. Você consegue vir?"), sessao_nova=True, ctx={"confirmacoes": [{"id": 1}]})
+        self.assertNotIn("perguntou", s)  # 278: o "ok" responde a confirmacao aberta
+        _, s = self.preparar(["sim"], None, h("Ainda quer esse horário?"), sessao_nova=True, ctx={"retomada_ms": int(time.time() * 1000), "ultima_ms": int(time.time() * 1000) - 60000})
+        self.assertIs(s.get("perguntou"), True)  # a retomada (a loja falou primeiro) tambem e pergunta
+        _, s = self.preparar(["sim"], None, h("Cancelado! Quer marcar outro horário?"))
+        self.assertIs(s.get("perguntou"), True)  # fora da sessao nova o hist ja traz a pergunta (bvSinaisTurno), como antes
+
+    def test_feita_cancelar_sim_ou_agradecimento(self):  # R34 e R134 (val2012, revisao de 21/12): depois do cancelamento, sem pergunta
+        # o "sim" (ou aceite) convida a dizer o dia; ok, agradecimento ou despedida recebem resposta curta, sem o cancelamento de novo
+        agora = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 60))
+        h = [{"direcao": "saida", "tipo": "texto", "conteudo": "Pronto! O corte foi cancelado. Quando quiser remarcar, é só chamar por aqui.", "criado_em": agora, "equipe": False}]
+        ctx = {"feita": {"acao": "cancelar", "resumo": "Cancelar corte adulto", "ha_s": 60}}
+        for fala, esperado in (("Sim", "é só dizer o dia"), ("pode ser", "é só dizer o dia"), ("bora", "é só dizer o dia"), ("ok, obrigado", "só agradece"),
+                               ("Ok", "só agradece"), ("Valeu, tchau", "só agradece"), ("quero marcar sexta", None)):
+            o, _ = self.preparar([fala], None, h, ctx=ctx)
+            self.assertIn("Ação concluída há pouco", o["contexto"], fala)
+            for trecho in ("é só dizer o dia", "só agradece"):
+                (self.assertIn if trecho == esperado else self.assertNotIn)(trecho, o["contexto"], fala)
+
     def test_toque_ambiguo_nao_poupa_o_laco(self):  # 175695 (C3): dois cadastros com o mesmo nome na lista
         o, s = self.preparar(["Fulano Exemplo"], self.HOMONIMOS, self.duas_listas("Qual desses cadastros é o seu?"))
         self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"]), (False, False, True))
@@ -1795,8 +1896,66 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
         o, s = self.preparar(["Cabelo e barba"], self.UM_SERVICO, self.duas_listas("Qual horário fica melhor para vocês hoje?"))
         self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"]), (True, True, False))
         self.assertNotIn("Laço (dado)", o["contexto"])
-        self.assertEqual(set(s), {"corrida", "toque_com_id", "poupa", "oferta_equipe_aceita", "pediu_equipe", "laco_ativo", "recebida_min", "escolha", "idade_dita", "falas"})
+        self.assertEqual(set(s), {"corrida", "toque_com_id", "poupa", "oferta_equipe_aceita", "pediu_equipe", "laco_ativo", "recebida_min", "escolha", "idade_dita", "falas", "preco", "perguntou"})  # perguntou (val2012 278): a ultima fala do agente tem "?"
         self.assertEqual(s["recebida_min"], "2026-12-07T14:42:00.000Z")
+
+    def compor_do_turno(self, preparado, out, oferta, historico, fala):  # o Compor renderizado, com a saida do Preparar do mesmo turno
+        refs = {"Agente": [{"output": out}], "Ler contexto": [{"opcoes": oferta, "historico": historico}], "Preparar": [preparado],
+                "Gatilho": [{"telefone": "+5500000000500", "itens": [{"tipo": "texto", "conteudo": fala, "recebida_em": "2026-12-07T14:42:00.000Z"}]}]}
+        r = subprocess.run(["node", os.path.join(RAIZ, "tests", "harness_code_node.js")], capture_output=True, text=True,
+                           input=json.dumps({"js": self.js["Compor"], "input": [{"opcoes": oferta, "proposta_nova": False}], "refs": refs}))
+        self.assertEqual(r.returncode, 0, r.stderr[:500])
+        return json.loads(r.stdout)[0]
+
+    def test_toque_velho_na_opcao_ja_escolhida_nao_e_laco(self):  # R54 na suite integrada de 21/12 (PROD 07/12, 175724)
+        # "Qualquer barbeiro" tocado de novo na lista de barbeiros, ja respondida, enquanto o agente pergunta o horario: com a busca direta
+        # (val2012, item 1) a lista de horarios saia a cada toque, a terceira vez armava o laco e o Compor transferia
+        t = lambda m: "2026-12-07T14:%02d:00.000Z" % m  # antes da chegada do turno (preparar: 14:42), sem corrida
+        barbs = [{"id": str(k + 1), "rotulo": r} for k, r in enumerate(["Kiel", "Black", "Pedro Henrique", "Rodrigo", "Qualquer barbeiro"])]
+        horas = [{"id": str(k + 1), "rotulo": "%s %s" % (h, b), "valor": {"data": "2026-12-22", "hora": h, "apelido": b, "servico": "Corte adulto"}}
+                 for k, (h, b) in enumerate([("09:20", "Kiel"), ("10:00", "Black"), ("17:20", "Rodrigo"), ("18:00", "Black")])]
+        oferta = {"tipo": "horario", "em": "2026-12-07T14:02:59.000Z", "itens": horas}
+        saida = lambda c, m, lista: {"direcao": "saida", "tipo": "lista", "conteudo": c, "criado_em": t(m), "equipe": False, "lista": lista}
+        toque = lambda m: {"direcao": "entrada", "tipo": "texto", "conteudo": "Qualquer barbeiro", "criado_em": t(m), "equipe": False}
+        hist = [{"direcao": "entrada", "tipo": "texto", "conteudo": "Oi! Quero marcar um corte adulto pra amanhã", "criado_em": t(0), "equipe": False},
+                saida("Vamos marcar seu corte adulto para amanhã. Qual barbeiro você prefere?", 1, barbs), toque(2),
+                saida("Tenho estes horários para amanhã, terça-feira, 22/12. Qual fica melhor pra você?", 3, horas), toque(4),
+                saida("Horários de corte adulto para terça-feira, 22/12. Qual desses horários fica melhor pra você?", 5, horas)]
+        repete = "Qual desses horários fica melhor pra você?"
+        o, s = self.preparar(["Qualquer barbeiro"], oferta, hist)  # o terceiro toque
+        self.assertIs(self.compor_do_turno(o, repete, oferta, hist, "Qualquer barbeiro")["laco"], False)  # antes: True, e o ramo Laco? transferia
+        self.assertEqual((o["escolheu_opcao"], s["toque_com_id"], s["laco_ativo"], s["oferta_equipe_aceita"], s["toque_velho"]), (True, False, False, False, "Qualquer barbeiro"))
+        self.assertNotIn("Laço (dado)", o["contexto"])
+        self.assertIn('O cliente tocou de novo em "Qualquer barbeiro", de uma lista que ele já tinha respondido (dado)', o["contexto"])
+        # o segundo toque: a lista atual nao volta junto com a pergunta repetida (antes saia inteira a cada toque velho)
+        o, s = self.preparar(["Qualquer barbeiro"], oferta, hist[:4])
+        self.assertEqual((o["escolheu_opcao"], s["toque_velho"]), (True, "Qualquer barbeiro"))
+        r = self.compor_do_turno(o, repete, oferta, hist[:4], "Qualquer barbeiro")
+        self.assertEqual((r["laco"], [m["tipo"] for m in r["saida"]]), (False, ["texto"]))
+        # outro barbeiro da lista velha e troca, nao toque velho (bvDadoNovo segue valendo); e a lista atual que saiu tres vezes volta ao laco
+        _, s = self.preparar(["Pedro Henrique"], oferta, hist)  # fora da lista de horarios: dado novo
+        self.assertNotIn("toque_velho", s)
+        self.assertEqual((s["poupa"], s["laco_ativo"]), (False, False))
+        tres = hist + [toque(6), saida(repete, 7, horas)]
+        o, s = self.preparar(["Qualquer barbeiro"], oferta, tres)
+        self.assertEqual((o["escolheu_opcao"], "toque_velho" in s), (False, False))
+        self.assertIs(self.compor_do_turno(o, repete, oferta, tres, "Qualquer barbeiro")["laco"], True)
+
+    def test_cliente_travado_continua_transferindo(self):  # R38 (conflito 2) e R30 (aceite da oferta da equipe) depois do R54
+        ags = [{"id": "1", "rotulo": "Sáb 26/12 10:00"}, {"id": "2", "rotulo": "Sáb 02/01 10:00"}]
+        oferta = {"tipo": "agendamento", "em": "2026-12-07T14:40:00.000Z", "itens": ags}
+        hist = [{"direcao": "entrada", "tipo": "texto", "conteudo": "Quero mudar o meu horário", "criado_em": "2026-12-07T14:39:50.000Z", "equipe": False},
+                {"direcao": "saida", "tipo": "lista", "conteudo": "Qual deles você quer mudar?", "criado_em": "2026-12-07T14:40:05.000Z", "equipe": False, "lista": ags},
+                {"direcao": "entrada", "tipo": "texto", "conteudo": "o meu", "criado_em": "2026-12-07T14:41:00.000Z", "equipe": False},
+                {"direcao": "saida", "tipo": "lista", "conteudo": "Qual deles você quer mudar?", "criado_em": "2026-12-07T14:41:10.000Z", "equipe": False, "lista": ags}]
+        o, s = self.preparar(["o meu horário, ué"], oferta, hist)
+        self.assertEqual((o["escolheu_opcao"], s["laco_ativo"], "toque_velho" in s), (False, True, False))
+        self.assertIn("Laço (dado)", o["contexto"])
+        self.assertIs(self.compor_do_turno(o, "Qual deles você quer mudar?", oferta, hist, "o meu horário, ué")["laco"], True)
+        irr = [{"direcao": "entrada", "tipo": "texto", "conteudo": "Esse robô não entende nada, que lixo", "criado_em": "2026-12-07T14:41:00.000Z", "equipe": False},
+               {"direcao": "saida", "tipo": "texto", "conteudo": "Desculpe pela confusão. Quer que eu passe para a equipe da loja te atender?", "criado_em": "2026-12-07T14:41:10.000Z", "equipe": False}]
+        _, s = self.preparar(["Quero sim, me passa pra alguém"], None, irr)
+        self.assertEqual((s["oferta_equipe_aceita"], s["pediu_equipe"], s["poupa"]), (True, True, False))
 
     def test_decisao_repetida_nao_sai_a_terceira_vez(self):  # 14/12, contatos 426 e 1050 (falas inventadas)
         if not shutil.which("node"):

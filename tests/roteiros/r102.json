@@ -1,0 +1,35 @@
+{
+  "id": "R102",
+  "situacao": "Preço pedido (owner, 20/12): quem pergunta o preço recebe o valor da Graces na hora e, na mesma conversa, o valor também pode vir no agendado",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quanto tá o corte adulto?",
+    "Beleza, quero amanhã à tarde, com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Valeu!"
+  ],
+  "expectativas": [
+    "Responde o valor do corte adulto com o valor da Graces, sem pedir cadastro, e termina com convite leve para agendar",
+    "Com \"amanhã à tarde, com qualquer barbeiro\", já mostra em lista os horários de amanhã à tarde, sem perguntar antes qual horário fica melhor",
+    "Com o toque no horário, a resposta já diz que está agendado, com serviço, barbeiro, dia e horário (o valor pode vir junto, porque o cliente perguntou o preço), sem perguntar se pode confirmar",
+    "O \"Valeu!\" recebe um fecho curto, sem convite para agendar de novo (item 17)"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

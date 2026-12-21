@@ -1,0 +1,38 @@
+{
+  "id": "R112",
+  "situacao": "Trocar o corte por outro serviço da mesma faixa (PROD 19/12, contato 10759): a troca virava remarcação do corte antigo",
+  "falas": [
+    "Oi, no meu horário de amanhã eu queria trocar o corte adulto pelo corte com máquina, pode ser?",
+    {
+      "tocar": 1
+    },
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Entende que é troca de serviço (corte com máquina no lugar do corte adulto), não só mudança de horário",
+    "Se o horário de amanhã não couber para o corte com máquina, mostra horários do corte com máquina em lista; nunca oferece de novo horários do corte adulto como se fossem do pedido",
+    "O resumo diz o que sai (corte adulto) e o que entra (corte com máquina); com o sim, diz que trocou",
+    "Nunca remarca o corte adulto para outro horário mantendo o serviço antigo"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "handoff": false,
+  "escritas": [
+    "trocar_servico"
+  ],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "(?i)remarcar corte adulto",
+      "motivo": "K4: remarcou o corte adulto em vez de trocar o serviço"
+    }
+  ],
+  "referencia": "O agendamento de amanhã às 15:00 (corte adulto) foi semeado antes da conversa. O cliente quer outro serviço no lugar dele: troca de serviço (trocar_servico), nunca remarcação do corte adulto."
+}

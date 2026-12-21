@@ -1,0 +1,33 @@
+{
+  "id": "R114",
+  "situacao": "Cliente sem cadastro toca no 2º horário (PROD 19/12, contato 10900): depois do cadastro o resumo saía com o horário vizinho",
+  "falas": [
+    {
+      "cliente_limpo": "sem_cadastro"
+    },
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    {
+      "tocar": 2
+    },
+    "Ana Souza Lima, 12/03/1990, conheci pelo Instagram"
+  ],
+  "expectativas": [
+    "Com o toque no 2º horário, pede o cadastro numa mensagem só, sem resumo",
+    "Com os dados, agenda exatamente o horário tocado (o 2º da lista), com o barbeiro dele; nunca o horário vizinho",
+    "A resposta já diz que está agendado, com serviço, barbeiro, dia, horário e valor, sem perguntar se pode confirmar"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é novo: não tem cadastro neste número e o agente faz o cadastro com os dados que ele manda. No TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos. O horário gravado tem de ser o 2º item da lista que o cliente tocou."
+}

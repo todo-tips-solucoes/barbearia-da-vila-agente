@@ -10,7 +10,7 @@ function bvSemSegundaVez(s) {
   return bvSegundaVez(x) ? bvNormalizarDescricao(x).replace(r, '').trim() : x; // "2ᵃ vez", "２ª vez", "VÉZ": so a forma normalizada casa
 }
 // Cumprimento no inicio da mensagem; fonte unica do padrao (agente.js e bvSoSaudacao).
-function bvSaudacaoRe() { return /^\s*(oi+e?|olá|ola|opa|bom dia|boa tarde|boa noite|e aí|eai|fala|hey)(?=[\s,!.?]|$)/i; } // sem \b: ele nao fecha palavra depois de á/í
+function bvSaudacaoRe() { return /^\s*(oi+e?|ol[aá]+|opa|salve|bom dia|boa tarde|boa noite|e aí|eai|fala|hey)(?=[\s,!.?]|$)/i; } // sem \b: ele nao fecha palavra depois de á/í
 // A mensagem e so um cumprimento ("Bom dia tudo bem") ou um sinal sem conteudo (".", "?")?
 function bvSoSaudacao(texto) {
   const re = bvSaudacaoRe();

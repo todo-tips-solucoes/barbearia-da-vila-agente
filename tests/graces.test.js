@@ -103,7 +103,7 @@ assert.deepEqual(p.reqs[0].qs, { busca: 'João Pedro da Silva' }); // homonimo c
 let stc = g.bvGPasso(p.st, [ok([])], prodCad);
 assert.deepEqual(stc.reqs[0].body, { nomeCliente: 'João', sobrenomeCliente: 'Pedro da Silva', ddiCelular: '55', celular: '11999998888', genero: 'M', dataNascimento: '1990-05-13' });
 r = g.bvGPasso(stc.st, [ok({ sucesso: true, idCliente: 'n1' })], prodCad).final;
-assert.deepEqual(r.efeitos.pedido, { idCliente: 'n1', cliente_sem_cadastro: false, cliente_nome: 'João', identificado: true, futuros: [], contato_nome: 'João Pedro Da Silva' }); // cadastro novo: sem agendamentos; contato_nome = o nome gravado na Graces (D5)
+assert.deepEqual(r.efeitos.pedido, { idCliente: 'n1', cliente_sem_cadastro: false, cliente_nome: 'João', identificado: true, futuros: [], cadastro_turno: T2, contato_nome: 'João Pedro Da Silva' }); // cadastro_turno: o toque guardado vale so nele (21/12); cadastro novo: sem agendamentos; contato_nome = o nome gravado na Graces (D5)
 assert.equal(g.bvGParams(base, r.efeitos)[17], 'Instagram'); // como_conheceu -> contatos ($18)
 assert.equal(g.bvGParams(base, r.efeitos).length, 18);
 assert.equal(g.bvGPasso(stc.st, [ok({ sucesso: false, mensagem: 'x' })], prodCad).final.resultado.ok, false);
@@ -206,7 +206,9 @@ p = g.bvGPlano(entrada({ operacao: 'horarios_livres', qualquer: true, data: '202
 r = g.bvGPasso(p.st, [ok({ minutos: 40, horarios: ['11:20', '12:00', '13:20', '14:00'] }), ok({ horarios: [] })], cfg).final;
 assert.deepEqual(r.resultado.opcoes.map((o) => o.hora), ['12:00', '13:20']);
 assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', qualquer: true, data: '2026-10-20', hora: '25:00' }, cfg).resultado.code, 'entrada_invalida');
-assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', qualquer: true, data: '2026-10-20', hora: '9:00' }, cfg).resultado.code, 'entrada_invalida');
+// PROD 19/12 (2481): "12" sem os minutos voltava invalido e a mesma pergunta saia de novo; a hora curta vira HH:MM e segue validada
+for (const [h, n] of [['9:00', '09:00'], ['12', '12:00'], ['9h', '09:00'], ['12h30', '12:30'], ['18 horas', '18:00']]) assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', qualquer: true, data: '2026-10-20', hora: h }, cfg).in.hora, n, h);
+for (const h of ['25', '12:7', 'meio dia', '9:60']) assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', qualquer: true, data: '2026-10-20', hora: h }, cfg).resultado.code, 'entrada_invalida', h);
 // Encaixe (owner, 2026-10-28, ajuste 2): a loja lancou 09:30-10:50 fora da grade de 40; 10:50 cabe ate 11:30 e entra;
 // 14:00 (fim do bloqueio) nao cabe (outro bloqueio em 14:00); 19:00 nao cabe (fecha 19:30); 07:50 fica antes do 1o inicio da grade.
 p = g.bvGPlano(entrada({ operacao: 'horarios_livres', id_opcao_barbeiro: '2', data: '2026-10-20' }), ctxH, cfg);
@@ -738,7 +740,11 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
     const pc = g.bvGPlano(entrada({ operacao: 'agendar', id_opcao_horario: '1' }), ctxC, cfg);
     assert.deepEqual(pc.reqs.map((q) => [q.m, q.path, q.qs.idCliente, q.qs.idServico]), [['GET', '/agenda/pacotes', 'c1', 's1'], ['GET', '/agenda/pacotes', 'c1', 's2']]);
     const fc = g.bvGPasso(pc.st, [comP([SA]), ok([])], cfg).final;
-    assert.match(fc.resultado.resumo, /corte adulto às 10:00 \(abatido do seu pacote\) \+ barba às 10:40 \(R\$ 40,00\)/);
+    // preco so para quem pediu (owner, 20/12): sem o sinal, o avulso sai sem valor; o pacote sai sempre
+    assert.match(fc.resultado.resumo, /corte adulto às 10:00 \(abatido do seu pacote\) \+ barba às 10:40 com B1/);
+    assert.ok(!/R\$/.test(fc.resultado.resumo));
+    const pcP = g.bvGPlano(entrada({ operacao: 'agendar', id_opcao_horario: '1', sinais: '{"preco":true}' }), ctxC, cfg);
+    assert.match(g.bvGPasso(pcP.st, [comP([SA]), ok([])], cfg).final.resultado.resumo, /corte adulto às 10:00 \(abatido do seu pacote\) \+ barba às 10:40 \(R\$ 40,00\)/);
     const dcp = fc.efeitos.proposta_nova.dados;
     assert.deepEqual(dcp.itens.map((x) => !!x.pacote), [true, false]);
     assert.equal(g.bvGPasso(pc.st, [ok([]), ok([])], cfg).final.resultado.resumo, fase1.resultado.resumo); // sem pacote: o resumo de sempre
@@ -758,7 +764,8 @@ assert.equal(g.bvGParams({ ...base }, {}).length, 18);
     assert.deepEqual([naoLeu.resultado.code, naoLeu.efeitos.proposta_upd.estado, naoLeu.efeitos.falha.operacao], ['pacote_nao_conferido', 'falhou', 'pacotes']);
     // o mesmo servico duas vezes com uma secao so: o primeiro item sai do pacote e o segundo pelo valor (estagio da fase 1 direto)
     const it = (ordem, hora) => ({ ordem, idServico: 's1', servico: 'corte adulto', idProfissional: 'b1', barbeiro: 'B1', data: dcp.itens[0].data, hora, minutos: 40, valor: 85 });
-    const st2 = { in: pc.st.in, ctx: pc.st.ctx, meta: { op: 'agendar', etapa: 'pacote', prop: { acao: 'agendar_conjunto', dados: { idCliente: 'c1', itens: [it(1, '10:00'), it(2, '10:40')] }, jaTem: {}, svs: ['s1'] } } };
+    // com o pedido de preco (sinais.preco): o avulso mostra o valor
+    const st2 = { in: pcP.st.in, ctx: pc.st.ctx, meta: { op: 'agendar', etapa: 'pacote', prop: { acao: 'agendar_conjunto', dados: { idCliente: 'c1', itens: [it(1, '10:00'), it(2, '10:40')] }, jaTem: {}, svs: ['s1'] } } };
     const dois = g.bvGPasso(JSON.parse(JSON.stringify(st2)), [comP([SA])], cfg).final;
     assert.match(dois.resultado.resumo, /10:00 \(abatido do seu pacote\) \+ corte adulto às 10:40 \(R\$ 85,00\) com B1/);
     assert.match(dois.resultado.pacote, /sem acrescentar valor ao que sai do pacote/); // o item avulso mantem o valor
@@ -1728,7 +1735,8 @@ console.log('graces.test.js mais pedidos ok');
   f = aPartir('18:00', ['14:40', '16:00']);
   assert.equal(f.resultado.total, 0);
   assert.match(f.resultado.orientacao, /Kiel não tem horário a partir das 18:00 nesse dia/);
-  assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', data: '2026-10-27', a_partir: '18h' }, cfg).resultado.code, 'entrada_invalida');
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', data: '2026-10-27', a_partir: '18h' }, cfg).in.a_partir, '18:00');
+  assert.equal(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', data: '2026-10-27', a_partir: '18h7' }, cfg).resultado.code, 'entrada_invalida');
   // a hora minima vem do texto do cliente no turno (o modelo so manda hora): "depois das", "a partir das", "apos as" a mesma hora
   const norm = (hora, texto, op = 'horarios_livres') => g.bvGNormalizar({ ...base, operacao: op, data: '2026-10-27', hora, texto_cliente: texto }, cfg);
   for (const t of ['Tem horário amanhã depois das 18h?', 'a partir das 18', 'após as 18:00 pode ser', 'DEPOIS DAS 6 da tarde', '[áudio transcrito] só consigo depois das 18 horas']) {
@@ -1873,7 +1881,8 @@ console.log('graces.test.js segunda analise ok');
   const fim = g.bvGPasso(conferido(f2, c).st, [ok({ sucesso: true })], c).final.resultado;
   assert.match(fim.feito, /^Cancelado: corte adulto em terça-feira, 20\/10 às 14:00 com Pedro$/);
   // 25/11 (PROD): depois do cancelamento o agente ofereceu "confirmo o horário de sábado?" sem ter o que confirmar
-  assert.match(fim.orientacao, /depois, numa pergunta só, ofereça marcar outro horário\. Nenhum horário ficou reservado nem aguardando confirmação nesta conversa: não pergunte se confirma um horário visto antes e não diga que algum está confirmado; se ele quiser marcar, chame horarios_livres de novo$/);
+  // 20/12 (item 20; D18): sem a pergunta "quer outro horário?" depois de "Cancelar mesmo", so que ele pode remarcar quando quiser
+  assert.match(fim.orientacao, /depois, numa frase só e sem pergunta, diga que ele pode remarcar quando quiser, é só chamar por aqui\. Nenhum horário ficou reservado nem aguardando confirmação nesta conversa: não pergunte se confirma um horário visto antes e não diga que algum está confirmado; se ele quiser marcar, chame horarios_livres de novo$/);
   console.log('graces.test.js resumo do cancelamento ok');
 }
 
@@ -2294,9 +2303,11 @@ console.log('graces.test.js segunda analise ok');
   assert.match(fi.resultado.orientacao, /chame horarios_livres com o id_opcao_servico do serviço novo; se ele só quer mudar o horário, chame reagendar/);
   fi = agendar({ id_opcao_horario: '1', substitui_id_opcao_agendamento: '1' }, ped(), ofH('sCorte', 'CORTE', '12:00'));
   assert.equal(fi.efeitos.proposta_nova.acao, 'trocar_servico');
-  assert.equal(fi.resultado.resumo, 'Trocar serviço: CORTE com Outro em quinta-feira, 26/11 às 12:00 (R$ 40,00), no lugar de BARBA EXPRESS das 11:20');
+  assert.equal(fi.resultado.resumo, 'Trocar serviço: CORTE com Outro em quinta-feira, 26/11 às 12:00, no lugar de BARBA EXPRESS das 11:20'); // sem o pedido de preco, sem valor (owner, 20/12)
+  assert.equal(agendar({ id_opcao_horario: '1', substitui_id_opcao_agendamento: '1', sinais: '{"preco":true}' }, ped(), ofH('sCorte', 'CORTE', '12:00')).resultado.resumo,
+    'Trocar serviço: CORTE com Outro em quinta-feira, 26/11 às 12:00 (R$ 40,00), no lugar de BARBA EXPRESS das 11:20');
   assert.equal(fi.efeitos.proposta_nova.dados.antigo.servico, 'BARBA EXPRESS');
-  assert.match(agendar({ id_opcao_horario: '1', substitui_id_opcao_agendamento: '1' }, ped(), ofH('sCorte', 'CORTE', '12:00', '2026-11-27')).resultado.resumo, /em sexta-feira, 27\/11 às 12:00 \(R\$ 40,00\), no lugar de BARBA EXPRESS de 26\/11 às 11:20$/); // troca para outro dia: diz o dia do que sai
+  assert.match(agendar({ id_opcao_horario: '1', substitui_id_opcao_agendamento: '1' }, ped(), ofH('sCorte', 'CORTE', '12:00', '2026-11-27')).resultado.resumo, /em sexta-feira, 27\/11 às 12:00, no lugar de BARBA EXPRESS de 26\/11 às 11:20$/); // troca para outro dia: diz o dia do que sai
   // reagendar com horario de outro servico: a recusa manda refazer a busca so com o agendamento
   const rd = g.bvGPlano(ent({ operacao: 'reagendar', turno_id: T(3), id_opcao_agendamento: '1', id_opcao_horario: '1' }), { pedido: ped(), opcoes: ofH('sCorte', 'CORTE', '12:00') }, cfgI).final.resultado;
   assert.deepEqual([rd.code, /só com id_opcao_agendamento \(sem id_opcao_servico\)/.test(rd.orientacao)], ['servico_diferente', true]);
@@ -2325,7 +2336,7 @@ console.log('graces.test.js segunda analise ok');
   assert.match(ri.resultado.orientacao, /^para ficar junto do que ele já tem, sem intervalo: 12:00 \(logo depois de BARBA EXPRESS\)\. No período ou na hora que ele pediu não há horário: /);
   fi = agendar({ id_opcao_horario: '1' }, { ...pedC, ...ri.efeitos.pedido }, ri.efeitos.opcoes);
   assert.deepEqual([fi.efeitos.proposta_nova.acao, fi.resultado.resumo, fi.resultado.ja_tem],
-    ['agendar', 'CORTE MAQUINA SIMPLES (1 PENTE) com Beto em quinta-feira, 26/11 às 12:00 (R$ 55,00)', 'BARBA EXPRESS em quinta-feira, 26/11 às 11:20']);
+    ['agendar', 'CORTE MAQUINA SIMPLES (1 PENTE) com Beto em quinta-feira, 26/11 às 12:00', 'BARBA EXPRESS em quinta-feira, 26/11 às 11:20']);
   // (b) 12:00 tambem ocupado (nao ha colado com ele: e a ocupacao, nao o piso da grade, que tira o horario): a decisao sai sem
   // amarrar ao agendamento, "Ver outros barbeiros" segue com o CORTE e o fim e um agendar novo, colado, com outro barbeiro
   const betoCheio = [grade(['13:20', '14:00']), ocup(manhaCheia, BARBA, ['12:00', '13:20'])];
@@ -2341,7 +2352,7 @@ console.log('graces.test.js segunda analise ok');
   pedC = { ...pedC, ...ri.efeitos.pedido };
   fi = agendar({ id_opcao_horario: '2' }, pedC, ri.efeitos.opcoes, T(4));
   assert.deepEqual([fi.efeitos.proposta_nova.acao, fi.resultado.resumo, fi.resultado.ja_tem],
-    ['agendar', 'CORTE MAQUINA SIMPLES (1 PENTE) com Outro em quinta-feira, 26/11 às 10:40 (R$ 55,00)', 'BARBA EXPRESS em quinta-feira, 26/11 às 11:20']);
+    ['agendar', 'CORTE MAQUINA SIMPLES (1 PENTE) com Outro em quinta-feira, 26/11 às 10:40', 'BARBA EXPRESS em quinta-feira, 26/11 às 11:20']);
 
   // Revisao (A1): agendamento com barbeiro so da equipe + servico novo -> equipe, mesmo sem os futuros, com futuros antigos (sem o id
   // do barbeiro), em outro dia e quando so o nome identifica o barbeiro (na develop a remarcacao ja encaminhava; soltar o agendamento nao pode pular isso)
@@ -3088,6 +3099,14 @@ console.log('graces.test.js segunda analise ok');
   assert.equal(barb(rodar(hist(sd(vis(20, 'P')), est(vis(15, 'P')), vis(10, 'B')), 'PB')), 'Pedro');
   assert.equal(barb(rodar(hist(vis(5, 'P'), vis(20, 'B'), vis(10, 'P')), 'PB')), 'Pedro');
   assert.ok(rodar(hist(sd(vis(20, 'P')).map((x) => ({ ...x, idComanda: undefined })), est(vis(15, 'B'))), 'PB').servico);
+  // 1299 (PROD 18/12, val2012 item 8): na ultima visita, corte com o Rodrigo e barba com o Jayme na mesma comanda -> o corte decide, nao e
+  // cliente do Jayme (2 transferencias e 3 h ate a equipe marcar com o Rodrigo). Visita sem corte com o Jayme segue marcando (na duvida, transfere)
+  const com = (v, nome) => v.map((x) => ({ ...x, descricaoServico: nome }));
+  assert.equal(marca(rodar(hist([...vis(20, 'R'), ...com(vis(20, 'J'), 'BARBA DESIGN')], vis(15, 'R')))), null);
+  assert.equal(barb(rodar(hist([...vis(20, 'R'), ...com(vis(20, 'J'), 'BARBA DESIGN')], vis(15, 'R')))), 'Rodrigo');
+  assert.equal(marca(rodar(hist(com(vis(20, 'J'), 'BARBA DESIGN'), vis(15, 'R')))), 'Jayme'); // so a barba, com ele: marca
+  assert.equal(marca(rodar(hist([...com(vis(20, 'R'), 'BARBA DESIGN'), ...vis(20, 'J')], vis(15, 'R')))), 'Jayme'); // o corte com ele: marca
+  assert.equal(marca(rodar(hist([...semId(com(vis(20, 'P'), 'corte adulto')), ...com(vis(20, 'J'), 'BARBA')], vis(15, 'P')))), 'Jayme'); // corte sem barbeiro conhecido: a duvida transfere
   console.log('graces.test.js habitual ok');
 }
 
@@ -3193,6 +3212,8 @@ console.log('graces.test.js segunda analise ok');
   // reagendar so com o horario: proposta do agendamento recusado (a ocorrencia de 28/11 da serie), sem chamada a agenda
   let r = reag(ped());
   assert.equal(r.resultado.resumo, 'Remarcar corte adulto de 28/11 11:20 para segunda-feira, 30/11 às 20:00 com Pedro Henrique');
+  // remarcar agendamento "2º vez" nunca chega ao resumo: a ferramenta recusa antes (FR-005; revisao da F4, M2)
+  assert.equal(reag(ped({ futuros: futuros.map((x) => ({ ...x, servico: 'corte adulto 2º vez' })), confirmacao_recusada: { ...rec, servico: 'corte adulto 2º vez' } })).resultado.code, 'servico_nao_oferecido');
   assert.deepEqual([r.efeitos.proposta_nova.acao, r.efeitos.proposta_nova.dados.idAgenda, r.efeitos.proposta_nova.dados.horaInicio, r.efeitos.proposta_nova.dados.recorrente], ['reagendar', 'serie', '2026-11-28T11:20:00', true]);
   assert.deepEqual(reag(ped(), hora(), { id_opcao_agendamento: 'rec' }).efeitos.proposta_nova.dados, r.efeitos.proposta_nova.dados); // o id `rec` e o mesmo agendamento
   // PROD, 17/11: a mesma ocorrencia aparece com outro id no dia; mesmo inicio e mesmo barbeiro do lembrete, vale
@@ -3909,7 +3930,7 @@ console.log('graces.test.js segunda analise ok');
   const inf = { idServico: 'sv-infantil', servico: 'Corte Infantil', idProfissional: 'ph', barbeiro: 'Pedro Henrique', valor: 70 };
   const troca = canc(pend(inf));
   assert.ok(!troca.reqs);
-  assert.equal(troca.final.resultado.resumo, 'Trocar serviço: Corte Infantil com Pedro Henrique em sábado, 28/11 às 09:20 (R$ 70,00), no lugar de corte adulto de 03/12 às 12:00');
+  assert.equal(troca.final.resultado.resumo, 'Trocar serviço: Corte Infantil com Pedro Henrique em sábado, 28/11 às 09:20, no lugar de corte adulto de 03/12 às 12:00');
   assert.deepEqual([troca.final.efeitos.proposta_nova.acao, troca.final.efeitos.proposta_nova.dados.antigo, troca.final.efeitos.opcoes, troca.final.efeitos.falha],
     ['trocar_servico', { idAgenda: 'ag03', horaInicio: '2026-12-03T12:00:00', recorrente: false, servico: 'corte adulto' }, undefined, undefined]);
   assert.match(troca.final.resultado.orientacao, /em vez do cancelamento, saiu a troca.*Com o sim, chame agendar só com o proposta_id/);
@@ -4129,7 +4150,7 @@ console.log('graces.test.js segunda analise ok');
   assert.equal(aviso.efeitos.proposta_nova.acao, 'agendar');
   const depois = g.bvGPlano(ent({ operacao: 'cancelar', id_opcao_agendamento: '1' }), { opcoes: {}, pedido: { ...pedB, agendamentos: [sexta] }, pendente: { acao: 'agendar', dados: aviso.efeitos.proposta_nova.dados } }, c).final;
   assert.deepEqual([depois.efeitos.proposta_nova.acao, depois.efeitos.opcoes, depois.resultado.resumo],
-    ['trocar_servico', undefined, 'Trocar serviço: Corte Infantil com Pedro Henrique em sábado, 28/11 às 16:00 (R$ 70,00), no lugar de corte adulto de 27/11 às 18:40']);
+    ['trocar_servico', undefined, 'Trocar serviço: Corte Infantil com Pedro Henrique em sábado, 28/11 às 16:00, no lugar de corte adulto de 27/11 às 18:40']);
   // e o caso A inteiro, pela proposta que a fase 1 do agendar gravou: aviso do mesmo servico em outro dia, depois a remarcacao
   const avisoA = semPacote(g.bvGPlano(ent({ operacao: 'agendar', id_opcao_horario: '1', turno_id: T1 }), { opcoes: ofA, pedido: ped() }, c)).final;
   assert.match(avisoA.resultado.ja_tem, /^corte adulto em quinta-feira, 03\/12 às 12:00$/);
@@ -4164,7 +4185,7 @@ console.log('graces.test.js segunda analise ok');
     const ofSeq2 = { tipo: 'sequencia', itens: [{ id: '7', rotulo: '09:20 Rodrigo', valor: { data: '2026-11-28', itens: [{ idServico: 'sv-adulto', servico: 'corte adulto', idProfissional: 'rod', apelido: 'Rodrigo', hora: '09:20', minutos: 40, valor: 90 },
       { idServico: 'sv-barba', servico: 'barba', idProfissional: 'rod', apelido: 'Rodrigo', hora: '10:00', minutos: 20, valor: 50 }] } }] };
     const seq = semPacote(g.bvGPlano(ent({ operacao: 'agendar', id_opcao_horario: '7', turno_id: T1 }), { opcoes: ofSeq2, pedido: ped() }, c)).final.resultado;
-    assert.equal(seq.resumo, 'corte adulto às 09:20 (R$ 90,00) + barba às 10:00 (R$ 50,00) com Rodrigo em sábado, 28/11');
+    assert.equal(seq.resumo, 'corte adulto às 09:20 + barba às 10:00 com Rodrigo em sábado, 28/11');
     const resumos = [avisoA.resultado.resumo, conv.final.resultado.resumo, troca.final.resultado.resumo, trocaP.resultado.resumo, inv1.final.resultado.resumo, seq.resumo, propCC.dados.resumo];
     assert.deepEqual(resumos.map((r) => /\d{2}\/\d{2}/.test(r) && /\d{2}:\d{2}/.test(r)), resumos.map(() => true)); // todos citam dia e hora
     for (const r of resumos) {
@@ -4206,16 +4227,32 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual(resumo(plano({ toque: '' })), HOJE);
 
   // cliente sem cadastro (owner, 07/12): o toque guardado pelo fluxo (pedido.toque_cadastro) grava direto no agendar depois do cadastro,
-  // so na mesma oferta e opcao e fora da janela
-  const sc = passo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: `1@${EM}` }) }), [ok([])]);
+  // so na mesma oferta e opcao e fora da janela; e so no turno do cadastro (cadastro_turno, 21/12)
+  const sc = passo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: `1@${EM}`, cadastro_turno: T2 }) }), [ok([])]);
   assert.deepEqual(sc.reqs.map((q) => q.path), ['/agenda/horarios-livres', '/agenda/agendamentos', '/agenda/horarios']); // gravacao direta
   assert.deepEqual(resumo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: '1@2026-12-04T14:00:00.000Z' }) })), HOJE); // outra oferta
-  assert.deepEqual(resumo(plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ toque_cadastro: `1@${EM}` }) })), HOJE); // outra opcao
+  // outra opcao (PROD 19/12, 10900): o resumo saia com o horario vizinho; agora a recusa manda o id tocado, uma vez por turno
+  const so = (o, pd) => plano({ toque: undefined, id_opcao_horario: '2', ...o }, { pedido: ped({ toque_cadastro: `1@${EM}`, cadastro_turno: T2, ...pd }) }).final;
+  const r10900 = so();
+  assert.equal(r10900.resultado.code, 'toque_outro_horario');
+  assert.match(r10900.resultado.orientacao, /^antes do cadastro o cliente tocou em outro horário da lista \(id 1\).*Chame agendar de novo com o id 1; só se ele escolheu outro horário depois do toque, chame de novo com este id$/);
+  assert.deepEqual(r10900.efeitos.pedido, { toque_outro: T2 });
+  assert.deepEqual(resumo(plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ toque_cadastro: `1@${EM}`, cadastro_turno: T2, toque_outro: T2 }) })), HOJE); // a segunda chamada do turno segue
+  // revisao de 21/12 (B1): depois da recusa do guardado no turno, nem o id tocado grava direto (o cliente pode ter dito outro horario
+  // sem digito, "o das duas e quarenta"): sai o resumo com o sim
+  assert.deepEqual(resumo(plano({ toque: undefined, texto_cliente: 'prefiro o das duas e quarenta' }, { pedido: ped({ toque_cadastro: `1@${EM}`, cadastro_turno: T2, toque_outro: T2 }) })), HOJE);
+  const de2 = (o, pd) => resumo(plano({ toque: undefined, id_opcao_horario: '2', ...o }, { pedido: ped({ toque_cadastro: `1@${EM}`, cadastro_turno: T2, ...pd }) }));
+  for (const f of ['prefiro o das duas e quarenta', 'meio-dia e quarenta', 'melhor às 2']) assert.deepEqual(de2({ texto_cliente: f }), HOJE, f); // hora dita por extenso: o resumo do id dele
+  assert.deepEqual(resumo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: `1@${EM}`, cadastro_turno: T1 }) })), HOJE); // cadastro de outro turno: o guardado nao vale
+  assert.deepEqual(de2({}, { cadastro_turno: T1 }), HOJE);
+  assert.deepEqual(resumo(plano({ toque: undefined, id_opcao_horario: '2', texto_cliente: 'melhor às 14:40' }, { pedido: ped({ toque_cadastro: `1@${EM}` }) })), HOJE); // hora dita: mudou de ideia
+  assert.deepEqual(resumo(plano({ toque: undefined, id_opcao_horario: '2' }, { pedido: ped({ toque_cadastro: '1@2026-12-04T14:00:00.000Z' }) })), HOJE); // toque de outra oferta
+  assert.deepEqual(resumo(plano({ toque: undefined, id_opcao_horario: '2', turno_id: T2 }, { pedido: ped({ toque_cadastro: `1@${EM}`, retorno: T2 }) })), HOJE); // retorno
   assert.deepEqual(resumo(plano({ toque: undefined }, { pedido: ped({ toque_cadastro: `1@${EM}`, futuros: [{ idAgenda: 'x', horaInicio: `${D}T09:00:00` }] }) })), HOJE); // janela
 
   // turno de retorno (08/12): a prova guardada antes da equipe nao vale; o agendamento sai pelo resumo
   assert.deepEqual(resumo(plano({ toque: undefined, turno_id: T2 }, { pedido: ped({ toque_cadastro: `1@${EM}`, retorno: T2 }) })), HOJE);
-  assert.equal(passo(plano({ toque: undefined, turno_id: T2 }, { pedido: ped({ toque_cadastro: `1@${EM}`, retorno: 'T0' }) }), [ok([])]).reqs.length, 3); // retorno de outro turno: vale
+  assert.equal(passo(plano({ toque: undefined, turno_id: T2 }, { pedido: ped({ toque_cadastro: `1@${EM}`, cadastro_turno: T2, retorno: 'T0' }) }), [ok([])]).reqs.length, 3); // retorno de outro turno: vale
 
   // 1) agendar: leitura do pacote -> revalidacao -> POST -> feito, tudo numa chamada; a proposta nasce ja executada
   let p = plano();
@@ -4229,7 +4266,7 @@ console.log('graces.test.js segunda analise ok');
   assert.deepEqual([post.st.meta.proposta.id, post.reqs[0].body.idIntegracao], [T2, `bv-${T2.slice(0, 8)}`]);
   let f = passo(post, [ok({ sucesso: true, idAgenda: 'n1' })]).final;
   assert.deepEqual([f.resultado.ok, f.resultado.agendado, f.resultado.aguardando_confirmacao, f.resultado.proposta_id], [true, true, undefined, undefined]);
-  assert.match(f.resultado.feito, /^Agendado: corte adulto com Kiel em quinta-feira, 10\/12 às 14:00 \(R\$ 90,00\)$/);
+  assert.match(f.resultado.feito, /^Agendado: corte adulto com Kiel em quinta-feira, 10\/12 às 14:00$/); // sem o pedido de preco, o feito vem sem valor (owner, 20/12)
   assert.match(f.resultado.orientacao, /está agendado, numa mensagem só.*o valor ou "abatido do seu pacote", como vieram.*não pergunte se pode confirmar \(já está gravado\) e não termine com pergunta$/);
   assert.equal(f.efeitos.proposta_upd, undefined);
   assert.deepEqual([f.efeitos.proposta_nova.acao, f.efeitos.proposta_nova.estado, f.efeitos.proposta_nova.resultado, f.efeitos.proposta_nova.dados.hora], ['agendar', 'executada', { ok: true, code: undefined }, '14:00']);
@@ -4263,8 +4300,11 @@ console.log('graces.test.js segunda analise ok');
   const seq2 = passo(seqPost, [ok({ sucesso: true, idAgenda: 'q1' })]);
   f = passo(seq2, [ok({ sucesso: true, idAgenda: 'q2' })]).final;
   assert.deepEqual([f.resultado.ok, f.efeitos.proposta_nova.acao, f.efeitos.proposta_nova.estado, f.efeitos.proposta_upd, f.efeitos.pedido.direta], [true, 'agendar_conjunto', 'executada', undefined, T2]);
-  assert.match(f.resultado.feito, /^Agendado: corte adulto às 10:00 \(R\$ 90,00\) \+ barba às 10:40 \(R\$ 50,00\) com Kiel em quinta-feira, 10\/12$/);
+  assert.match(f.resultado.feito, /^Agendado: corte adulto às 10:00 \+ barba às 10:40 com Kiel em quinta-feira, 10\/12$/);
   assert.deepEqual(seq({ toque: undefined }).final.resultado.aguardando_confirmacao, true); // sem a prova, o resumo unico de sempre
+  // item 15 (revisao I4, 20/12): com o ultimo corte de varios servicos, a sequencia tocada vai ao resumo e ao sim, nunca grava direto
+  const repete = seq({}, { pedido: ped({ ultimo: { servicos: ['corte adulto', 'barba'] } }) });
+  assert.deepEqual([repete.final.resultado.aguardando_confirmacao, (repete.final.efeitos.proposta_nova || {}).estado], [true, undefined]);
 
   // 3) estados finais saem em proposta_nova: falhou, incerta e parcial (nunca proposta_upd: a proposta nao existe no banco)
   const fim = (r) => [r.final.efeitos.proposta_nova.estado, r.final.efeitos.proposta_upd, r.final.efeitos.pedido.direta, r.final.resultado.ok];
@@ -4455,7 +4495,7 @@ console.log('graces.test.js segunda analise ok');
   {
     const falas = (...fs) => JSON.stringify({ falas: fs }); // sinais.falas, do fluxo (bvSinaisTurno)
     const grava = (o, ctx) => passo(passo(passo(plano(o, ctx), [ok([])]), livre('14:00', '14:40')), [ok({ sucesso: true, idAgenda: 'n1' })]).final;
-    const R1 = 'corte adulto com Kiel em quinta-feira, 10/12 às 14:00 (R$ 90,00)';
+    const R1 = 'corte adulto com Kiel em quinta-feira, 10/12 às 14:00';
     // o caso: "2 crianças" dito tres turnos antes do toque
     const f1 = grava({ sinais: falas('Corte Infantil ate 11 an', '2 crianças', 'Kiel', 'Pode ser hoje depois das 18', '14:00') });
     assert.deepEqual([f1.resultado.agendado, f1.resultado.feito, f1.efeitos.proposta_nova.estado], [true, `Agendado: ${R1}`, 'executada']); // a escrita segue igual
@@ -4570,7 +4610,7 @@ console.log('graces.test.js segunda analise ok');
       for (let k = 0; q.reqs && k < 6; k++) q = passo(q, q.reqs.map((x) => (x.m === 'POST' ? ok({ sucesso: true, idAgenda: 'n9' }) : x.path === '/agenda/horarios-livres' ? ok({ horarios: ['14:00'] }) : ok([]))));
       return q.final;
     };
-    const w = sim(r1.efeitos.pedido.pessoas), RK = 'corte adulto com Kiel em quinta-feira, 10/12 às 14:00 (R$ 90,00)';
+    const w = sim(r1.efeitos.pedido.pessoas), RK = 'corte adulto com Kiel em quinta-feira, 10/12 às 14:00';
     assert.match(w.resultado.falta_pessoas, /falta 1\. .*a 2ª pessoa; o horário que o cliente já tocou para ela é 14:40 com Black em quinta-feira, 10\/12 \(era da lista de corte adulto, mas o serviço é o dela\)\. Na mesma resposta, sem esperar o cliente pedir: .*data 2026-12-10 e hora 14:40 \(o barbeiro já fica Black\)/);
     // a marca `tocado` leva o barbeiro tambem na outra faixa (a 2a pessoa pode ser crianca; a lista de um barbeiro so nao tem o nome no titulo)
     assert.deepEqual([w.efeitos.pedido.barbeiro, w.efeitos.pedido.barbeiro_ag], [{ idProfissional: 'black', apelido: 'Black', tocado: true }, null]);
@@ -4672,7 +4712,10 @@ console.log('graces.test.js segunda analise ok');
   const INF2 = { idServico: '0dd5817f-45ae-4069-9eb0-fdb375d331e8', descricaoAgenda: 'Corte Infantil 2º vez', tempoPadrao: 40, valorPadrao: 32.5, ativo: true };
   const ctx1 = { opcoes: combos, pedido: { idCliente: 'c1', servicos_vistos: vistos0 } };
   const f = passo({ operacao: 'listar_servicos', texto: 'infantil' }, ctx1, (reqs) => reqs.map(() => ok([INF, INF2])));
-  assert.deepEqual(f.resultado.servicos, [{ id: 's3', nome: 'Corte Infantil ate 11 anos', preco: 65 }]); // o "2a vez" sai: sobra um
+  assert.deepEqual(f.resultado.servicos, [{ id: 's3', nome: 'Corte Infantil ate 11 anos' }]); // o "2a vez" sai: sobra um; sem o pedido de preco, sem o valor (owner, 20/12)
+  // preco so para quem pediu (owner, 20/12): com o sinal do fluxo (sinais.preco) o valor vai ao modelo; sem ele, nunca (o pacote tambem)
+  assert.deepEqual(passo({ operacao: 'listar_servicos', texto: 'infantil', sinais: '{"preco":true}' }, ctx1, (reqs) => reqs.map(() => ok([INF, INF2]))).resultado.servicos, [{ id: 's3', nome: 'Corte Infantil ate 11 anos', preco: 65 }]);
+  for (const sinais of [undefined, '{}', '{"preco":false}', '{"preco":"sim"}']) assert.ok(!JSON.stringify(passo({ operacao: 'listar_servicos', texto: 'infantil', sinais }, ctx1, (reqs) => reqs.map(() => ok([INF, INF2]))).resultado).includes('65'), String(sinais));
   assert.equal(f.efeitos.opcoes, undefined);
   assert.match(f.resultado.orientacao, /não vai em lista: diga o nome dele no texto/); // R6, 08/12: sem o aviso saía "o serviço é este:"
   assert.deepEqual(f.efeitos.pedido.servicos_vistos.map((x) => x.id), ['s1', 's2', 's3']);
@@ -4961,7 +5004,7 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   segue(agendar({}, ped([semBarb]), of('sCorte', 'corte adulto', '14:00')), 'agendar', 'futuro sem barbeiro');
   f = agendar({ substitui_id_opcao_agendamento: '1' }, ped(), of('sCorte', 'corte adulto', '14:00'));
   segue(f, 'trocar_servico', 'troca');
-  assert.match(f.resultado.resumo, /^Trocar serviço: corte adulto com Rafa em terça-feira, 15\/12 às 14:00 .*no lugar de Cabelo adulto \+ barba das 14:40$/);
+  assert.match(f.resultado.resumo, /^Trocar serviço: corte adulto com Rafa em terça-feira, 15\/12 às 14:00.*, no lugar de Cabelo adulto \+ barba das 14:40$/);
 
   // 5. outra pessoa (D1/D2, 08/12): citada na fala do turno do agendar ou na da busca, o horario colado segue como agendamento a mais
   segue(agendar({ texto_cliente: 'esse é pro meu filho' }, ped(), of('sCorte', 'corte adulto', '14:00')), 'agendar', 'fala do turno');
@@ -5252,6 +5295,46 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual(passou(tr({ texto_cliente: confirma, sinais: JSON.stringify({ origem: 'fluxo' }) }, { futuros: fut })), ['encaminhar_equipe', true, true]);
   assert.deepEqual(passou(tr({ texto_cliente: confirma, motivo: 'pediu_pessoa' }, { futuros: fut })), ['encaminhar_equipe', true, true]); // so o motivo do barbeiro
   assert.deepEqual(passou(tr({ texto_cliente: 'Jaime, meu horário é hoje e vou atrasar uns 10 min' }, { futuros: fut })), ['encaminhar_equipe', true, true]); // aviso de atraso nao e so consulta
+  // 278 (PROD 19/12, val2012 item 7): "Ok" ao lembrete do horario com o barbeiro da equipe virou transferencia sem ninguem para responder.
+  // So confirmar, agradecer ou dizer que vai (bvMSoAgradeceu com a confirmacao) nao e pedido: sem pergunta do agente em aberto, a resposta e curta
+  const so = (f, extra = {}) => JSON.stringify({ falas: [f], ...extra }); // as falas da sessao vem sempre do fluxo (bvSinaisTurno)
+  for (const f of ['Ok', 'Confirmo', 'obrigado!', 'Vou sim', 'Ok, estarei lá 👍', 'Combinado, valeu']) {
+    const r = tr({ texto_cliente: f, sinais: so(f) }, { ultimo: { humano: 'Jayme' }, futuros: fut });
+    assert.deepEqual(passou(r), ['responda_o_agendamento', false, false], f);
+    assert.match(r.resultado.orientacao, /^não transferiu: o cliente só confirmou, agradeceu ou disse que vai ao agendamento que já tem/, f);
+  }
+  // a pergunta do agente em aberto (sinal do fluxo), o pedido, a mudanca, a oferta da equipe aceita e o sem agendamento futuro seguem transferindo
+  assert.deepEqual(passou(tr({ texto_cliente: 'Ok', sinais: so('Ok', { perguntou: true }) }, { ultimo: { humano: 'Jayme' }, futuros: fut })), ['encaminhar_equipe', true, true]);
+  // revisao da F3 (B1): o pedido numa fala anterior da sessao ("ok" depois de uma resposta sem "?") e a falta das falas seguem transferindo (na duvida, transfere)
+  for (const falas of [['quero remarcar meu horário com ele', 'Ok'], ['Oi', 'Ok'], ['Jaime', 'Ok'], [], null]) {
+    assert.deepEqual(passou(tr({ texto_cliente: 'Ok', ...(falas ? { sinais: JSON.stringify({ falas }) } : {}) }, { ultimo: { humano: 'Jayme' }, futuros: fut })), ['encaminhar_equipe', true, true], String(falas));
+  }
+  assert.deepEqual(passou(tr({ texto_cliente: 'Ok', sinais: JSON.stringify({ falas: ['Obrigado', 'Ok'] }) }, { ultimo: { humano: 'Jayme' }, futuros: fut })), ['responda_o_agendamento', false, false]);
+  for (const f of ['Ok, mas quero mudar pra 17h', 'Não vou poder', 'ok, e tem pra sábado?', 'Ok, cancela']) assert.deepEqual(passou(tr({ texto_cliente: f }, { ultimo: { humano: 'Jayme' }, futuros: fut })), ['encaminhar_equipe', true, true], f);
+  assert.deepEqual(passou(tr({ texto_cliente: 'Ok', sinais: JSON.stringify({ oferta_equipe_aceita: true }) }, { ultimo: { humano: 'Jayme' }, futuros: fut })), ['encaminhar_equipe', true, true]);
+  assert.deepEqual(passou(tr({ texto_cliente: 'Ok' }, { ultimo: { humano: 'Jayme' }, futuros: [] })), ['encaminhar_equipe', true, true]);
+  assert.deepEqual(passou(tr({ texto_cliente: 'Ok', motivo: 'atraso' }, { ultimo: { humano: 'Jayme' }, futuros: fut })), ['encaminhar_equipe', true, true]); // so o motivo do barbeiro
+  // o sinal do fluxo: a ultima saida do agente (ou da loja) perguntou algo
+  const sp = (conteudo) => ag.bvSinaisTurno({ itens: [], hist: [{ direcao: 'saida', tipo: 'texto', conteudo }], opcoes: null, fala: 'Ok', retorno: false }).perguntou;
+  assert.deepEqual([sp('Quer que eu já veja um horário?'), sp('Fechado, presença confirmada! Te esperamos amanhã às 16:20.'), ag.bvSinaisTurno({ fala: 'Ok', retorno: false }).perguntou], [true, undefined, undefined]);
+  // item 16 (val2012, F1: 11030, 1958): filho, filha ou crianca de quem escreve nao e "outra pessoa" (fica no cadastro do titular, 07/12; duas
+  // pessoas sao marcadas por aqui, 08/12); a outra pessoa adulta recebe o texto caloroso, que ja oferece a equipe, sem pergunta seca
+  for (const f of ['é pro meu filho, ele já é cliente', 'a criança já corta aí', 'minha filha já tem cadastro']) {
+    const r = tr({ motivo: 'outra_pessoa', texto_cliente: f });
+    assert.deepEqual(passou(r), ['marque_por_este_numero', false, false], f);
+    assert.match(r.resultado.orientacao, /^não transferiu: filho, filha ou criança de quem escreve é marcado neste cadastro, sem pedir o número de ninguém/, f);
+    assert.deepEqual(r.efeitos.falha, { motivo: 'transferir_sem_sinal|outra_pessoa', operacao: 'transferir_atendimento', code: 'marque_por_este_numero', status: 0, trace: null });
+  }
+  // revisao da rodada 2: so a fala do turno conta (o filho citado antes nao prende o pedido do pai no cadastro de quem escreve), e a fala que
+  // cita o barbeiro que so a equipe agenda nao passa pela barreira (o modelo transfere pelo motivo dele)
+  const sF = (f) => JSON.stringify({ falas: ['marquei o corte do meu filho', f] });
+  assert.equal(tr({ motivo: 'outra_pessoa', texto_cliente: 'agora pro meu pai, ele já é cliente', sinais: sF('agora pro meu pai, ele já é cliente') }).resultado.code, 'peca_o_numero_do_cadastro');
+  assert.notEqual(tr({ motivo: 'outra_pessoa', texto_cliente: 'é pro meu filho, com o Jaime' }).resultado.code, 'marque_por_este_numero');
+  const adulto = tr({ motivo: 'outra_pessoa', texto_cliente: 'é pro meu pai, ele já é cliente' });
+  assert.equal(adulto.resultado.code, 'peca_o_numero_do_cadastro');
+  assert.doesNotMatch(adulto.resultado.texto, /Essa pessoa consegue|\?/); // sem pergunta seca
+  assert.match(adulto.resultado.texto, /número que está no cadastro dela.*passo para a equipe/);
+  assert.equal(tr({ motivo: 'outra_pessoa', texto_cliente: 'pro meu filho, mas prefiro falar com alguém', sinais: JSON.stringify({ pediu_equipe: true }) }).resultado.code, 'peca_o_numero_do_cadastro'); // pediu a equipe: sem a barreira
   // 296: o pacote ja abatido na ultima escrita da sessao; a barba avulsa ao lado nao e motivo para a equipe
   const r296 = tr({ motivo: 'pacote', texto_cliente: '18:40 Davi 19:20 Davi' }, { pacote_abatido: true });
   assert.deepEqual(passou(r296), ['pacote_ja_abatido', false, false]);
@@ -5379,7 +5462,7 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   assert.deepEqual(pOutro.reqs.map((q) => [q.path, q.qs.idServico, q.qs.idProfissional, q.qs.data]), [['/agenda/horarios-livres', 'sv-ad', 'kiel', '2026-12-18'], ['/agenda/horarios', 'sv-ad', 'kiel', '2026-12-18']]);
   // "Outro dia com ele" nao leva a hora minima do fim da 1a ("Ver outros barbeiros", no mesmo dia, leva)
   f = busca({}, ped({ barbeiro: { idProfissional: 'kiel', apelido: 'Kiel' } }), ['12:40', '17:20']);
-  assert.deepEqual(itens(f).filter((x) => x.valor.acao).map((x) => [x.rotulo, x.valor.a_partir, x.valor.ag]), [['Outro horário no dia', undefined, undefined], ['Outro dia com ele', null, null], ['Ver outros barbeiros', '18:40', null]]);
+  assert.deepEqual(itens(f).filter((x) => x.valor.acao).map((x) => [x.rotulo, x.valor.a_partir, x.valor.ag]), [['Outro horário no dia', undefined, null], ['Outro dia com ele', null, null], ['Ver outros barbeiros', '18:40', null]]);
 
   // 2) com outro servico informado e sem mudanca dita, a proxima pessoa: o mesmo barbeiro, o servico dela
   const pMais = g.bvGPlano(ent({ operacao: 'horarios_livres', data: D, id_opcao_agendamento: '1', texto_cliente: 'pode ser às 19h', id_opcao_servico: 's2' }), { opcoes: {}, pedido: ped(), dia: {}, agora_ms: AGORA }, c);
@@ -5545,6 +5628,9 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   // revisao 18/12 (D1): o barbeiro do horario tocado para a proxima pessoa (marca `tocado`, de pessoas.proximos) vale na outra faixa sem o nome
   assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas('Quero marcar o corte do meu filho de 8 anos', 'E pra mim também') }, { ...KIEL, barbeiro: { ...KIEL.barbeiro, tocado: true } })), ['bk', 'bk']);
   assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas('O Kielzinho tem?') }, KIEL)), ['bp', 'bp']); // palavra inteira
+  // revisao I3 (20/12): nome de barbeiro depois de "pro/pra" e pedido desse barbeiro (o filho com o nome de um barbeiro, 3916, fica com o prompt)
+  for (const f of ['Tem horário pro Kiel às 11:30?', 'marca pra Kiel']) assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas(f) }, KIEL)), ['bk', 'bk'], f);
+  assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: falas('Tem horário pro meu filho com o Kiel?') }, KIEL)), ['bk', 'bk']); // "com o Kiel" segue valendo
   assert.deepEqual(quemBusca(busca({ id_opcao_servico: 'ult', sinais: '{"falas":"O Kiel tem?"}' }, KIEL)), ['bp', 'bp']); // falas fora do formato: como sem fala
 
   // D6 e S1: a crianca do cadastro com a equipe -> o pedido de crianca vai para a equipe, sem consulta, em todos os caminhos
@@ -5554,6 +5640,15 @@ console.log('graces.test.js cancelamento por ocorrencia ok');
   // RS3 (revisao): so crianca; o adulto citado segue com o agente
   for (const f of ['corte adulto pro meu enteado', 'é pra minha neta', 'corte do menino']) assert.ok(enc(busca({ id_opcao_servico: 'sa', texto_cliente: f }, { ultimo: EQ })), f);
   for (const f of ['corte pro meu marido amanhã', 'é pra minha esposa']) assert.ok(busca({ id_opcao_servico: 'sa', texto_cliente: f }, { ultimo: EQ }).reqs, f);
+  // revisao I3 (20/12, clausula do Jayme): o nome dele, em qualquer forma e tambem depois de "pro/pra", e pedido dele: nada e buscado, vai a equipe
+  const cjA = { ...cj, humanos: [{ id: JAY, nome: 'Jayme', apelidos: ['Jaime', 'Jaimão', 'Jaimao'] }] };
+  const buscaJ = (t) => g.bvGPlano(g.bvGNormalizar({ ...base, operacao: 'horarios_livres', data: '2026-12-21', id_opcao_servico: 'sa', texto_cliente: t }, cjA).in, { pedido: { ...PED, servicos_vistos: svs, ultimo: ULT }, opcoes: {} }, cjA);
+  for (const t of ['Tem horário pro Jayme amanhã?', 'marca pro Jaime pra mim', 'tem com o jaimão amanhã?']) {
+    const r = buscaJ(t);
+    // rodada 3: motivo proprio so no registro (conta "nao quero com o Jayme" e o cliente que se chama Jaime); a transferencia segue barbeiro_humano
+    assert.deepEqual([enc(r), r.final.resultado.motivo, r.final.efeitos.falha.motivo], [true, 'barbeiro_humano', 'encaminhar_equipe|barbeiro_humano_fala'], t);
+  }
+  for (const t of ['Tem horário pro Davi amanhã?', 'amanhã à tarde']) assert.ok(!enc(buscaJ(t)), t);
   // p6 (revisao): o filho dito num turno vale no seguinte, pela fala da sessao (sinais.falas, do fluxo) ou pela busca anterior (busca.crianca)
   assert.ok(enc(busca({ id_opcao_servico: 'sa', texto_cliente: 'pode ser amanhã às 10', sinais: JSON.stringify({ falas: ['quero um corte adulto pro meu filho', 'pode ser amanhã às 10'] }) }, { ultimo: EQ })));
   assert.ok(enc(busca({ id_opcao_servico: 'sa', texto_cliente: 'pode ser amanhã às 10' }, { ultimo: EQ, busca: { crianca: true } })));

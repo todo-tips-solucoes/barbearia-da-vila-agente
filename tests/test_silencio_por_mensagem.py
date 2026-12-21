@@ -13,7 +13,7 @@ class SilencioPorMensagem(PgDescartavel):
 
     def equipe(self, tel, id_, flag, aparelho=False, texto="oi da equipe", fora=None):
         # fora: o evento veio fora da fila humana (bvEquipe `fora`); por padrao acompanha o aparelho
-        return self.run_q("bv-recepcao", "Registrar equipe", [tel, H, id_, texto, 9, flag, aparelho, aparelho if fora is None else fora])
+        return self.run_q("bv-recepcao", "Registrar equipe", [tel, H, id_, texto, 9, flag, aparelho, aparelho if fora is None else fora, None, None, None, False])
 
     def estado(self, tel):
         return self.sql(f"SELECT coalesce(fila_id::text,'-'), coalesce(fila_ultima_de,'-') FROM contatos WHERE telefone='{tel}'")
@@ -105,7 +105,7 @@ class SilencioPorMensagem(PgDescartavel):
 
     def test_fala_da_equipe_sem_texto_renova_a_fila_humana_com_a_chave(self):
         self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('560',1,{H},'cliente',now()-interval '30 minutes')")
-        self.run_q("bv-recepcao", "Registrar equipe", ["560", H, None, None, 9, True, False, False])
+        self.run_q("bv-recepcao", "Registrar equipe", ["560", H, None, None, 9, True, False, False, None, None, None, False])
         self.assertEqual(self.estado("560"), f"{H}|equipe")
         self.assertEqual(self.sql("SELECT fila_interacao_em > now() - interval '1 minute' FROM contatos WHERE telefone='560'"), "t")
 
@@ -153,7 +153,7 @@ class SilencioPorMensagem(PgDescartavel):
         self.sql("INSERT INTO handoffs(contato_id,motivo,iniciado_em) SELECT id,'x',now()-interval '90 min' FROM contatos WHERE telefone='591'")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-f1','saida','texto','oi',now()-interval '80 min' FROM contatos")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'in-f1','entrada','texto','oi',now()-interval '75 min' FROM contatos")
-        l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, ABERTA, "[]", 180]).split("|")
+        l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, ABERTA, "[]", 180, 0]).split("|")
         self.assertEqual(l[5], "f")  # marca fala nunca vira turno de retorno
 
     def test_vigia_vazao_com_cinco_segurados(self):
@@ -162,7 +162,7 @@ class SilencioPorMensagem(PgDescartavel):
         self.sql("INSERT INTO handoffs(contato_id,motivo,iniciado_em) SELECT id,'x',now()-interval '90 min' FROM contatos WHERE telefone IN ('566','567')")
         self.sql("INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-v'||id,'saida','texto','oi',now()-interval '80 min' FROM contatos")
         def rodada(flag):
-            out = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]", 180])
+            out = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]", 180, 0])
             return [l.split("|")[1] for l in out.splitlines()]
         # os 5 segurados sem transferencia saem juntos; os 2 com transferencia aberta (viram turno do agente) vem os dois desde 14/12: a vaga
         # de 1 por rodada e contada no Classificar parados (bvMRodadaParados), depois da classificacao, para a reavisada que so fica nao a tomar
@@ -179,7 +179,7 @@ class SilencioPorMensagem(PgDescartavel):
                 self.sql(f"INSERT INTO handoffs(contato_id,motivo,iniciado_em) SELECT id,'x',now()-interval '90 min' FROM contatos WHERE telefone='{t}'")
             if fala:
                 self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-r{t}','saida','texto','oi',now()-interval '80 min' FROM contatos WHERE telefone='{t}'")
-            l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, ABERTA, "[]", 180]).split("|")
+            l = self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, ABERTA, "[]", 180, 0]).split("|")
             self.assertEqual(l[5], "t" if retorna else "f", t)
             r = self.run_q("bv-vigia", "Gravar encerramento", [int(l[0]), 200, "cliente", H, False, "[]", retorna])  # mesmo retorna
             self.assertEqual(bool(r), retorna, t)
@@ -187,7 +187,7 @@ class SilencioPorMensagem(PgDescartavel):
     def test_vigia_nao_encerra_com_a_loja_fechada_agora_ou_ha_60_min(self):
         # chamado parado ha 70 min; so encerra se a loja esta aberta agora E estava aberta 60 min atras (a equipe teve a hora dela)
         self.sql(f"INSERT INTO contatos(telefone,ticket_id,fila_id,fila_ultima_de,fila_interacao_em) VALUES('581',581,{H},'cliente',now()-interval '70 min')")
-        q = lambda func, fechados="[]": self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, json.dumps(func), fechados, 180])
+        q = lambda func, fechados="[]": self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, json.dumps(func), fechados, 180, 0])
         dias = lambda faixa: {str(d): faixa for d in range(1, 8)}
         self.assertTrue(q(dias(["00:00", "24:00"])))  # aberta o dia todo: encerra
         self.assertEqual(q(dias(["00:00", "00:01"])), "")  # fechada agora
@@ -209,7 +209,7 @@ class SilencioPorMensagem(PgDescartavel):
             self.sql(f"INSERT INTO mensagens(contato_id,mensagem_id_canal,direcao,tipo,conteudo,criado_em) SELECT id,'equipe-m{t}','saida','texto','{texto}',now()-interval '{equipe} min' FROM contatos WHERE telefone='{t}'")
 
     def vigia(self, flag=True):
-        return [l.split("|") for l in self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]", 180]).splitlines()]
+        return [l.split("|") for l in self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, flag, ABERTA, "[]", 180, 0]).splitlines()]
 
     def test_vigia_barbeiro_da_equipe_fica_e_reavisa_ate_a_equipe_responder(self):
         for flag in (True, False):
@@ -398,12 +398,10 @@ class SilencioPorMensagem(PgDescartavel):
         self.assertEqual(self.vigia(), [])
 
     def test_segundo_aviso_espera_a_loja_aberta_ha_3_horas(self):
-        ab = self.sql("SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo') - interval '120 min', 'HH24:MI')")
-        agora = self.sql("SELECT to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI')")
-        if not ab < agora:  # evita a virada do dia no relogio do teste
-            self.skipTest("perto da meia-noite")
-        func = json.dumps({str(d): [ab, "24:00"] for d in range(1, 8)})  # abriu ha 2 h: aberta agora e 60 min atras, fechada 180 min atras
-        q = lambda: [(x[7], x[6]) for x in (l.split("|") for l in self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, func, "[]", 180]).splitlines())]
+        # abriu ha 2 h: aberta agora e 60 min atras, fechada 180 min atras, a qualquer hora. Por dia da semana: o dia de (agora - 120 min)
+        # abre na hora dele; o de agora, se for outro (virada da meia-noite), abre o dia todo; os demais ficam fechados
+        func = self.sql("SELECT jsonb_object_agg(d, w) FROM (SELECT DISTINCT ON (d) d, w FROM (SELECT extract(isodow FROM t)::int::text d, k, CASE WHEN k = 0 THEN jsonb_build_array(to_char(t, 'HH24:MI'), '24:00') ELSE '[\"00:00\",\"24:00\"]'::jsonb END w FROM (VALUES (0, now() - interval '120 min'), (1, now())) v(k, x), LATERAL (SELECT x AT TIME ZONE 'America/Sao_Paulo' t) s) y ORDER BY d, k) z")
+        q = lambda: [(x[7], x[6]) for x in (l.split("|") for l in self.run_q("bv-vigia", "Filas paradas", [True, H, 60, False, True, func, "[]", 180, 0]).splitlines())]
         self.parado("5500000000940", "barbeiro_humano_reavisado", mins=400, hmin=600)
         self.assertEqual(q(), [])
         self.transferir("5500000000941", "pediu_pessoa", 200, hmin=70)

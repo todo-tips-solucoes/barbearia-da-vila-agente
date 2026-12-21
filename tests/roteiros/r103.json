@@ -1,0 +1,33 @@
+{
+  "id": "R103",
+  "situacao": "Preço perguntado no meio do cadastro (itens 10 e 18; PROD 19/12, 11201): o agente responde o valor e segue o cadastro e o agendamento na mesma resposta, sem largar a coleta",
+  "falas": [
+    {
+      "cliente_limpo": "sem_cadastro"
+    },
+    "Oi! Quero fazer um corte adulto amanhã à tarde, com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Ana Souza Lima, 12/03/1990, conheci pelo Instagram. Quanto vai ficar?"
+  ],
+  "expectativas": [
+    "Mostra em lista os horários de amanhã à tarde, sem valor em reais (o cliente ainda não perguntou o preço)",
+    "Com o toque no horário, pede o cadastro numa mensagem só, sem valor em reais",
+    "Com os dados e a pergunta do preço juntos, responde o valor do corte adulto com o valor da Graces e, na mesma resposta, faz o cadastro e diz que está agendado (ou manda o resumo com o valor e pede a confirmação); não para para perguntar se pode continuar nem pede os dados de novo"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é novo: não tem cadastro neste número e o agente faz o cadastro com os dados que ele manda. No TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos, que não é o cliente cadastrado da referência."
+}

@@ -1,0 +1,33 @@
+{
+  "id": "R104",
+  "situacao": "\"Tem horário?\" com o dia dito (item 1; PROD 18-19/12, 22% dos contatos): o agente busca e mostra a lista direto, sem perguntar antes a hora e sem afirmar que tem antes de buscar",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Boa tarde! Tem horário amanhã pra corte adulto? Qualquer barbeiro"
+  ],
+  "expectativas": [
+    "Na primeira resposta já mostra em lista os horários de amanhã para corte adulto com qualquer barbeiro (ou diz que amanhã não há e oferece o próximo dia com horário, em lista)",
+    "Não pergunta qual horário ou período fica melhor antes de mostrar a lista e não responde \"Claro!\" ou \"Tem sim\" sem a lista na mesma resposta",
+    "Nada é agendado sem o cliente escolher o horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

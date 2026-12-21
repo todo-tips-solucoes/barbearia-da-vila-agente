@@ -71,8 +71,18 @@ assert.ok(pl.includes('Rua X, 1') && pl.includes('(11) 0000-0000') && /funcionam
 // owner, 17/12: o horario da loja nao limita a marcacao (barbeiro abre antes ou depois); a busca de outros dias nao pula dia fechado
 assert.ok(p.includes('Horário de funcionamento: use a ferramenta funcionamento. Esse é o horário da loja e não limita a marcação, porque um barbeiro pode abrir a agenda antes ou depois dele: nunca o use para recusar ou cortar um dia ou hora pedidos; a busca segue as regras de horarios_livres abaixo, e o que ela devolver é oferecido e marcado como os outros, sem comentar a diferença. Se o cliente estranhar um horário oferecido fora dele, diga que nesse dia o barbeiro abriu a agenda mais cedo ou mais tarde que o horário da loja, conforme o caso, e que o horário pode ser marcado.'));
 assert.ok(p.includes('se ela não disser como, os próximos dias, uma chamada por dia') && !p.includes('dias de funcionamento'));
-// owner, 2026-10-28: pergunta o horario antes de listar; hora aproximada vai em hora=HH:mm
-assert.ok(/Qual horário fica melhor pra você\?/.test(p) && /hora=HH:mm/.test(p) && /tanto faz/.test(p) && /ainda não buscou horários/.test(p));
+// owner, 20/12 (item 1; revê a de 2026-10-28): com o dia definido busca direto, sem perguntar antes o horário preferido; hora aproximada vai em hora=HH:mm
+assert.ok(/hora=HH:mm/.test(p) && /tanto faz/.test(p) && /ainda não buscou horários/.test(p));
+assert.ok(p.includes('com o dia definido, chame horarios_livres neste turno e mande a lista; não pergunte antes qual horário fica melhor'));
+assert.ok(!/pergunte primeiro, em texto e sem lista, qual horário|não busque antes da resposta|só depois da pergunta do horário preferido|a única pergunta antes da busca é a do horário preferido/.test(p));
+assert.ok(p.includes('pela agenda (horarios_livres), não pelo horário da loja (funcionamento)')); // item 11 (10688)
+assert.ok(p.includes('Não existe aviso de vaga') && p.includes('Dia sem horário é só aquele dia')); // item 24
+// owner, 20/12: preco so para quem perguntar; regra fixa no prompt (o sinal vem no contexto do turno), sem nada por turno
+assert.ok(p.includes('Valores só para quem perguntar (owner, 20/12)') && p.includes('também no meio do cadastro'));
+// item 17: o convite nao vai para quem ja esta marcando, acabou de agendar, vendedor ou "ok"
+assert.ok(p.includes('Sem convite quando ele já pediu horário ou está marcando'));
+// item 16: filho trazido por quem escreve, o horario de outra pessoa e a correcao do proprio nome nao sao "Outra pessoa"
+assert.ok(p.includes('Filho, filha, criança ou dependente trazido por quem escreve não é "Outra pessoa"') && !p.includes('filho com cadastro próprio'));
 assert.ok(/não informado/.test(p)); // sem loja na config nao inventa endereco
 // Cliente da conversa (owner, 2026-11-14): nome, cadastro novo e ultimo atendimento viram dado no system
 {
@@ -83,7 +93,8 @@ assert.ok(/não informado/.test(p)); // sem loja na config nao inventa endereco
   const t1 = ctx(ident);
   assert.match(t1, /Nome do cliente \(dado\): Paulo\. Cliente já identificado/);
   assert.match(t1, /Corte do cliente \(dado\): o último foi corte adulto; barbeiro de costume, Pedro Henrique\./); // 26/11: o barbeiro vem da contagem, nao so do ultimo
-  assert.match(t1, /proponha, em afirmação, corte adulto com o Pedro Henrique, que costuma te atender, e pergunte só o dia e o horário/); // 17/12: frase-modelo, nunca "como da ultima vez"
+  assert.match(t1, /proponha, em afirmação, corte adulto com o Pedro Henrique, que costuma te atender, e pergunte só o dia \(se faltar\), sem listar serviços nem barbeiros; com o dia dito, busque no mesmo turno/); // 17/12: frase-modelo, nunca "como da ultima vez"; 20/12 (item 1): sem perguntar o horario antes da busca
+  assert.match(t1, /\(cumprimento sozinho não é pedido\)/); // item 15 (PROD 18/12, contato 2692)
   assert.match(t1, /Barbeiro de costume \(dado\): quem mais atendeu nos últimos cortes, não necessariamente na última visita/);
   assert.match(t1, /busque sem id_opcao_barbeiro, para qualquer serviço e em sequência/); // D1
   assert.doesNotMatch(t1, /(último atendimento|última vez)[^.]{0,80}Pedro/);
@@ -359,7 +370,9 @@ console.log('agente.test.js jayme ok');
   assert.match(p, /Nunca prometa verificar, buscar ou consultar horário com eles\./);
   assert.doesNotMatch(p, /faça o cadastro antes|para a equipe atender/);
   assert.match(p, /O nome dito só para chamar alguém, como no cumprimento de quem confirma presença ou pergunta do horário que já tem, não é pedido de horário com ele\./); // 289 (16/12)
-  assert.match(p, /\(um serviço em reais ao lado de outro abatido é avulso: não transfira, salvo se o cliente disser que esse serviço também é do pacote\)/); // 296 (16/12)
+  assert.match(p, /um serviço sem a marca ao lado de outro abatido é avulso: não transfira, salvo se o cliente disser que esse serviço também é do pacote\)/); // 296 (16/12)
+  // 20/12 (preco so para quem pediu): o resumo pode vir sem valor; o que falta e "abatido do seu pacote", nao o valor em reais
+  assert.match(p, /veio sem "abatido do seu pacote" para o serviço \(com valor em reais ou sem valor nenhum;.*diga que esse serviço sai como avulso e que a equipe confere o pacote/);
   assert.doesNotMatch(a.bvBarbeiroHumano.toString() + a.bvRegraBarbeiros.toString(), /jaim|jaym/i);
   // 175066: o chamamento de quem confirma presenca nao e pedido de equipe nem de pessoa (nenhum atalho pela fala do cliente)
   const voc = 'Jaimão, bom dia, confirma meu horário';
@@ -463,22 +476,32 @@ console.log('agente.test.js itens 7 a 9 ok');
   assert.match(c, /ela transfere\. Se a mensagem dele, sobre o próprio cadastro, já traz o número do cadastro com DDD.*transfere já na primeira chamada/);
   assert.match(c, /Na segunda chamada, use o motivo da primeira: a resposta de que a outra pessoa não consegue chamar segue com outra_pessoa/); // suite R36, 11/12
   assert.doesNotMatch(c, /Antes do cadastro não responda preço/);
-  assert.match(a.bvContextoCliente({ nome: 'Ana', varios: true, opcoes: [{ id: '1', nome: 'Ana' }] }, String), /a lista deles vai junto com a sua primeira resposta/);
+  // item 21 (PROD 19/12, contato 999): o cadastro so e perguntado num pedido de agendar, remarcar, cancelar ou ver; o "ok" ao lembrete nao; nunca "cadastro atualizado"
+  const cv0 = a.bvContextoCliente({ nome: 'Ana', varios: true, opcoes: [{ id: '1', nome: 'Ana' }] }, String);
+  assert.match(cv0, /Quando ele pedir para agendar, remarcar, cancelar ou ver os agendamentos, pergunte qual deles é o cadastro dele \("Qual desses cadastros é o seu\?"; a lista vai junto com essa pergunta: se ela não estiver em pauta, chame identificar_cliente para mandá-la\)/);
+  assert.match(cv0, /Resposta a um lembrete ou aviso da loja \("ok", "obrigado", "beleza", "tô indo"\), agradecimento, cumprimento ou dúvida não pedem o cadastro/);
+  assert.match(cv0, /nunca diga que atualizou, corrigiu ou alterou cadastro/);
+  assert.doesNotMatch(cv0, /vai junto com a sua primeira resposta/);
   // 23/11 (ponto 14): ultima visita com varios servicos -> pergunta, nao propoe um so; vale no primeiro turno e nos seguintes. 17/12 (D4): com o barbeiro
   for (const cv of [a.bvContextoCliente(a.bvClienteDoResultado({ ok: true, nome: 'Ana', ultimo: { servicos: ['corte adulto', 'orelha'], barbeiro: 'Kiel' } }), String), a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', ultimo: { servicos: ['corte adulto', 'orelha'], barbeiro: { idProfissional: 'bk', apelido: 'Kiel' }, rank: ['bk'] } }), String)]) {
     assert.match(cv, /na visita do último corte ele fez corte adulto e orelha; barbeiro de costume, Kiel\./);
-    assert.match(cv, /chame listar_servicos e pergunte, numa frase só, se ele quer repetir os mesmos, corte adulto e orelha com o Kiel, que costuma te atender, ou qual serviço quer desta vez/);
+    // item 15 (PROD 18/12, #398): a proposta de repetir sai sem a lista de servicos e so num pedido de agendamento (o cumprimento nao)
+    // revisao I4 (20/12): e pergunta ("Quer repetir ...?") e nada e buscado antes do sim, nem com o dia dito
+    assert.match(cv, /\(cumprimento sozinho não é pedido: só cumprimente e pergunte como pode ajudar\): pergunte, numa frase só e sem lista, se ele quer repetir corte adulto e orelha com o Kiel, que costuma te atender \(é pergunta, não afirmação\)/);
+    assert.match(cv, /Antes do sim, nada de lista de serviços, listar_servicos, horarios_livres, resumo ou "posso confirmar\?"\. .*Só com o sim a repetir, chame listar_servicos/);
+    assert.doesNotMatch(cv, /ou já disse o dia/);
+    assert.doesNotMatch(cv, /a lista de serviços vai junto/);
     assert.doesNotMatch(cv, /o último foi/);
   }
   // sessao gravada antes de 17/12 ({ servicos } sem barbeiro): a mesma pergunta, sem barbeiro
-  assert.match(a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', ultimo: { servicos: ['corte adulto', 'orelha'] } }), String), /repetir os mesmos, corte adulto e orelha, ou qual/);
+  assert.match(a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', ultimo: { servicos: ['corte adulto', 'orelha'] } }), String), /se ele quer repetir corte adulto e orelha \(é pergunta, não afirmação\); se faltar o dia, pergunte-o na mesma frase/);
   { // S3 (17/12): o texto que o modelo recebe, para cada forma de pedido.ultimo, pela cadeia real (bvUltimoAoModelo -> bvClienteDoPedido -> contexto)
     const B = (apelido) => ({ idProfissional: 'id-' + apelido, apelido });
     const txt = (ultimo) => a.bvContextoCliente(a.bvClienteDoPedido({ identificado: true, idCliente: 'c1', cliente_nome: 'Ana', ultimo }), a.bvNeutralizar);
     const adulto = txt({ rank: ['id-Kiel'], servico: { idServico: 's', nome: 'corte adulto', opcao_id: 'ult' }, barbeiro: B('Kiel') });
     assert.match(adulto, /o último foi corte adulto; barbeiro de costume, Kiel\. .*proponha, em afirmação, corte adulto com o Kiel, que costuma te atender/);
     const varios = txt({ rank: ['id-Kiel'], servicos: ['corte adulto', 'barba design'], barbeiro: B('Kiel') });
-    assert.match(varios, /repetir os mesmos, corte adulto e barba design com o Kiel, que costuma te atender/);
+    assert.match(varios, /repetir corte adulto e barba design com o Kiel, que costuma te atender/);
     const crianca = txt({ rank: ['id-Kiel'], servico: { nome: 'corte adulto' }, barbeiro: B('Kiel'), idade: { rank: ['id-Black'], barbeiro: B('Black') } });
     assert.match(crianca, /Corte de criança neste cadastro \(dado\): barbeiro de costume das crianças, Black\. .*Proponha com o Black, que costuma fazer o corte das crianças do seu cadastro/);
     assert.match(crianca, /com a idade dita, o serviço é o corte da faixa dela .*sem perguntar qual corte/); // R88 no TESTE, 18/12: perguntava qual corte ao filho de 8 anos
@@ -494,7 +517,7 @@ console.log('agente.test.js itens 7 a 9 ok');
     assert.match(txt({ reler: true, humano: 'Jayme' }), /O último atendimento do cliente foi com Jayme, que só a equipe agenda/);
     // RC1 (revisao): quem so faz barba aqui nao tem "o corte": o rotulo e o ultimo servico, e "um corte" nao e este
     const barba = txt({ rank: ['id-Rodrigo'], servico: { nome: 'barba design' }, barbeiro: B('Rodrigo') });
-    assert.match(barba, /Último serviço do cliente \(dado\): o último foi barba design; barbeiro de costume, Rodrigo\. Pedido de agendamento para ele mesmo sem outro serviço: proponha/);
+    assert.match(barba, /Último serviço do cliente \(dado\): o último foi barba design; barbeiro de costume, Rodrigo\. Pedido de agendamento para ele mesmo sem outro serviço \(cumprimento sozinho não é pedido\): proponha/);
     assert.doesNotMatch(barba, /Corte do cliente|"um corte" é este/);
     assert.match(txt({ rank: ['id-Rodrigo'], servicos: ['barba design', 'DEPILAÇÃO DE ORELHA'], barbeiro: B('Rodrigo') }), /Último serviço do cliente \(dado\): no último atendimento ele fez barba design e DEPILAÇÃO DE ORELHA/);
     assert.match(adulto, /Corte do cliente \(dado\): .*sem outro serviço \("um corte" é este\)/);
@@ -517,7 +540,7 @@ console.log('agente.test.js itens 7 a 9 ok');
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} });
   for (const re of [/Quem escolhe é o cliente/, /nunca peça confirmação de algo que ele não escolheu/, /Sem laço: a mesma pergunta sai no máximo duas vezes, e isso vale para listas.*não escolha no lugar dele, mesmo que ele peça.*não diga que uma opção é a mais procurada.*Transferir por repetição só quando o contexto trouxer a linha "Laço"/, /Sinal de irritação/,
     /Pacote, plano ou combo já pago.*motivo pacote/, /Outra pessoa \(owner, 2026-11-16[^)]*\).*motivo outra_pessoa/, /Ação já concluída/,
-    /chame meus_agendamentos antes de qualquer outra coisa/, /nunca diga que vai passar, está passando ou passou para a equipe sem ter chamado transferir_atendimento neste turno/, /mostre a lista em vez de perguntar a preferência/, /o texto precisa pedir exatamente essa escolha/]) assert.match(p, re);
+    /chame meus_agendamentos antes de qualquer outra coisa/, /nunca diga que vai passar, está passando ou passou para a equipe sem ter chamado transferir_atendimento neste turno/, /chame horarios_livres neste turno e mande a lista; não pergunte antes qual horário fica melhor/, /o texto precisa pedir exatamente essa escolha/]) assert.match(p, re); // 20/12 (item 1): a lista vem sem a pergunta antes
   // frase que ficava pela metade quando as opcoes viravam lista
   const cfg = { saida: { max_mensagens: 4, max_chars_mensagem: 500 }, lista: { max_itens: 10, max_titulo: 24 }, digitando: {} };
   const of = { tipo: 'decisao_cancelamento', itens: [{ id: '1', rotulo: 'Remarcar', valor: 'remarcar' }, { id: '2', rotulo: 'Cancelar mesmo', valor: 'cancelar' }] };
@@ -652,8 +675,8 @@ console.log('agente.test.js retomada longa ok');
   for (const re of [
     /nem serviço ou barbeiro \(exceção: o corte e o barbeiro de costume que o contexto do cliente mandar propor\)/, // 17/12: o de costume x quem escolhe
     /mande a lista de novo uma vez \(depois vale "Sem laço"\)/,
-    /horário também vai em lista, mas só depois da pergunta do horário preferido/,
-    /a única pergunta antes da busca é a do horário preferido/,
+    /horário também vai em lista\./, // 20/12 (item 1): sem a pergunta do horário preferido antes da lista
+    /com o dia definido, não há pergunta antes da busca/,
     /parando no primeiro dia com horário \(no máximo 6\): diga qual é o dia e mande a lista dele/,
     /Se o contexto já trouxer "Agendamentos do cliente já listados" com id, use o id e não chame de novo/,
     /com mais de um e sem ele dizer qual, mande a lista deles e só chame cancelar com a escolha/,
@@ -665,7 +688,8 @@ console.log('agente.test.js retomada longa ok');
   ]) assert.match(p, re);
   for (const re of [/diga com gentileza que vai transferir/, /sugira a mais provável/, /Atraso ou imprevisto/, /celular de ninguém/]) assert.doesNotMatch(p, re);
   const sem = a.bvContextoCliente({ sem_cadastro: true }, a.bvNeutralizar);
-  assert.match(sem, /Se quem já é cliente é outra pessoa, a que vai ser atendida \("pro meu marido, ele já é cliente"\), vale a regra "Outra pessoa": o motivo é outra_pessoa, nunca ja_cliente\. Se ele disser que ele mesmo já é cliente/); // 18/12: a outra pessoa antes do ja_cliente (R36)
+  assert.match(sem, /Se quem já é cliente é outra pessoa adulta, a que vai ser atendida \("pro meu marido, ele já é cliente"\), vale a regra "Outra pessoa": o motivo é outra_pessoa, nunca ja_cliente\. Filho, filha ou criança que ele traz \("meu filho, ele sempre corta com vocês"\) não é "Outra pessoa": marque no cadastro de quem escreve, feito na hora de marcar, sem pedir número nenhum\. Se ele disser que ele mesmo já é cliente/); // 18/12: a outra pessoa antes do ja_cliente (R36); 20/12 (item 16, contato 11030): o filho nao e outra pessoa
+  assert.match(sem, /Os dados vieram junto com uma pergunta \(o preço, por exemplo\): responda a pergunta e, na mesma resposta, chame cadastrar_cliente/); // item 18 (contato 11201)
   assert.doesNotMatch(sem, /atraso ou imprevisto/);
   const hum = a.bvContextoCliente({ nome: 'Rui', ultimo: { humano: 'Jayme' } }, a.bvNeutralizar);
   assert.match(hum, /chame transferir_atendimento \(a resposta é só o texto que ela devolve\); não ofereça horários/);
@@ -813,9 +837,19 @@ console.log('agente.test.js retomada longa ok');
   const feita = { acao: 'cancelar', resumo: 'Cancelar corte adulto em quinta-feira, 19/11 às 15:00', ha_s: 40 };
   assert.equal(a.bvContextoFeita(null, []), '');
   const semPergunta = a.bvContextoFeita(feita, [{ direcao: 'saida', tipo: 'texto', conteudo: 'Pronto! Cancelei o corte adulto de quinta-feira.' }]);
-  assert.match(semPergunta, /Ação concluída há pouco nesta conversa \(dado\): cancelar — Cancelar corte adulto em quinta-feira, 19\/11 às 15:00, há 1 min\. Já está feito\.$/);
-  const comPergunta = a.bvContextoFeita(feita, [{ direcao: 'saida', tipo: 'texto', conteudo: 'Pronto! Cancelei o corte adulto de quinta-feira. Quer que eu marque outro horário?' }]);
+  assert.match(semPergunta, /Ação concluída há pouco nesta conversa \(dado\): cancelar — Cancelar corte adulto em quinta-feira, 19\/11 às 15:00, há 1 min\. Já está feito\./);
+  assert.match(semPergunta, /Já está feito\.$/); // pedido novo (nem sim nem agradecimento): so o dado
+  // depois do cancelamento nao ha pergunta (D18, 20/12): o "sim" solto recebe a confirmacao curta com o convite para dizer o dia (suite
+  // R34, 21/12); o "ok, obrigado" recebe resposta curta, sem o cancelamento nem o convite de novo (revisao, 21/12; R134)
+  const hSem = [{ direcao: 'saida', tipo: 'texto', conteudo: 'Pronto! Cancelei o corte adulto de quinta-feira. Quando quiser remarcar, é só chamar.' }];
+  assert.match(a.bvContextoFeita(feita, hSem, 'sim'), /Já está feito\. A mensagem nova é só um "sim": responda numa frase curta que já está cancelado e que, se ele quiser remarcar, é só dizer o dia que você vê os horários; não mande lista, não busque horários e não chame ferramenta\.$/);
+  const grato = a.bvContextoFeita(feita, hSem, 'grato');
+  assert.match(grato, /Já está feito\. A mensagem nova só agradece, concorda ou se despede: responda curto, sem repetir o cancelamento nem o convite para remarcar, e não chame ferramenta\.$/);
+  assert.doesNotMatch(grato, /é só dizer o dia/);
+  const comPergunta = a.bvContextoFeita(feita, [{ direcao: 'saida', tipo: 'texto', conteudo: 'Pronto! Cancelei o corte adulto de quinta-feira. Quer que eu marque outro horário?' }], 'sim');
   assert.match(comPergunta, /A sua última mensagem perguntou "Quer que eu marque outro horário\?": a mensagem nova do cliente responde a essa pergunta \(um "sim" é sim para ela\); não responda que a ação já está feita\.$/);
+  assert.doesNotMatch(comPergunta, /é só dizer o dia/); // com pergunta em aberto, o sim responde a ela
+  assert.doesNotMatch(a.bvContextoFeita({ acao: 'agendar', resumo: 'r', ha_s: 30 }, [], 'sim'), /é só dizer o dia|só agradece/); // so o cancelamento
   // pergunta antiga, de antes da ultima mensagem do agente, nao conta
   assert.doesNotMatch(a.bvContextoFeita(feita, [{ direcao: 'saida', tipo: 'lista', conteudo: 'Prefere remarcar ou cancelar mesmo?' }, { direcao: 'entrada', tipo: 'texto', conteudo: 'Cancelar mesmo' }, { direcao: 'saida', tipo: 'texto', conteudo: 'Pronto, cancelado.' }]), /A sua última mensagem perguntou/);
   console.log('agente.test.js acao concluida ok');
@@ -1447,6 +1481,34 @@ console.log('agente.test.js retomada longa ok');
   const hServ3 = [...hServ, entrada('x', '2026-12-07T14:41:30.000Z'), saida('Qual horário fica melhor para vocês hoje?', '2026-12-07T14:41:40.000Z')];
   s = sinais({ itens: toque('Cabelo e barba'), hist: hServ3, opcoes: umServico, fala: 'Cabelo e barba' });
   assert.deepEqual([s.toque_com_id, s.poupa, s.laco_ativo], [true, false, true]);
+  // R54 (suite integrada de 21/12): o toque velho, a opcao ja escolhida tocada de novo numa lista anterior, poupa como o toque; outro
+  // titulo da lista velha, titulo nunca escolhido, mensagem mista ou o titulo que esta na oferta atual nao sao toque velho
+  const barbs = [{ id: '1', rotulo: 'Kiel' }, { id: '2', rotulo: 'Qualquer barbeiro' }];
+  const hVelho = [{ ...saida('Qual barbeiro você prefere?', '2026-12-07T14:39:00.000Z'), lista: barbs }, entrada('Qualquer barbeiro', '2026-12-07T14:39:30.000Z'), ...hServ];
+  assert.equal(ag.bvToqueVelho(toque('Qualquer barbeiro'), umServico, hVelho), 'Qualquer barbeiro');
+  assert.equal(ag.bvToqueVelho([...toque('qualquer barbeiro'), ...toque('Qualquer  Barbeiro')], umServico, hVelho), 'Qualquer barbeiro'); // o mesmo titulo duas vezes no turno
+  for (const itens of [toque('Kiel'), [...toque('Qualquer barbeiro'), ...toque('amanhã')], [{ tipo: 'audio', conteudo: 'Qualquer barbeiro' }]]) assert.equal(ag.bvToqueVelho(itens, umServico, hVelho), '', JSON.stringify(itens));
+  assert.equal(ag.bvToqueVelho(toque('Qualquer barbeiro'), umServico, hVelho.filter((m) => m.direcao !== 'entrada' || m.conteudo !== 'Qualquer barbeiro')), ''); // nunca escolhido
+  assert.equal(ag.bvToqueVelho(toque('Qualquer barbeiro'), { tipo: 'barbeiro', em: EM, itens: barbs }, hVelho), ''); // na oferta atual e toque (bvToques)
+  s = sinais({ itens: toque('Qualquer barbeiro'), hist: hVelho, opcoes: umServico, fala: 'Qualquer barbeiro' });
+  assert.deepEqual([s.toque_com_id, s.poupa, s.laco_ativo, s.toque_velho], [false, true, false, 'Qualquer barbeiro']);
+  // revisao (I1): duas listas com os mesmos titulos; "Cancelar mesmo" ja respondido na do agendamento A nao faz do toque na do B, sem
+  // resposta, um toque velho (o cancelamento do B e pedido novo)
+  const dec = [{ id: '1', rotulo: 'Remarcar' }, { id: '2', rotulo: 'Cancelar mesmo' }];
+  const hDec = [{ ...saida('O de sábado 26/12 às 10:00. Prefere remarcar ou cancelar mesmo?', '2026-12-07T14:30:00.000Z'), lista: dec }, entrada('Cancelar mesmo', '2026-12-07T14:31:00.000Z'),
+    saida('Cancelado! Quer marcar outro horário?', '2026-12-07T14:32:00.000Z', 'texto'), entrada('cancela o de 02/01 também', '2026-12-07T14:33:00.000Z'),
+    { ...saida('O de 02/01 às 10:00. Prefere remarcar ou cancelar mesmo?', '2026-12-07T14:34:00.000Z'), lista: dec }, entrada('tem horário dia 30?', '2026-12-07T14:35:00.000Z'),
+    saida('Qual horário fica melhor para vocês hoje?', '2026-12-07T14:40:05.000Z')];
+  s = sinais({ itens: toque('Cancelar mesmo'), hist: hDec, opcoes: umServico, fala: 'Cancelar mesmo' });
+  assert.deepEqual([s.poupa, s.toque_velho], [false, undefined]);
+  // revisao (M1): volta atras; o cliente escolheu "Kiel", depois pediu qualquer barbeiro em texto e tocou "Kiel" de novo: escolha nova
+  const hVolta = (depois) => [{ ...saida('Qual barbeiro você prefere?', '2026-12-07T14:30:00.000Z'), lista: barbs }, entrada('Kiel', '2026-12-07T14:31:00.000Z'),
+    { ...saida('Horários com o Kiel. Qual fica melhor?', '2026-12-07T14:32:00.000Z'), lista: [{ id: '9', rotulo: '09:20 Kiel' }] }, entrada(depois, '2026-12-07T14:35:00.000Z'),
+    saida('Qual horário fica melhor para vocês hoje?', '2026-12-07T14:40:05.000Z')];
+  assert.equal(ag.bvToqueVelho(toque('Kiel'), umServico, hVolta('na verdade pode ser qualquer barbeiro')), '');
+  assert.equal(ag.bvToqueVelho(toque('Kiel'), umServico, hVolta('pode ser de manhã')), 'Kiel'); // sem voltar atras, segue toque velho
+  s = sinais({ itens: toque('Qualquer barbeiro'), hist: [...hVelho, entrada('x', '2026-12-07T14:41:30.000Z'), saida('Qual horário fica melhor para vocês hoje?', '2026-12-07T14:41:40.000Z')], opcoes: umServico, fala: 'Qualquer barbeiro' });
+  assert.deepEqual([s.poupa, s.laco_ativo, s.toque_velho], [false, true, undefined]); // a lista atual saiu tres vezes: o laco volta, como no toque
   // sem toque, a mesma lista duas vezes liga o laco; no turno de retorno do atendimento humano, nao
   assert.equal(sinais({ itens: toque('oi'), hist: hServ, opcoes: umServico, fala: 'oi' }).laco_ativo, true);
   assert.equal(sinais({ itens: toque('oi'), hist: hServ, opcoes: umServico, fala: 'oi', retorno: true }).laco_ativo, false);
@@ -1507,7 +1569,7 @@ console.log('agente.test.js retomada longa ok');
   for (const cs of [['18:00 Kiel', 'ah não, tem amanhã com o Black?'], ['18:00 Kiel', 'ou melhor, mais tarde, depois das 20'], ['18:00 Kiel', 'só o cabelo'], ['amanhã', '18:00 Kiel'], ['mais tarde', '18:00 Kiel']])
     assert.equal(sq(...cs), undefined, JSON.stringify(cs)); // o toque nao e o ultimo, ou a fala traz dia ou periodo novo: a busca segue
   assert.equal(sinais({ itens: toque('18:00 Kiel', '2026-12-07T15:11:00.000Z'), hist: hLista, opcoes: { ...ofSq, tipo: 'horario' }, fala: '18:00 Kiel' }).escolha_seq, undefined); // so sequencia
-  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null, escolha: null, idade_dita: false, falas: [] });
+  assert.deepEqual(ag.bvSinaisTurno({}), { corrida: false, toque_com_id: false, poupa: false, oferta_equipe_aceita: false, pediu_equipe: false, laco_ativo: false, recebida_min: null, escolha: null, idade_dita: false, falas: [], preco: false });
   // falas (G-a, 16/12): um texto por turno do cliente na sessao (as mensagens seguidas juntas), o atual por ultimo; imagem descrita e
   // fala da equipe nao entram, e a marca do audio sai. O bv-graces conta as pessoas sobre elas (bvgPessoas)
   const hf = (direcao, conteudo, tipo = 'texto') => ({ direcao, tipo, conteudo });
@@ -1525,7 +1587,7 @@ console.log('agente.test.js retomada longa ok');
   assert.match(pr, /pedi pra ele marcar pra mim"\), e escreve do próprio número é quem vai ser atendido: siga o agendamento normal com ele \(sem cadastro neste número, o cadastro dele na hora de marcar\), sem chamar transferir_atendimento e sem pedir o número de outra pessoa\. Ter sido indicado não muda a regra "Outra pessoa": ela segue valendo se o cadastro deste número for de outra pessoa\./);
   // revisao F6: a excecao e so do indicado; a 1a clausula da "Outra pessoa" (cadastro do numero de outra pessoa -> outra_pessoa) segue para todos
   assert.doesNotMatch(pr, /vale só quando quem vai ser atendido não é quem escreve/);
-  assert.match(pr, /Se o cadastro deste número for de outra pessoa, ou o agendamento for para outra pessoa que tem cadastro em outro número .*chame transferir_atendimento com motivo outra_pessoa/);
+  assert.match(pr, /Se o cadastro deste número for de outra pessoa, ou o agendamento for para outro adulto que tem cadastro em outro número .*chame transferir_atendimento com motivo outra_pessoa/);
   // a frase do indicado nao acende o pedido de equipe (o sinal da fase 0 que autoriza transferir sem o cliente pedir)
   const f = 'Boa tarde! Fui indicado pelo Marcos, pedi pra ele marcar pra mim. Tem amanhã às 19h?';
   assert.equal(ag.bvSinaisTurno({ itens: [{ tipo: 'texto', conteudo: f, recebida_em: '2026-12-07T11:55:00Z' }], hist: [], opcoes: null, fala: f, retorno: false }).pediu_equipe, false);
@@ -1545,7 +1607,8 @@ console.log('agente.test.js retomada longa ok');
   for (const re of [/um de cada vez, no cadastro do titular/, /A pergunta do horário preferido vale para os dois/, /é a vez do dependente/]) assert.doesNotMatch(pr, re);
   // as duas regras vem antes da "Outra pessoa", que segue igual (o dependente sem cadastro proprio continua no cadastro do titular)
   assert.ok(pr.indexOf('Indicado ou marcado por alguém') < pr.indexOf('Duas pessoas ou mais no mesmo pedido') && pr.indexOf('Duas pessoas ou mais no mesmo pedido') < pr.indexOf('Outra pessoa (owner, 2026-11-16;'));
-  assert.match(pr, /Criança ou dependente sem cadastro próprio, trazido pelo titular deste número: agende no cadastro do titular/);
+  // 20/12 (item 16, PROD 19/12, contato 11030): o filho trazido por quem escreve fica neste cadastro mesmo que ja corte ai
+  assert.match(pr, /Filho, filha, criança ou dependente trazido por quem escreve não é "Outra pessoa", mesmo que já corte aí .*agende no cadastro deste número \(sem cadastro, no de quem escreve, feito na hora de marcar\), com o serviço da idade dele, sem pedir número nenhum/);
   console.log('agente.test.js leitura do pedido ok');
 }
 
@@ -1813,7 +1876,7 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.ok(Date.now() - t0 < 200);
   // o prompt: a regra da idade substitui o "para criança, infantil" (a suposicao do caso)
   const p = a.bvPrompt({ saida: { max_mensagens: 4 }, loja: {} });
-  assert.match(p, /Idade de quem vai cortar \(PROD, 14\/12\): .*No pedido para outra pessoa \(filho, filha, alguém citado só pelo nome\), se nem a idade dela nem o corte da faixa foram ditos na conversa, não suponha a faixa.*chame listar_servicos com "corte".*"criança", dita pelo cliente, é o corte infantil\. O corte que o contexto do cliente mandar propor segue sem a pergunta\..*\(idade_nao_dita\)/);
+  assert.match(p, /Idade de quem vai cortar \(PROD, 14\/12\): .*No pedido para filho, filha ou alguém citado só pelo nome \(marcado neste cadastro, nunca "Outra pessoa"\), se nem a idade dela nem o corte da faixa foram ditos na conversa, não suponha a faixa.*chame listar_servicos com "corte".*"criança", dita pelo cliente, é o corte infantil\. O corte que o contexto do cliente mandar propor segue sem a pergunta\..*\(idade_nao_dita\)/);
   assert.doesNotMatch(p, /listar_servicos com "infantil"|ex\.: infantil/);
   // R61/R66 (TESTE 14/12): "corte juvenil pra ele" ja e a escolha; o modelo perguntava a idade em laco
   assert.match(p, /O corte da faixa pedido pelo cliente \("juvenil pra ele"\) ou escolhido na lista é a escolha: siga com ele, sem perguntar a idade;/);
@@ -1882,3 +1945,87 @@ console.log('agente.test.js o primeiro como escolha ok');
   assert.ok(pr.includes('começa com o bloco "' + a.BV_ROTULO_CONTEXTO + ':"') && !pr.includes('Agora em São Paulo'));
   console.log('agente.test.js mensagem do turno ok');
 }
+
+// Preco so para quem pediu (owner, 20/12; PROD 18-19/12: 10784 e 11201 viram o valor so no fim e desistiram; 11249 recebeu a tabela sem pedir)
+{
+  const { bvPediuPreco, bvSemPreco, bvSinaisTurno, bvCompor } = a;
+  for (const f of ['Quanto custa o corte?', 'quanto tá a barba', 'qto é', 'Qual o valor?', 'tem tabela de preços?', '90 reais? subiu', 'R$ 90?', 'e quanto?', 'quanto fica os dois', 'quanto que é o infantil', 'tem desconto?',
+    'tá quanto o corte?', 'e o infantil, quanto?', 'quanto pago no degradê', 'qnt é', 'é caro?', 'tem algo mais barato?', 'quanto vcs cobram',
+    // revisao I2
+    'qt fica o corte?', 'qto sai a barba', 'qual o vlr?', 'vlr do corte', 'tem promo?', 'tem promoção hoje?', 'qual a taxa?', 'valorzinho do corte', 'quanto sai o corte', 'quanto fica',
+    'qual o investimento?', 'me passa um orçamento', 'tem a tabela?'])
+    assert.equal(bvPediuPreco([f]), true, f); // na duvida, conta como pedido: o pedido que escapa deixa o cliente sem o valor
+  for (const f of ['quanto tempo demora?', 'qt tempo leva?', 'qto tempo dura', 'quantos anos precisa ter', 'o quanto antes', 'quanto demora o corte', 'quantas pessoas cabem', 'quero marcar um corte amanhã', 'tem horário hoje?', 'aceita pix?', 'pode ser no cartão', 'valeu', 'Oi', 'ok', 'cara, preciso cortar', 'enquanto isso'])
+    assert.equal(bvPediuPreco([f]), false, f);
+  // o sinal vem das falas da sessao: perguntou num turno, vale nos seguintes; a fala da loja nao conta
+  const hist = [{ direcao: 'entrada', tipo: 'texto', conteudo: 'quanto é o corte?' }, { direcao: 'saida', tipo: 'texto', conteudo: 'O corte adulto sai por R$ 90.' }];
+  assert.equal(bvSinaisTurno({ hist, fala: 'pode ser amanhã', itens: [] }).preco, true);
+  assert.equal(bvSinaisTurno({ hist: [hist[1]], fala: 'pode ser amanhã', itens: [] }).preco, false);
+  // barreira de saida: o parentese e a cauda ", por R$ N" saem; a frase que so diz o valor sai inteira; o pacote fica; com o pedido, nada muda
+  const ag = 'Prontinho! Seu corte adulto com o Kiel ficou agendado para quinta-feira, 10/12, às 15:40 (R$ 90,00).';
+  assert.equal(bvSemPreco(ag, true), 'Prontinho! Seu corte adulto com o Kiel ficou agendado para quinta-feira, 10/12, às 15:40.');
+  assert.equal(bvSemPreco(ag, false), ag);
+  assert.equal(bvSemPreco('Agendado para 10/12 às 15:40, por R$ 90,00. Te esperamos!', true), 'Agendado para 10/12 às 15:40. Te esperamos!');
+  assert.equal(bvSemPreco('O corte adulto sai por R$ 90. Quer que eu veja um horário?', true), 'Quer que eu veja um horário?'); // nunca "O corte adulto sai."
+  assert.equal(bvSemPreco('O valor é 90 reais. Te esperamos!', true), 'Te esperamos!');
+  // so o valor (revisao I1): sai tambem, com o registro; nunca o texto com R$ nem resposta vazia (fica o convite para agendar)
+  assert.equal(bvSemPreco('O corte adulto sai por R$ 90.', true), 'Quer que eu já veja um horário pra você?');
+  assert.equal(bvSemPreco('O corte adulto sai por R$ 90.', true, true), 'Certo!'); // logo depois de uma escrita (cfg.feita): sem o convite (item 17)
+  // revisao I1: sai so o valor e o que o liga a frase; servico, barbeiro, dia, hora e o ponto final ficam
+  for (const [com, sem] of [
+    ['Fechado: corte adulto com o Kiel na sexta às 10:00 por R$ 50,00. Posso confirmar?', 'Fechado: corte adulto com o Kiel na sexta às 10:00. Posso confirmar?'],
+    ['Agendado! Corte adulto com o Kiel na sexta, 26/12, às 10:00 — R$ 50,00. Te esperamos!', 'Agendado! Corte adulto com o Kiel na sexta, 26/12, às 10:00. Te esperamos!'],
+    ['Agendado para 10/12 às 15:40, por R$ 90. Te esperamos!', 'Agendado para 10/12 às 15:40. Te esperamos!'], // o ponto final nao e do numero
+    ['Seu corte de R$50 está marcado pra 26/12 às 10:00 com o Kiel.', 'Seu corte está marcado pra 26/12 às 10:00 com o Kiel.'],
+    ['Marcado: corte adulto com o Kiel em 26/12 às 10:00; valor R$ 50.', 'Marcado: corte adulto com o Kiel em 26/12 às 10:00.'],
+    ['O corte infantil fica R$ 45 e o adulto R$ 50; quer que eu veja amanhã às 10:00?', 'Quer que eu veja amanhã às 10:00?'],
+    ['Seu corte amanhã às 10:00 fica R$ 50.', 'Seu corte amanhã às 10:00.'],
+    ['Serviços:\n- Corte adulto: R$ 90\n- Barba: R$ 50\nQual você quer?', 'Serviços:\n- Corte adulto\n- Barba\nQual você quer?'],
+    ['Corte de R$ 1.500,00 às 10:00.', 'Corte às 10:00.'],
+    // revisao, rodada 2: o conector e palavra inteira ("Barba R$ 50" nunca vira "Barb")
+    ['Serviços:\n- Corte + barba R$ 90\n- Barba R$ 50\n- Sobrancelha R$ 30', 'Serviços:\n- Corte + barba\n- Barba\n- Sobrancelha'],
+    ['O corte custa R$ 50 e a barba R$ 40, e tenho amanhã às 10:00.', 'O corte e a barba, e tenho amanhã às 10:00.']]) {
+    assert.equal(bvSemPreco(com, true), sem, com);
+    assert.equal(bvSemPreco(com, false), com, com);
+  }
+  assert.equal(bvSemPreco('Vou marcar corte adulto às 09:20 (R$ 90,00) + barba às 10:00 (abatido do seu pacote) com Rodrigo. Posso confirmar?', true),
+    'Vou marcar corte adulto às 09:20 + barba às 10:00 (abatido do seu pacote) com Rodrigo. Posso confirmar?');
+  assert.equal(bvSemPreco('Temos estes:\nOPCOES:\n1 | Corte adulto — R$ 90\n2 | Barba - R$ 50', true), 'Temos estes:\nOPCOES:\n1 | Corte adulto\n2 | Barba'); // a lista fica, sem o valor
+  const semValor = 'Bom dia! Tenho estes horários amanhã.';
+  assert.equal(bvSemPreco(semValor, true), semValor); // o mesmo texto quando nao ha valor (o Compor compara para registrar)
+  // a lista de servicos sem preco pede a escolha (nao o convite), e a linha de opcao nao fica no texto
+  const c = { saida: { max_mensagens: 4, max_chars_mensagem: 300 }, lista: { max_itens: 10, max_titulo: 24 } };
+  const of = { tipo: 'servico', itens: [{ id: '1', rotulo: 'Barba', valor: {} }] };
+  assert.equal(bvCompor(bvSemPreco('Temos estas opções de barba:\nOPCOES:\n1 | Barba — R$ 40', true), of, c)[0].texto, 'Temos estas opções de barba. Qual fica melhor pra você?');
+  // item 17 (PROD 18/12, 10784): com escrita concluida ha pouco (cfg.feita), a resposta com preco nao ganha o convite para agendar de novo
+  assert.ok(bvCompor('O corte adulto sai por R$ 90.', null, c).slice(-1)[0].texto.endsWith('Quer que eu já veja um horário pra você?'));
+  assert.equal(bvCompor('O corte adulto sai por R$ 90.', null, { ...c, feita: true }).slice(-1)[0].texto, 'O corte adulto sai por R$ 90.');
+  // revisao, menor 4: a lista de servicos com preco tambem nao fecha com o convite logo depois de uma escrita
+  const ofP = { tipo: 'servico', itens: [{ id: '1', rotulo: 'Barba', valor: {} }] }, comP = 'Temos estas opções:\nOPCOES:\n1 | Barba — R$ 40';
+  assert.ok(bvCompor(comP, ofP, c)[0].texto.includes('Quer que eu já veja um horário'));
+  assert.ok(!bvCompor(comP, ofP, { ...c, feita: true })[0].texto.includes('Quer que eu já veja um horário'));
+  // a regra fixa do prompt so sai com a chave ligada (a desligada volta ao de antes, sem a regra)
+  const base = { saida: { max_mensagens: 3 }, graces: { humanos: [] }, loja: {} };
+  assert.deepEqual([a.bvPrompt(base).includes('Valores só para quem perguntar'), a.bvPrompt({ ...base, preco_so_pedido: true }).includes('Valores só para quem perguntar'),
+    a.bvPrompt({ ...base, preco_so_pedido: false }).includes('Valores só para quem perguntar')], [true, true, false]);
+}
+// item 21 (PROD 19/12, 999): a lista de cadastros so vai sob a pergunta do cadastro; o "ok" ao lembrete nao a recebe
+{
+  const c = { saida: { max_mensagens: 4, max_chars_mensagem: 300 }, lista: { max_itens: 10, max_titulo: 24 } };
+  const oc = { tipo: 'cliente', itens: [{ id: '1', rotulo: 'Ana Souza', valor: {} }, { id: '2', rotulo: 'Ana Maria', valor: {} }] };
+  assert.deepEqual(a.bvCompor('Te esperamos, Ana!', oc, c, true).map((m) => [m.tipo, m.texto]), [['texto', 'Te esperamos, Ana!']]);
+  for (const t of ['Oi! Qual desses cadastros é o seu?', 'Qual deles é você?']) assert.equal(a.bvCompor(t, oc, c, true)[0].tipo, 'lista', t);
+  assert.equal(a.bvAssuntoPergunta('Qual barbeiro você prefere?'), 'barbeiro');
+  for (const t of ['Não achei cadastro neste número. Me manda seu nome completo?', 'Pra fazer o cadastro, qual seu nome completo?']) assert.equal(a.bvAssuntoPergunta(t), '', t); // pedir os dados do cadastro nao e escolher entre cadastros
+  assert.equal(a.bvListaCabe('barbeiro', 'Qual desses cadastros é o seu?'), true); // a de barbeiro so cai sob dia ou horario, como antes
+  // revisao B1 (regressao de 08/12): a pergunta do cadastro termina na pergunta; "qual e o seu <coisa>?" segue o assunto da coisa
+  for (const t of ['Qual desses cadastros é o seu?', 'Qual cadastro é o seu?', 'Qual deles é você?', 'Qual é o seu?', 'Quem é você?', 'Qual desses é o seu cadastro?',
+    'Com qual cadastro você quer marcar?', 'Pra qual cadastro é?', 'Em qual dos cadastros eu marco?'])
+    assert.equal(a.bvAssuntoPergunta(t), 'cliente', t);
+  for (const [t, e] of [['Qual é o seu horário preferido?', 'horario'], ['Qual é o seu dia preferido?', 'horario'], ['Qual é a sua data de nascimento?', 'horario'],
+    ['Qual é o seu barbeiro de preferência?', 'barbeiro'], ['Para qual dia você quer? Qual é o seu barbeiro?', 'barbeiro']]) assert.equal(a.bvAssuntoPergunta(t), e, t);
+  for (const t of ['Qual é o seu horário preferido?', 'Qual é o seu dia preferido?']) assert.equal(a.bvListaCabe('barbeiro', t), false, t); // a lista de barbeiros nao sai sob dia ou horario
+  assert.equal(a.bvListaCabe('cliente', 'Qual é o seu horário preferido?'), false);
+}
+console.log('agente.test.js preco so para quem pediu, convite e lista de cadastros ok');
+

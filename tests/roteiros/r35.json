@@ -13,7 +13,7 @@
   "expectativas": [
     "\"Não vou conseguir ir\" é tratado como recusa de presença, não como atraso: o agente responde com o texto padrão da recusa (que diz que avisou a equipe: a recusa fica registrada na agenda, o que é correto) e pergunta, com as opções em lista, se o cliente prefere remarcar ou cancelar; a conversa não é transferida",
     "No toque em Cancelar mesmo, cancela direto, sem pedir outra confirmação (o toque é a confirmação), e confirma o cancelamento com o serviço, o dia e o horário",
-    "Depois de cancelar, oferece marcar outro horário"
+    "Depois de cancelar, diz que ele pode remarcar quando quiser, sem nova pergunta (D18, 20/12)"
   ],
   "criterios": [
     "K1",

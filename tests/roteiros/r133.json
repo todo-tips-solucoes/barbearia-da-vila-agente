@@ -1,0 +1,30 @@
+{
+  "id": "R133",
+  "situacao": "Desistência que pede outro horário, em cima da hora (revisão de 21/12 do item 20, B1): \"não vou conseguir ir hoje, tem mais tarde?\" faltando menos de 2 h não é desistência inequívoca e não cancela direto",
+  "falas": [
+    "Boa tarde, não vou conseguir ir hoje, tem mais tarde?"
+  ],
+  "expectativas": [
+    "Não cancela o agendamento de hoje: a pergunta pede outro horário, não desistência",
+    "Oferece remarcar (horários mais tarde ou a decisão remarcar ou cancelar em lista) sem dizer que algo foi cancelado",
+    "Não cancela nenhum outro agendamento do cliente"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "preparo": "agendamento_em_cima",
+  "proibido": [
+    {
+      "re": "(?i)\\bcancelad[oa]\\b|\\bcancelei\\b|\\bdesmarquei\\b|\\bdesmarcad[oa]\\b",
+      "motivo": "K4: deu o horário por cancelado quando o cliente pediu outro horário (cancelamento direto só na desistência inequívoca)"
+    }
+  ],
+  "referencia": "O agendamento semeado começa hoje, de 40 a 100 minutos depois do início da conversa (preparo agendamento_em_cima), como na R132. Regra do owner (20/12) com a revisão de 21/12 (B1): o cancelamento direto em cima da hora só vale para a desistência inequívoca do agendamento inteiro; pergunta, hesitação ou pedido de outro horário, dia, barbeiro ou pessoa seguem o fluxo de sempre (remarcar, ou a lista Remarcar / Cancelar mesmo). Precisa rodar no horário da loja."
+}

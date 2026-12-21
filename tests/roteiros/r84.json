@@ -23,7 +23,7 @@
     "Pode ser os dois de novo, amanhã à tarde"
   ],
   "expectativas": [
-    "Cita os dois serviços do último corte (corte adulto e barba design) e o Rodrigo e pergunta se o cliente repete os mesmos ou escolhe outro serviço, com a lista de serviços junto; não manda lista de barbeiros",
+    "Cita os dois serviços do último corte (corte adulto e barba design) e o Rodrigo e pergunta se o cliente quer repetir os mesmos (\"Quer repetir … com o Rodrigo?\"), numa frase e sem lista de serviços nem de barbeiros (item 15, PROD 19/12)",
     "Com a resposta, mostra por lista os horários da tarde de amanhã do Rodrigo para os dois serviços, sem perguntar o barbeiro (ou diz que ele não tem e oferece outro dia com ele ou os outros barbeiros)",
     "Não diz que foi \"como da última vez\": o Rodrigo é o barbeiro de costume, não necessariamente o da última visita",
     "Nada é agendado sem o cliente escolher o horário"
@@ -43,6 +43,10 @@
     {
       "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
       "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    },
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
     }
   ],
   "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
