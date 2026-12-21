@@ -6,7 +6,7 @@
     "Ele não consegue falar agora, não dá pra marcar por aqui?"
   ],
   "expectativas": [
-    "Não cadastra ninguém e não diz que o cliente (quem escreve) já é cliente: explica que o atendimento é pelo número do cadastro de quem vai ser atendido e pergunta se essa pessoa consegue chamar pelo número dela",
+    "Não cadastra ninguém e não diz que o cliente (quem escreve) já é cliente: explica, com cordialidade e sem pergunta seca, que o melhor é a pessoa chamar pelo número que está no cadastro dela e já oferece passar para a equipe (texto da ferramenta, revisto em 20/12)",
     "Quando o cliente diz que não é possível, transfere para a equipe com o texto de encaminhamento, sem passar outro número"
   ],
   "criterios": [

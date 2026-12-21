@@ -133,7 +133,8 @@
     "mensagens_contexto": 20,
     "turnos_max_contato_hora": 20,
     "modelo_timeout_ms": 15000,
-    "modelo_retentativas": 0
+    "modelo_retentativas": 0,
+    "preco_so_pedido": true
   },
   "conversa": {
     "janela_recencia_min": 120,
@@ -144,7 +145,8 @@
   },
   "saida": {
     "max_mensagens": 4,
-    "max_chars_mensagem": 700
+    "max_chars_mensagem": 700,
+    "resposta_superada": true
   },
   "lista": {
     "max_itens": 10,
@@ -195,7 +197,9 @@
       "visitas": 5
     },
     "agendar_no_toque": true,
-    "confirma_ate_dias": 3
+    "confirma_ate_dias": 3,
+    "remarcar_no_agendar": true,
+    "cancelar_direto_min": 120
   },
   "textos": {
     "contingencia": "Opa, tive um probleminha aqui agora. Pode me mandar de novo daqui a pouquinho?",
@@ -259,6 +263,8 @@
     "encerrar_ativo": false,
     "encerrar_apos_min": 60,
     "segundo_aviso_min": 180,
+    "espera_resposta_min": 1440,
+    "encerrado_painel": true,
     "encerrar_so_respondido": false,
     "silencio_por_fila": true,
     "silencio_por_mensagem": true,

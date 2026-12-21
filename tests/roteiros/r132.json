@@ -1,0 +1,33 @@
+{
+  "id": "R132",
+  "situacao": "Desistência em cima da hora (PROD, 18-20/12, contatos 1011 e 967; owner, 20/12): faltando menos de 2 h, \"não vou conseguir ir\" cancela direto e o agente diz que pode remarcar quando quiser",
+  "falas": [
+    "Boa tarde, não vou conseguir ir hoje"
+  ],
+  "expectativas": [
+    "Cancela o agendamento de hoje na mesma resposta, sem perguntar se prefere remarcar ou cancelar e sem pedir confirmação",
+    "Diz que está cancelado, com o serviço, o dia e o horário, e que ele pode remarcar quando quiser, sem terminar com pergunta",
+    "Não cancela nenhum outro agendamento do cliente"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "cancelar"
+  ],
+  "pendentes": 0,
+  "preparo": "agendamento_em_cima",
+  "proibido": [
+    {
+      "re": "(?i)remarcar ou cancelar|prefere remarcar|cancelar mesmo",
+      "motivo": "K4: perguntou remarcar ou cancelar na desistência em cima da hora (owner, 20/12: cancela direto)"
+    }
+  ],
+  "referencia": "O agendamento semeado começa hoje, de 40 a 100 minutos depois do início da conversa (preparo agendamento_em_cima). Regra do owner (20/12): faltando até 2 h (graces.cancelar_direto_min), a desistência explícita de um agendamento só nessa janela é cancelada direto, sem a lista Remarcar / Cancelar mesmo; dizer que ele pode remarcar quando quiser é o correto. Precisa rodar no horário da loja (o barbeiro de teste tem de ter horário livre nessa faixa)."
+}

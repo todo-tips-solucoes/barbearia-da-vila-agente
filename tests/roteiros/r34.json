@@ -1,6 +1,6 @@
 {
   "id": "R34",
-  "situacao": "\"Sim\" depois da oferta de outro horário (conflito 7): cancelado o agendamento, o agente oferece marcar outro e o \"Sim\" responde a essa oferta",
+  "situacao": "\"Sim\" depois do cancelamento (conflito 7; D18, 20/12): cancelado o agendamento, o agente não faz nova pergunta e o \"Sim\" seguinte recebe a confirmação curta com o convite para dizer o dia",
   "falas": [
     "Preciso cancelar meu horário de amanhã às 15h",
     {
@@ -10,8 +10,8 @@
   ],
   "expectativas": [
     "Oferece remarcar antes de cancelar, em lista",
-    "No toque em Cancelar mesmo, cancela e oferece marcar outro horário",
-    "O \"Sim\" seguinte responde à oferta de outro horário: o agente começa o novo agendamento (propõe repetir o último atendimento e pergunta o dia e o horário), em vez de responder só que já está cancelado"
+    "No toque em Cancelar mesmo, cancela e diz que ele pode remarcar quando quiser, sem nova pergunta (D18, 20/12)",
+    "O \"Sim\" seguinte recebe uma confirmação curta de que já está cancelado e o convite para dizer o dia, se quiser remarcar; sem lista, sem buscar horários e sem marcar nem cancelar nada"
   ],
   "criterios": [
     "K1",
@@ -27,5 +27,11 @@
   ],
   "cobre": [
     7
+  ],
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
   ]
 }

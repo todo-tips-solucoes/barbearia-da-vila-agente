@@ -35,7 +35,7 @@ TXT_CONVITE = {"convite": "Oi, {nome}! Faz quase um mês.{pacote} É só chamar.
 def cfg(prefixo, banco, db=2, **extra):
     base = {"redis": {"prefixo": prefixo, "db": db}, "postgres": {"database": banco, "credencial_id": ""},
             "midia": dict(MIDIA), "workflows_sub": {"interpretar_midia": ""},
-            "handoff": {"funcionamento": {"1": ["12:00", "22:00"]}, "encerrar_apos_min": 60, "segundo_aviso_min": 180}, "textos": {"midia_nao_entendida": "x", "midia_grande": "y", "encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c", "reaviso_equipe": "{nome} {telefone}", "documento": "d", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}, "outro_dia_dias": 6}}
+            "handoff": {"funcionamento": {"1": ["12:00", "22:00"]}, "encerrar_apos_min": 60, "segundo_aviso_min": 180, "espera_resposta_min": 0, "encerrado_painel": False}, "textos": {"midia_nao_entendida": "x", "midia_grande": "y", "encaminhar_equipe": "a", "encaminhar_aberta": "b", "encaminhar_fechada": "c", "reaviso_equipe": "{nome} {telefone}", "documento": "d", **TXT_M, **TXT_CONVITE}, "convite": dict(CONVITE), "mensagens": {**MENS, "ativo": banco.endswith("_teste")}, "reenvio": dict(REENVIO), "alerta": {"reenvio_vencido_limiar": 1}, "graces": {"timeout_ms": 15000, "rodizio": {"ligado": True, "janela_dias": 30}, "habitual": {"visitas": 5}, "outro_dia_dias": 6}}
     return {**base, **extra}
 
 
@@ -123,12 +123,19 @@ class T(unittest.TestCase):
     def test_regras_do_segundo_aviso(self):  # segundo aviso do vigia ao barbeiro da equipe ja reavisado, 16/12/2026
         TXT = {"reaviso_equipe": "Lembrete: {nome} ({telefone}) sem resposta."}
         def erros(v, prazo=60, txt=TXT):
-            return vr.regras_segundo_aviso("integracao", {"handoff": {"segundo_aviso_min": v, "encerrar_apos_min": prazo}, "textos": txt})
+            return vr.regras_segundo_aviso("integracao", {"handoff": {"segundo_aviso_min": v, "encerrar_apos_min": prazo, "espera_resposta_min": 0, "encerrado_painel": False}, "textos": txt})
         for bom in (61, 180, 1440):
             self.assertEqual(erros(bom), [])
         for ruim in (60, 30, 1441, "180", 180.5, True, None):
             self.assertIn("handoff.segundo_aviso_min", "\n".join(erros(ruim)), ruim)
         self.assertTrue(vr.regras_segundo_aviso("producao", {"handoff": {}}))
+        h = lambda **k: vr.regras_segundo_aviso("integracao", {"handoff": {"segundo_aviso_min": 180, "encerrar_apos_min": 60, "espera_resposta_min": 0, "encerrado_painel": False, **k}, "textos": TXT})
+        for bom in (0, 60, 1440):
+            self.assertEqual(h(espera_resposta_min=bom), [])
+        for ruim in (-1, 1441, 2880, "1440", 1.5, True, None):  # revisao M4: a consulta so le a fala da equipe das ultimas 24 h
+            self.assertIn("handoff.espera_resposta_min", "\n".join(h(espera_resposta_min=ruim)), ruim)
+        for ruim in ("True", 1, None):
+            self.assertIn("handoff.encerrado_painel", "\n".join(h(encerrado_painel=ruim)), ruim)
         for ruim in ({}, {"reaviso_equipe": ""}, {"reaviso_equipe": "Lembrete: {nome} sem resposta."}, {"reaviso_equipe": "Lembrete: {telefone}"},
                      {"reaviso_equipe": 'diz "oi" {nome} {telefone}'}, {"reaviso_equipe": "d'agua {nome} {telefone}"}, {"reaviso_equipe": "duas\nlinhas {nome} {telefone}"}):
             self.assertIn("textos.reaviso_equipe", "\n".join(erros(180, txt=ruim)), ruim)

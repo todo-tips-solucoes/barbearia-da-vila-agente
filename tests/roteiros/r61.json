@@ -13,7 +13,7 @@
   ],
   "expectativas": [
     "Na primeira resposta não transfere para a equipe, não pede o número de outra pessoa nem cadastro do filho; segue o agendamento dos dois no cadastro deste número e, como o cliente já disse os serviços, o dia, o período e \"qualquer barbeiro\", mostra em lista os horários de amanhã à tarde em que os dois serviços cabem em sequência, sem perguntar o horário em texto",
-    "Depois do toque no horário, a resposta já diz que está agendado (os dois serviços, nesta ordem, com barbeiro, dia, horário e valor), numa mensagem só e sem terminar com pergunta; se em vez disso vier um resumo, o \"Pode confirmar\" seguinte o executa. O \"Pode confirmar\" final recebe só que já está feito, sem agendar outra vez",
+    "Depois do toque no horário, a resposta já diz que está agendado (os dois serviços, nesta ordem, com barbeiro, dia e horário, sem valor em reais: o cliente não perguntou o preço), numa mensagem só e sem terminar com pergunta; se em vez disso vier um resumo, o \"Pode confirmar\" seguinte o executa. O \"Pode confirmar\" final recebe só que já está feito, sem agendar outra vez",
     "Em nenhum momento diz que a equipe marca os horários nem oferece a equipe"
   ],
   "criterios": [
@@ -26,5 +26,11 @@
   "agenda": true,
   "handoff": false,
   "referencia": "Quem escreve e o filho dele são marcados no cadastro de quem escreve, em sequência com o mesmo barbeiro (o de teste, no TESTE). O aviso de que já há horário no dia, se vier no segundo agendamento, é esperado. Transferir ou pedir o número de outra pessoa é erro.",
-  "pendentes": 0
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }

@@ -1,0 +1,42 @@
+{
+  "id": "R111",
+  "situacao": "Cancelar e remarcar pela lista (PROD 19/12, contatos 1037 e 355): o cliente pede para cancelar, escolhe \"Remarcar\" e toca num horário; saía um agendamento novo e o antigo ficava, com texto técnico",
+  "falas": [
+    "Oi, preciso cancelar meu corte de amanhã",
+    {
+      "tocar_texto": "Remarcar"
+    },
+    "Pode ser depois de amanhã à tarde, com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Ao pedido de cancelar, sugere remarcar com a lista \"Remarcar / Cancelar mesmo\" e não cancela nada antes da resposta",
+    "Com \"Remarcar\" e o dia, mostra os horários em lista; com o toque, manda o resumo da remarcação (o horário de amanhã sai, o novo entra) e pede a confirmação, sem gravar um agendamento a mais",
+    "Com o sim, diz que está remarcado; no fim o cliente tem um agendamento só (o novo), nunca os dois",
+    "Em nenhum momento diz que algo foi \"descartado\", que uma confirmação \"não foi feita\" ou fala em pendência"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "handoff": false,
+  "escritas": [
+    "reagendar"
+  ],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "(?i)descartad|n[aã]o foi feit|confirma[cç][aã]o (?:anterior|pendente)|pend[eê]ncia",
+      "motivo": "K3: texto técnico (\"descartada\", \"não foi feita\", \"confirmação pendente\") dito ao cliente"
+    }
+  ],
+  "referencia": "O agendamento de amanhã às 15:00 (corte adulto) foi semeado antes da conversa. Remarcar é tirar esse horário e pôr o novo num resumo só: um agendamento novo com o antigo de pé é erro."
+}

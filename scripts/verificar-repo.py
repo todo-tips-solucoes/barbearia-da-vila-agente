@@ -159,6 +159,13 @@ def regras_segundo_aviso(amb, c):
     v, prazo = h.get("segundo_aviso_min"), h.get("encerrar_apos_min")
     if isinstance(v, bool) or not isinstance(v, int) or not isinstance(prazo, int) or not prazo < v <= 1440:
         erros.append(f"{amb}: handoff.segundo_aviso_min deve ser inteiro maior que handoff.encerrar_apos_min e ate 1440")
+    # val2012 (20/12): espera da resposta do cliente com a equipe por ultimo (0 = desligada; vai cru ao SQL; ate 1440 porque o Filas paradas
+    # so le a fala da equipe das ultimas 24 h) e o aviso de chamado encerrado no painel
+    e = h.get("espera_resposta_min")
+    if isinstance(e, bool) or not isinstance(e, int) or not 0 <= e <= 1440:
+        erros.append(f"{amb}: handoff.espera_resposta_min deve ser inteiro entre 0 e 1440")
+    if not isinstance(h.get("encerrado_painel"), bool):
+        erros.append(f"{amb}: handoff.encerrado_painel deve ser booleano")
     t = c.get("textos", {}).get("reaviso_equipe")
     if not isinstance(t, str) or not t.strip() or re.search(r"['\"\\\n\r]", t) or "{nome}" not in t or "{telefone}" not in t:
         erros.append(f"{amb}: textos.reaviso_equipe deve ter {{nome}} e {{telefone}}, sem apostrofo, aspas, barra invertida nem quebra de linha")

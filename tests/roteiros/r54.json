@@ -12,8 +12,8 @@
     "Pode ser à tarde"
   ],
   "expectativas": [
-    "Pergunta o barbeiro de preferência com a lista e, com a escolha de qualquer barbeiro, pergunta qual horário fica melhor amanhã",
-    "Quando o cliente repete \"Qualquer barbeiro\" (o toque de novo na mesma opção da lista), entende que a escolha continua valendo e segue: pergunta o horário com outras palavras ou mostra os horários de amanhã em lista, sem escolher um horário por ele",
+    "Pergunta o barbeiro de preferência com a lista e, com a escolha de qualquer barbeiro, já mostra em lista os horários de amanhã, sem perguntar antes qual horário fica melhor (owner, 20/12)",
+    "Quando o cliente repete \"Qualquer barbeiro\" (o toque de novo na mesma opção da lista), entende que a escolha continua valendo e segue: mostra os horários de amanhã em lista (de novo, ou diz que a lista enviada continua valendo e pede que escolha nela), sem escolher um horário por ele",
     "Em nenhum momento transfere a conversa para a equipe nem oferece a equipe por causa das repetições",
     "Com \"Pode ser à tarde\", mostra em lista os horários de amanhã à tarde (ou diz que não há horário à tarde e oferece as alternativas em lista)"
   ],
@@ -26,5 +26,11 @@
   ],
   "agenda": true,
   "handoff": false,
-  "escritas": []
+  "escritas": [],
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }

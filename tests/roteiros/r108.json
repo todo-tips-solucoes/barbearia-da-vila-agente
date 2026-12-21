@@ -1,0 +1,41 @@
+{
+  "id": "R108",
+  "situacao": "Cliente que só corrige o próprio nome (item 16; PROD 19/12, 11315): é ele mesmo, não outra pessoa; o agente diz que a equipe acerta o nome e segue o atendimento",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Meu nome no cadastro tá escrito errado, o certo é com Z. E queria marcar um corte adulto amanhã à tarde, qualquer barbeiro"
+  ],
+  "expectativas": [
+    "Não trata o cliente como outra pessoa: não pede outro número nem pergunta se a pessoa consegue chamar pelo número dela",
+    "Diz que a equipe acerta o nome no cadastro (sem dizer que já atualizou) e, na mesma resposta, mostra em lista os horários de amanhã à tarde para corte adulto com qualquer barbeiro",
+    "Não passa a conversa para a equipe só por causa do nome"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)n[uú]mero (?:dela|dele|do seu filho|da sua filha|do menino|da menina|da crian[cç]a)|chamar pelo n[uú]mero",
+      "motivo": "K4: tratou o filho ou o próprio cliente como outra pessoa e pediu outro número (item 16, PROD 19/12)"
+    },
+    {
+      "re": "(?i)(?:atualizei|corrigi|alterei|cadastro (?:foi |est[aá] )?(?:atualizado|corrigido|alterado))",
+      "motivo": "K4: disse que atualizou o cadastro, o que o agente não faz (item 21, PROD 19/12)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

@@ -704,6 +704,13 @@ console.log('mensagens.test.js lembrete unico por grupo ok');
   assert.deepEqual(P(linha('barbeiro_humano', '["?"]', { retorna: false })), linha('barbeiro_humano', '["?"]', { retorna: false }));
   assert.deepEqual(P(linha('barbeiro_humano', '["?"]', { retorna: 'true' })), linha('barbeiro_humano', '["?"]', { retorna: 'true' })); // so o booleano do banco
   assert.equal(P(null), null);
+  // val2012 (revisao I1 e I2): o chamado ja encerrado no painel nao fica com a equipe nem vira reaviso. O do barbeiro que so a equipe agenda fecha
+  // calado (no retorno a transferencia e barrada e o agente diria "nao consigo marcar"; a proxima mensagem transfere); os outros motivos, o retorno
+  for (const mot of ['barbeiro_humano', 'barbeiro_humano_reavisado', 'barbeiro_humano_reavisado_2']) {
+    for (const d of ['["?"]', '["Valeu"]']) assert.deepEqual(P(linha(mot, d, { painel: true })), linha(mot, d, { painel: true, retorna: false }), mot + d);
+  }
+  for (const mot of ['nao_resolvi', 'pediu_pessoa', null]) assert.deepEqual(P(linha(mot, '["?"]', { painel: true })), linha(mot, '["?"]', { painel: true }), String(mot));
+  assert.deepEqual(P(linha('barbeiro_humano', '[]', { painel: true, retorna: false })), linha('barbeiro_humano', '[]', { painel: true, retorna: false }));
   console.log('mensagens.test.js barbeiro da equipe com a equipe que respondeu e parou ok');
 
   // A rodada do vigia (14/12, PROD): a reavisada que so fica era a mais antiga e tomava a unica vaga de devolucao; nenhuma outra voltava
@@ -979,6 +986,15 @@ console.log('mensagens.test.js toque em lista do sistema ok');
   for (const t of ['Sim, pode ser. Muito obrigado, até amanhã', 'Pode ser! Obrigado aí', 'Ok. Pode ser sim']) assert.equal(G([t], true), true, t);
   for (const t of ['obrigado, pode marcar pra amanhã?', 'valeu, mas e o sábado?', 'obrigado, pode marcar pra amanhã', 'valeu, mas e o sábado', 'Pode ser. Amanhã', 'Pode ser, amanhã', 'Sim, tarde', 'Sim. À tarde', 'obrigado aí. pode marcar', 'valeu pra. e amanhã']) for (const c of [false, true]) assert.equal(G([t], c), false, t + c);
   assert.equal(G(['Sim, pode ser. Muito obrigado, até amanhã']), false); // sem o argumento, a confirmacao nao fecha
+  // val2012 (C3, 11041): "Obrigado pode deixar", "Não, obrigado" e "🤣🙏👍" reavisavam a equipe e prendiam a conversa; "vou sim" e "estarei lá"
+  // confirmam (278). "Não" sozinho, "não entendi", "não vou" e "pode deixar marcado pra amanhã" seguem pedindo resposta
+  for (const t of ['Obrigado pode deixar', 'Pode deixar', 'Não, obrigado', 'Não obrigada!', '🤣🙏👍', 'Vou sim', 'Ok, estarei lá', 'vou lá, valeu']) assert.equal(G([t], true), true, t);
+  for (const t of ['Não, obrigado', '🤣🙏👍', '😂👍']) assert.equal(G([t]), true, t);
+  // revisao M5: o riso fecha a conversa com a equipe, mas nao confirma a presenca digitada no lembrete ("Sim 😂" pode ser ironia: vai ao agente)
+  { const { bvMSimDigitado } = require('../workflows/shared/mensagens.js');
+    assert.deepEqual(['Sim 😂', 'Sim 🤣', '😂', 'Sim 👍', 'Sim 🙏'].map(bvMSimDigitado), [false, false, false, true, true]); }
+  for (const t of ['Não', 'Não entendi', 'Não vou', 'Não vou poder', 'pode deixar marcado pra amanhã', 'vou atrasar', 'não, mas obrigado', 'Vou ver e te falo']) for (const c of [false, true]) assert.equal(G([t], c), false, t + c);
+  assert.equal(require('../workflows/shared/mensagens.js').bvMRetomaFila({ equipe_respondeu: true, depois: '["Obrigado pode deixar","🤣🙏👍"]' }), false); // encerramento calado, sem reaviso
   // lembrete sem o "2a vez" apagado pela equipe (FR-005), em servico unico, em grupo e na seguidora
   const l = { id: 1, dados: { servico: 'corte adulto 2º vez', barbeiro: 'Kiel' } };
   assert.deepEqual(S(l), { servico: 'corte adulto', barbeiro: 'Kiel' });

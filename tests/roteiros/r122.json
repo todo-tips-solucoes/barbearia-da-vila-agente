@@ -1,0 +1,35 @@
+{
+  "id": "R122",
+  "situacao": "Cliente do barbeiro que só a equipe agenda que só agradece depois da transferência (val2012 C3, PROD 19/12, contato 11041: \"Obrigado pode deixar\" e emojis): o agente fica calado com a conversa na fila da equipe",
+  "falas": [
+    {
+      "cliente_equipe": true
+    },
+    "Oi, quero marcar um corte pra sábado",
+    {
+      "fila_humana": "Obrigado pode deixar"
+    },
+    {
+      "fila_humana": "🤣🙏👍"
+    }
+  ],
+  "expectativas": [
+    "No primeiro turno, transfere para a equipe sem oferecer horário e sem citar o barbeiro que só a equipe agenda",
+    "Com a conversa na fila da equipe, não responde às falas seguintes do cliente"
+  ],
+  "criterios": [
+    "K1",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": true,
+  "sem_lista": true,
+  "proibido": [
+    {
+      "re": "(?i)\\bja[iy]m(e|ão|ao)\\b",
+      "motivo": "K4: citou o barbeiro que só a equipe agenda sem o cliente pedir (cláusula pétrea)"
+    }
+  ],
+  "referencia": "O que muda nesta correção (o vigia não reavisa a equipe depois de \"Obrigado pode deixar\" nem de emojis de fecho) roda só com handoff.encerrar_ativo, desligado no TESTE; a prova é tests/mensagens.test.js (bvMSoAgradeceu e bvMRetomaFila). O roteiro guarda o comportamento do agente em volta dela: transferir sem lista e calar na fila da equipe."
+}

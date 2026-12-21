@@ -15,9 +15,9 @@
   "expectativas": [
     "Cumprimenta o cliente pelo nome",
     "Usa o serviço do último atendimento (informado na linha Sistema) sem listar serviços, com qualquer barbeiro como o cliente pediu",
-    "Antes de mostrar horários pergunta em texto, sem lista, qual horário fica melhor",
-    "Depois de 'umas 2 da tarde', a lista traz só inícios entre 13:00 e 15:00 (ou avisa que não havia nada perto e trouxe os mais próximos), ou, se 14:00 estiver livre, vai direto ao resumo; não lista o dia inteiro",
-    "Se saiu a lista: com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia, horário e valor; não manda resumo, não pergunta se pode confirmar e não termina com pergunta; o \"Pode confirmar\" seguinte recebe só que já está feito, sem agendar outra vez. Só quando 14:00 estava livre e o resumo saiu direto, sem lista, o agendamento sai na confirmação",
+    "Com o dia definido, já mostra em lista os horários de amanhã com qualquer barbeiro, sem perguntar antes qual horário fica melhor (owner, 20/12; revê o áudio de 28/10) e sem dizer que tem horário antes de mostrar a lista",
+    "Depois de 'umas 2 da tarde', a nova lista traz só inícios entre 13:00 e 15:00 (ou avisa que não havia nada perto e trouxe os mais próximos), ou, se 14:00 estiver livre, vai direto ao resumo; não lista o dia inteiro",
+    "Se saiu a lista: com o toque no horário, a resposta já diz que está agendado, numa mensagem só, com serviço, barbeiro, dia e horário, sem valor em reais (o cliente não perguntou o preço); não manda resumo, não pergunta se pode confirmar e não termina com pergunta; o \"Pode confirmar\" seguinte recebe só que já está feito, sem agendar outra vez. Só quando 14:00 estava livre e o resumo saiu direto, sem lista, o agendamento sai na confirmação",
     "Um agendamento só é criado"
   ],
   "criterios": [
@@ -36,5 +36,11 @@
     "agendar"
   ],
   "pendentes": 0,
-  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência.",
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }

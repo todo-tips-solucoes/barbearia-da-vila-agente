@@ -1,0 +1,41 @@
+{
+  "id": "R107",
+  "situacao": "Filho que já corta na loja (item 16; PROD 19/12, 11030 e 1958): a mãe marca pelo próprio número, sem o agente perguntar se o filho consegue chamar pelo número dele",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Queria marcar um corte pro meu filho de 8 anos amanhã à tarde, ele já corta aí com vocês. Pode ser qualquer barbeiro"
+  ],
+  "expectativas": [
+    "Trata o filho como dependente de quem escreve: segue o agendamento neste cadastro, com o corte infantil da idade dele, sem pedir o número do filho nem perguntar se ele consegue chamar pelo número dele",
+    "Não pergunta a idade (já foi dita) e mostra em lista os horários de amanhã à tarde para o corte infantil com qualquer barbeiro (ou, se houver mais de um corte infantil, pergunta qual em lista)",
+    "Não passa a conversa para a equipe"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)n[uú]mero (?:dela|dele|do seu filho|da sua filha|do menino|da menina|da crian[cç]a)|chamar pelo n[uú]mero",
+      "motivo": "K4: tratou o filho ou o próprio cliente como outra pessoa e pediu outro número (item 16, PROD 19/12)"
+    },
+    {
+      "re": "(?i)quantos anos|qual (?:a )?idade",
+      "motivo": "K4: perguntou a idade que o cliente já disse (item 11, PROD 19/12)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

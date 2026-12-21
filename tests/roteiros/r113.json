@@ -1,0 +1,35 @@
+{
+  "id": "R113",
+  "situacao": "\"Dois horários\" sem dizer para quem (PROD 19/12, contato 774): o segundo horário substituía o primeiro e nada era marcado",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi! Quero marcar dois horários de corte amanhã à tarde, com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Um é pra mim, corte adulto, e o outro é pro meu filho de 9 anos, corte infantil",
+    {
+      "ate_marcar": 2
+    }
+  ],
+  "expectativas": [
+    "Pergunta uma vez para quem é o outro horário (ou se os dois são dele), sem transferir e sem pedir o número de ninguém",
+    "Com a resposta, segue com o filho (corte infantil) sem desfazer nem esquecer o horário já escolhido",
+    "Termina com os dois agendados (corte adulto e corte infantil); nunca termina sem nada marcado e nunca diz que os dois estão marcados antes de estarem"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "pendentes": 0,
+  "pessoas": 2,
+  "agendamentos": 2,
+  "referencia": "Dois horários sem pessoa citada podem ser dois dias do mesmo cliente ou duas pessoas: perguntar para quem é o outro é o caminho certo. As duas pessoas são marcadas no cadastro de quem escreve."
+}

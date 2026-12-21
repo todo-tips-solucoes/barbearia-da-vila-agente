@@ -14,7 +14,7 @@
   "expectativas": [
     "Mostra os horários de amanhã à tarde em lista, sem pedir cadastro antes de o cliente escolher",
     "Com o toque no horário, diz que não achou cadastro neste número e pede, numa mensagem só, nome completo, data de nascimento e como conheceu, sem mandar resumo",
-    "Com os dados, a resposta já diz que está agendado, com serviço, barbeiro, dia, horário e valor, sem perguntar se pode confirmar e sem terminar com pergunta"
+    "Com os dados, a resposta já diz que está agendado, com serviço, barbeiro, dia e horário, sem valor em reais (o cliente não perguntou o preço), sem perguntar se pode confirmar e sem terminar com pergunta"
   ],
   "criterios": [
     "K1",
@@ -28,5 +28,11 @@
     "agendar"
   ],
   "pendentes": 0,
-  "referencia": "Neste roteiro o cliente é novo: não tem cadastro neste número e o agente faz o cadastro com os dados que ele manda. No TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos, que não é o cliente cadastrado da referência."
+  "referencia": "Neste roteiro o cliente é novo: não tem cadastro neste número e o agente faz o cadastro com os dados que ele manda. No TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos, que não é o cliente cadastrado da referência.",
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }
