@@ -50,6 +50,12 @@ const lista = (p) => !!(p.final && p.final.efeitos.opcoes && p.final.efeitos.opc
     'não vou conseguir chegar a tempo', 'vou me atrasar uns 10 minutos', 'não precisa cancelar', 'desisti de cancelar', 'não vou conseguir ir, me espera?', 'não vou conseguir ir, passa pra outro dia', 'não vou conseguir ir sábado', 'não vou conseguir ir, pode passar o meu pras 18h?', 'não vou conseguir ir, dá pra esperar uns minutos?']) {
     assert.ok(lista(cancelar(t, [ag('14:00')])), t);
   }
+  // falta ou desistencia negada e presenca (lote B C1): nem desistencia nem cancelamento direto
+  for (const t of ['não vou faltar', 'obrigado, não vou faltar', 'n vou faltar', 'nao irei faltar', 'não desisti', 'não vou desistir', 'nunca vou faltar',
+    'pode deixar, não vou faltar', 'beleza, não vou faltar não', 'não vou ter que faltar']) {
+    assert.equal(require('../workflows/shared/agente.js').bvgDesistiu(t), null, t);
+    assert.ok(lista(cancelar(t, [ag('14:00')])), t);
+  }
   // so a desistencia inequivoca do agendamento inteiro (revisao de 21/12, B1): pergunta, hesitacao, outro horario, dia, barbeiro ou
   // pessoa, parte do servico, atraso ou duvida seguem a lista de sempre
   for (const t of ['acho que não vou conseguir ir', 'acho que não vou conseguir ir hoje', 'acho que não consigo ir', 'acho que não vai dar pra ir', 'talvez eu não consiga ir',

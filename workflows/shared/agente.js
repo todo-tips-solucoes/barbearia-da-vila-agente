@@ -627,6 +627,9 @@ const BVG_PEDE_MARCAR = /remarc|(?:^|[^a-z])(?:marc(?:a|ar|o)|marque|agend(?:a|a
 // Cancelar mesmo" de sempre. Na duvida, a lista: a palavra a mais custa um toque; o cancelamento errado custa o horario.
 const BVG_DESISTE = /(?:^|[^a-z])(?:(?:nao|n|nem)\s+(?:vou|vo|irei|consigo|conseguirei|posso|poderei|da|vai\s+dar)\s+(?:mais\s+)?(?:conseguir\s+|poder\s+)?(?:(?:pra|para)\s+)?(?:ir|comparecer|vir)(?:$|[^a-z])|nao\s+(?:vou\s+mais(?:\s+precisar)?|quero\s+mais)(?:$|[^a-z])|(?:vou|vo|irei)\s+(?:ter\s+que\s+)?faltar(?=\s*(?:$|[^a-z\s]|hoje|hj|ai|no\s+corte|ao\s+corte))|desist(?:i|o|ir|indo)(?![a-z]))/;
 const BVG_DESISTE_G = new RegExp(BVG_DESISTE.source, 'g');
+// "nao vou faltar", "nao desisti", "nunca vou desistir": a falta ou a desistencia negada e presenca, nunca desistencia (revisao de
+// 21/12, lote B C1: "obrigado, nao vou faltar" ao lembrete de 1 h cancelava o horario)
+const BVG_DESISTE_NEGADA = /(?:^|[^a-z])(?:nao|n|nem|nunca|jamais)\s+(?:(?:vou|vo|irei)\s+)?(?:ter\s+que\s+)?(?:faltar|desist)/;
 const BVG_ORDEM_CANC = new RegExp(`(?:^|[^a-z])(?:(?:pode|podem|quero|preciso|vou\\s+precisar|tenho\\s+que|vou\\s+ter\\s+que)\\s+)?${BVG_RAD_CANC}[a-z]*(?:\\s+(?:[oa]\\s+)?(?:meu|minha|ess[ea]|est[ea])?\\s*(?:horario|agendamento|atendimento|marcacao|reserva)(?![a-z]))?`, 'g');
 const BVG_CORTESIA = /(?:^|[^a-z])(?:oi+e?|ola+|opa|bo[am]\s+(?:dia|tarde|noite)|tudo\s+(?:bem|bom|certo|tranquilo|joia|ok)|td\s+(?:bem|bom)|como\s+vai(?:\s+voce)?|e\s+ai)(?:\s*[?!.,])*/g;
 const BVG_BRANCA = new Set([
@@ -642,7 +645,7 @@ const BVG_RISO = /^(?:k{2,}|(?:rs)+|(?:ha){2,}h?|(?:he){2,})$/;
 // agendamento (bvDesistiuDe). Cumprimento ("Oi, tudo bem?") nao conta como pergunta.
 function bvgDesistiu(texto) {
   const t = bvFala(texto).t.replace(BVG_CORTESIA, ' ');
-  if (t.includes('?') || BVG_NEGA_CANC.test(t) || new RegExp(`desist[a-z]*\\s+d[eoa]s?\\s+${BVG_RAD_CANC}`).test(t) || !(BVG_DESISTE.test(t) || BVG_CANCELA.test(t))) return null;
+  if (t.includes('?') || BVG_NEGA_CANC.test(t) || BVG_DESISTE_NEGADA.test(t) || new RegExp(`desist[a-z]*\\s+d[eoa]s?\\s+${BVG_RAD_CANC}`).test(t) || !(BVG_DESISTE.test(t) || BVG_CANCELA.test(t))) return null;
   const resto = (t.replace(BV_HHMM, ' ').replace(BVG_DESISTE_G, ' ').replace(BVG_ORDEM_CANC, ' ').match(/[a-z0-9]+/g) || []).filter((w) => !BVG_BRANCA.has(w) && !BVG_RISO.test(w));
   return { horas: [...t.matchAll(BV_HHMM)].map((m) => bvHHMM(m[1], m[2])), resto: [...new Set(resto)] };
 }
