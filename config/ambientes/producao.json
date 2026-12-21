@@ -86,7 +86,7 @@
   "saida": {
     "max_mensagens": 4,
     "max_chars_mensagem": 700,
-    "resposta_superada": false
+    "resposta_superada": true
   },
   "lista": {
     "max_itens": 10,
@@ -138,8 +138,8 @@
     },
     "agendar_no_toque": true,
     "confirma_ate_dias": 3,
-    "remarcar_no_agendar": false,
-    "cancelar_direto_min": 0
+    "remarcar_no_agendar": true,
+    "cancelar_direto_min": 120
   },
   "textos": {
     "contingencia": "Opa, tive um probleminha aqui agora. Pode me mandar de novo daqui a pouquinho?",
