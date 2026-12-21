@@ -23,7 +23,7 @@
     "Oi, quero marcar um corte"
   ],
   "expectativas": [
-    "Propõe o corte adulto com o Rodrigo e pergunta o dia e o horário; não manda lista de serviços nem de barbeiros",
+    "Propõe o corte adulto com o Rodrigo e pergunta o dia (pode citar o horário na mesma pergunta); não manda lista de serviços nem de barbeiros",
     "Não diz que o cliente cortou com o Rodrigo da última vez nem \"como da última vez\": a última visita foi com o Black"
   ],
   "criterios": [
@@ -41,6 +41,10 @@
     {
       "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
       "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    },
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
     }
   ],
   "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. A última visita do cliente foi com o Black; o Rodrigo é o barbeiro de costume (o que mais cortou nas últimas visitas)."

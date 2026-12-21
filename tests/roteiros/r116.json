@@ -1,0 +1,24 @@
+{
+  "id": "R116",
+  "situacao": "\"Segunda ou terça\" e \"12\" sem os minutos (PROD 19/12, contatos 589 e 2481): só um dia saía sem aviso, e o \"12\" voltava a mesma pergunta",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Oi, queria um corte adulto amanhã ou depois de amanhã, de manhã, com qualquer barbeiro",
+    "Pode ser amanhã mesmo. Tem às 12?"
+  ],
+  "expectativas": [
+    "Mostra os horários de um dos dias pedidos e diz de qual dia é a lista; se mostrou só um dos dois dias, diz que pode ver o outro",
+    "Entende \"12\" como 12:00 de amanhã: mostra o horário das 12:00 ou os mais próximos dele, sem repetir a pergunta do horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false
+}

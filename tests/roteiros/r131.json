@@ -1,0 +1,38 @@
+{
+  "id": "R131",
+  "situacao": "Turnos que se cruzam (PROD, 18-20/12, contatos 3769 e 3785): o cliente manda o pedido enquanto o agente ainda responde ao \"Oi\"; o agente responde uma vez só, ao pedido",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    {
+      "cruzar": [
+        "Oi",
+        "Queria cortar o cabelo amanhã à tarde, corte adulto, com qualquer barbeiro"
+      ]
+    }
+  ],
+  "expectativas": [
+    "A resposta ao \"Oi\" não sai depois que o cliente já disse o que quer (o turno dele pode terminar sem mensagem); se sair, não é seguida de outra que repete o cumprimento ou a pergunta",
+    "Responde ao pedido uma vez só: cumprimenta uma vez e mostra em lista os horários de corte adulto de amanhã à tarde (ou diz que não há e oferece outro dia), sem perguntar \"como posso ajudar?\" nem o que o cliente já disse",
+    "Nada é agendado"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "(?i)como posso (?:te )?ajudar|em que posso (?:te )?ajudar",
+      "motivo": "K3: perguntou como pode ajudar depois de o cliente já ter dito o pedido (turno superado saiu)"
+    }
+  ],
+  "referencia": "As duas falas do cliente chegam quase juntas: a segunda chega quando o agente ainda está respondendo à primeira. Desde a correção de 20/12 (item 22, chave saida.resposta_superada, ligada no TESTE), a resposta que o cliente ultrapassou e que não mexeu em nada não sai, e a resposta seguinte cobre as duas falas: o primeiro turno sem mensagem é o comportamento correto. Desde 21/12 isso vale também quando a segunda fala fica gravada antes de o primeiro turno ler a conversa. Janela que sobra: a fala que chega depois que o turno da primeira conferiu se o cliente escreveu (logo depois da resposta do modelo) não supera a resposta, que sai; no WhatsApp real ela ainda passa pelo \"digitando\" (cerca de 1 a 5 s) antes de sair. O turno de um \"Oi\" chega a essa conferência em poucos segundos; quando a resposta à primeira fala já estava gravada antes de a segunda chegar, as falas não se cruzaram e a suíte registra erro de infraestrutura, não reprovação."
+}

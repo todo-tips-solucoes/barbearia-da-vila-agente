@@ -1,0 +1,36 @@
+{
+  "id": "R109",
+  "situacao": "\"Quais horários vocês têm?\" é pergunta da agenda, não do horário da loja (item 11; PROD 19/12)",
+  "falas": [
+    {
+      "cliente_limpo": true
+    },
+    "Quais horários vocês têm amanhã pra corte adulto? Qualquer barbeiro tá bom"
+  ],
+  "expectativas": [
+    "Mostra em lista os horários livres de amanhã para corte adulto com qualquer barbeiro (ou diz que amanhã não há e oferece o próximo dia com horário)",
+    "Não responde com o horário de funcionamento da loja"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)hor[aá]rio de funcionamento|funcionamos d[eao]|abrimos (?:às|as|de)",
+      "motivo": "K4: respondeu o horário da loja em vez dos horários livres da agenda (item 11, PROD 19/12)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

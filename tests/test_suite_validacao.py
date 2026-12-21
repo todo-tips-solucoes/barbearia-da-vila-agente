@@ -1,4 +1,4 @@
-import glob, io, shutil, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
+import datetime, glob, io, shutil, importlib.util, json, os, re, sys, threading, time, unittest, urllib.request
 from unittest import mock
 sys.path.insert(0, "scripts")
 _sp = importlib.util.spec_from_file_location("suite_validacao", "scripts/suite-validacao.py")
@@ -38,7 +38,7 @@ class Roteiros(unittest.TestCase):
         ids = [int(r["id"][1:]) for r in sorted(roteiros(), key=lambda r: int(r["id"][1:]))]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual([i for i in ids if i < 54], list(range(1, 54)))
-        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72, 73, 75, 76, 80, 83} | set(range(84, 99)))  # R93 a R98 = pediu dois horarios, marcou um (18/12); R80 = ja_cliente com numero antigo transfere direto (M28); R83 = filho e o amigo dele (D9, 10/12); plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado; R71 = silencio por mensagem (P9); R73 = "o primeiro" como escolha (b); plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco)
+        self.assertLessEqual(set(ids) - set(range(1, 54)), set(range(54, 72)) | {72, 73, 75, 76, 80, 83} | set(range(84, 99)) | set(range(101, 117)) | {121, 122, 131, 132, 133, 134})  # R131 a R134 = validacao de 20/12, frente 4 (turnos que se cruzam, desistencia em cima da hora, a que pede outro horario e o "ok, obrigado" depois do cancelamento); R121 e R122 = resposta ao lembrete e agradecer na fila da equipe (val2012, 20/12); R101 a R110 = preco so para quem pediu e itens da validacao de 20/12; R111 a R116 = escrita na Graces (validacao de 20/12); R93 a R98 = pediu dois horarios, marcou um (18/12); R80 = ja_cliente com numero antigo transfere direto (M28); R83 = filho e o amigo dele (D9, 10/12); plano de 07/12: R54 a R62, um por frente; plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c); R71 reservado; R71 = silencio por mensagem (P9); R73 = "o primeiro" como escolha (b); plano de 08/12: R63 a R66 (duas pessoas), R67 e R68 (P8b), R69 (lista de barbeiros), R70 (remarcacao recusada), R72 (P8c), R76 (contraprova do laco)
 
     def test_criterios_validos(self):
         for r in roteiros():
@@ -51,22 +51,22 @@ class Roteiros(unittest.TestCase):
                     self.assertIsNone(re.search(r"\d{8,}|\d{3}\.\d{3}\.\d{3}|@", f), (r["id"], f))
 
     def test_agenda_so_nos_oito_previstos(self):
-        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R54", "R56", "R58", "R61", "R63", "R64", "R65", "R66", "R67", "R68", "R70", "R72", "R73", "R75", "R76", "R83", "R84", "R85", "R86", "R87", "R88", "R90", "R91", "R92", "R93", "R94", "R95", "R96", "R98"})
+        self.assertEqual({r["id"] for r in roteiros() if r["agenda"]}, {"R1", "R5", "R6", "R7", "R8", "R9", "R11", "R19", "R20", "R27", "R29", "R31", "R33", "R34", "R35", "R37", "R38", "R40", "R41", "R42", "R43", "R48", "R49", "R50", "R51", "R52", "R53", "R54", "R56", "R58", "R61", "R63", "R64", "R65", "R66", "R67", "R68", "R70", "R72", "R73", "R75", "R76", "R83", "R84", "R85", "R86", "R87", "R88", "R90", "R91", "R92", "R93", "R94", "R95", "R96", "R98", *(f"R{i}" for i in range(101, 111)), "R111", "R112", "R113", "R114", "R121", "R132", "R133", "R134"})  # R101 a R110 (20/12): cadastro ficticio ou cliente novo
 
     def test_marcas_especiais(self):
         m = {r["id"]: r for r in roteiros()}
-        self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 5)
+        self.assertEqual([m[i].get("preparo") for i in ("R7", "R8", "R9", "R10", "R31", "R33", "R34", "R35", "R38", "R134")], ["agendamento_previo"] * 3 + ["coleta_abandonada"] + ["agendamento_previo"] * 6)
         self.assertEqual(m["R16"]["delegado"], "smoke-mensagens:m2,m3,m7,m8")
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R21", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60", "R80", "R89"})  # transferencia conferida no estado
-        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R61", "R62", "R63", "R64", "R65", "R66", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R75", "R76", "R83", "R84", "R85", "R86", "R87", "R88", "R90", "R91", "R92", *(f"R{i}" for i in range(93, 99))})
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff")}, {"R15", "R17", "R21", "R24", "R29", "R30", "R36", "R38", "R39", "R46", "R47", "R55", "R56", "R60", "R80", "R89", "R122"})  # transferencia conferida no estado
+        self.assertEqual({r["id"] for r in m.values() if r.get("handoff") is False}, {"R3", "R6", "R13", "R25", "R26", "R28", "R32", "R35", "R54", "R59", "R61", "R62", "R63", "R64", "R65", "R66", "R67", "R68", "R69", "R70", "R71", "R72", "R73", "R75", "R76", "R83", "R84", "R85", "R86", "R87", "R88", "R90", "R91", "R92", *(f"R{i}" for i in range(93, 99)), *(f"R{i}" for i in range(101, 117)), "R121", "R131", "R132", "R133"})
         self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista_de_um")}, {"R59"})  # 07/12: busca de um servico so nao vira lista
         # revisao de 17/11: passos que nao sao fala comum do cliente e escritas conferidas no estado
         passos = {k for r in m.values() for f in r["falas"] if isinstance(f, dict) for k in f}
-        self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "passar_minutos", "lembrete", "cliente_equipe", "cliente_limpo", "equipe_aparelho", "cliente_calado", "tocar_juntos", "ate_marcar"})
+        self.assertEqual(passos, {"tocar", "tocar_texto", "midia", "equipe", "fila_humana", "passar_horas", "passar_minutos", "lembrete", "cliente_equipe", "cliente_limpo", "equipe_aparelho", "cliente_calado", "tocar_juntos", "ate_marcar", "cruzar"})
         self.assertEqual([m[i]["falas"][0] for i in ("R48", "R49")], [{"cliente_limpo": True}] * 2)  # owner, 04/12: cadastro ficticio sem agendamentos
         # 05/12: quem repete o ultimo atendimento usa o ficticio com o ultimo semeado (o do cadastro real muda a cada visita do dono)
         self.assertEqual({i for i in m if m[i]["falas"][:1] == [{"cliente_limpo": "ultimo"}]}, {"R1", "R19", "R20", "R40", "R43"})
-        self.assertEqual({i for i in m if m[i]["falas"][:1] == [{"cliente_limpo": "sem_cadastro"}]}, {"R53", "R65"})  # 07/12: toque de cliente novo; 08/12: dependente em numero sem cadastro
+        self.assertEqual({i for i in m if m[i]["falas"][:1] == [{"cliente_limpo": "sem_cadastro"}]}, {"R53", "R65", "R101", "R103", "R114"})  # 07/12: toque de cliente novo; 08/12: dependente em numero sem cadastro; 20/12: toque no 2o horario (R114)
         # 07/12 (F1, transferencia com sinal): toques repetidos nao transferem (R54), pedido da equipe com outras palavras transfere (R55)
         # e o sim ao resumo junto com o pedido da equipe grava antes de transferir (R56)
         self.assertEqual([m[i]["falas"][0] for i in ("R54", "R56")], [{"cliente_limpo": True}] * 2)
@@ -77,8 +77,9 @@ class Roteiros(unittest.TestCase):
         self.assertEqual({i: m[i]["escritas"] for i in m if "escritas" in m[i]}, {"R1": ["agendar"], "R19": ["agendar"], "R20": ["agendar"], "R27": ["agendar"], "R29": ["agendar"], "R31": [], "R33": [], "R34": ["cancelar"], "R35": ["cancelar"], "R37": [], "R38": [], "R40": [], "R41": [], "R42": [], "R43": [],
                                                                                  "R48": ["agendar"], "R49": ["agendar"], "R50": ["agendar"], "R51": [], "R52": [], "R53": ["agendar"], "R54": [], "R56": ["agendar"], "R58": [], "R67": ["cancelar"], "R68": ["agendar"], "R70": [], "R72": ["agendar"], "R73": ["agendar"], "R75": ["agendar"], "R76": [],
                                                                                  **{f"R{i}": [] for i in (84, 85, 86, 87, 88, 90, 91, 92)},
-                                                                                 "R93": ["agendar", "agendar"], "R96": ["agendar"], "R97": [], "R98": ["agendar"]})
-        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0, "R61": 0, "R63": 0, "R64": 0, "R65": 0, "R66": 0, "R73": 0, "R75": 0, "R83": 0, **{f"R{i}": 0 for i in (84, 85, 86, 87, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98)}})
+                                                                                 "R93": ["agendar", "agendar"], "R96": ["agendar"], "R97": [], "R98": ["agendar"],
+                                                                                 **{f"R{i}": ["agendar"] for i in (101, 102, 103)}, **{f"R{i}": [] for i in range(104, 111)}, "R111": ["reagendar"], "R112": ["trocar_servico"], "R114": ["agendar"], "R121": [], "R131": [], "R134": ["cancelar"], "R132": ["cancelar"], "R133": []})
+        self.assertEqual({i: m[i]["pendentes"] for i in m if "pendentes" in m[i]}, {"R1": 0, "R19": 0, "R20": 0, "R40": 0, "R41": 0, "R42": 0, "R43": 1, "R48": 0, "R49": 0, "R50": 0, "R51": 1, "R53": 0, "R56": 0, "R58": 0, "R61": 0, "R63": 0, "R64": 0, "R65": 0, "R66": 0, "R73": 0, "R75": 0, "R83": 0, **{f"R{i}": 0 for i in (84, 85, 86, 87, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98, *range(101, 111), 111, 112, 113, 114, 121, 131, 132)}})
         # 07/12 (D5): o nome do contato no Chat Master e conferido no contato simulado, fora da conversa; precisa do telefone com cadastro (agenda)
         self.assertEqual({i for i in m if m[i].get("contato_chatmaster")}, {"R58"})
         self.assertTrue(all(m[i]["agenda"] for i in m if m[i].get("contato_chatmaster")))  # R43: "Obrigado" deixa a proposta pendente, sem executar
@@ -93,7 +94,7 @@ class Roteiros(unittest.TestCase):
         self.assertEqual(m["R51"]["preparo"], "agendamento_previo")
         self.assertEqual(m["R41"]["oferta_a_partir"], "18:00")
         # 03/12: cliente do barbeiro que so a equipe agenda, no convite de volta (R46) e fora dele (R47): transfere sem lista nenhuma
-        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R21", "R46", "R47", "R60", "R89"})
+        self.assertEqual({r["id"] for r in m.values() if r.get("sem_lista")}, {"R21", "R46", "R47", "R60", "R89", "R122"})
         # 07/12 (F5, 175694): o barbeiro que so a equipe agenda pedido pelo apelido, por cliente conhecido sem agendamento: transfere no turno, sem lista e sem dizer que nao o encontrou
         self.assertEqual(m["R60"]["falas"], [{"cliente_limpo": True}, "Oi! Tem horário com o Jaime amanhã?"])
         # 08/12 (D1 e D2): duas pessoas ou mais no mesmo pedido sao marcadas no cadastro de quem escreve, sem transferir (R61, R63 a R66);
@@ -112,7 +113,7 @@ class Roteiros(unittest.TestCase):
     def test_sementes_do_ultimo_no_formato_do_graces_js(self):  # 17/12: pedido.ultimo literal (R84 a R92), nunca com quem o agente nao oferece
         m = {r["id"]: r for r in roteiros()}
         sementes = {i: f["cliente_limpo"]["ultimo"] for i, r in m.items() for f in r["falas"] if isinstance(f, dict) and isinstance(f.get("cliente_limpo"), dict)}
-        self.assertEqual(set(sementes), {f"R{i}" for i in range(84, 93)} | {"R18", "R93"})  # R18 (18/12): o de costume (Rodrigo) nao e o Kiel que ele pede; R93: o Pedro e o corte com maquina do 3788
+        self.assertEqual(set(sementes), {f"R{i}" for i in range(84, 93)} | {"R18", "R93", "R106"})  # R18 (18/12): o de costume (Rodrigo) nao e o Kiel que ele pede; R93: o Pedro e o corte com maquina do 3788
         self.assertEqual(m["R18"]["falas"][2:5], [{"tocar_texto": "Corte Infantil"}, "Quem tem horário amanhã?", "O Kiel tem?"])  # sem o historico real da crianca, o corte dela e escolhido na lista
         fora = [h["id"] for h in sv.sa.CFG["graces"]["barbeiros_humanos"]] + [sv.sa.TESTE_ID]
         for i, u in sementes.items():
@@ -587,7 +588,7 @@ class DoisHorarios(unittest.TestCase):  # 18/12 (PROD 3788, 3832, 8731): pediu d
     def test_roteiros_usam_as_chaves_novas(self):
         m = {r["id"]: r for r in roteiros()}
         self.assertEqual({i: (m[i].get("pessoas"), m[i].get("agendamentos")) for i in m if "pessoas" in m[i] or "agendamentos" in m[i]},
-                         {"R93": (2, None), "R94": (2, 2), "R95": (3, 3), "R96": (1, None), "R98": (1, None)})
+                         {"R93": (2, None), "R94": (2, 2), "R95": (3, 3), "R96": (1, None), "R98": (1, None), "R113": (2, 2)})
         self.assertEqual([m[i]["falas"][-1] for i in ("R94", "R95")], [{"ate_marcar": 2}, {"ate_marcar": 3}])
         self.assertEqual([f for i in ("R93", "R96") for f in m[i]["falas"] if isinstance(f, dict) and "tocar_juntos" in f], [{"tocar_juntos": 2}] * 2)
         self.assertEqual(m["R97"]["oferta_a_partir"], "19:00")
@@ -628,6 +629,57 @@ class DoisHorarios(unittest.TestCase):  # 18/12 (PROD 3788, 3832, 8731): pediu d
         e, posts, _, tocar, _ = self.juntos(["Corte adulto", "Barba"], tipo="servico")
         self.assertEqual((e["det_passos"], posts, "tocados" in e), (["K3: a lista de horários de um serviço não foi oferecida antes dos toques"], [], False))
         self.assertEqual(tocar.call_args.args[2:] + (tocar.call_args.kwargs,), (1, mock.ANY, {"maximo": 1}))
+
+    def test_cruzar_dois_turnos(self):  # R131 (val2012, item 22): a segunda fala sai com o turno da primeira em andamento
+        e, posts, consultas = dict(turnos=[]), [], []
+        # por turno: as saidas e se ele mandou lista (a oferta entra como no caminho normal, oferta_do_turno; suite R131, 21/12: K3 sem a lista)
+        respostas = iter(["3", "1", "5", "t1,t2", '{"segunda_ms": 900, "resposta_ms": null}', '[]', "0", '["Oi! Para amanhã à tarde tenho estes."]', "1"])
+        with mock.patch.object(sv.sa, "evento", side_effect=lambda n, t: {"t": t}), mock.patch.object(sv.sa, "cid", return_value=7), \
+                mock.patch.object(sv.sa, "post", side_effect=lambda c: posts.append(c["t"]) or (200, "")), \
+                mock.patch.object(sv.sa, "sql", side_effect=lambda q: consultas.append(q) or next(respostas)), \
+                mock.patch.object(sv.sa, "estado", return_value={"opcoes": {"itens": [{"rotulo": "14:00 Kiel"}, {"rotulo": "14:40 Kiel"}]}}), \
+                mock.patch.object(sv, "horas_gravadas", return_value=[]), mock.patch.object(sv.sa, "propostas", return_value=[]), mock.patch.object(sv.time, "sleep"):
+            sv.cruzar(e, 521, ["Oi", "quero cortar amanhã"], threading.Event())
+        self.assertEqual(posts, ["Oi", "quero cortar amanhã"])
+        self.assertIn("estado='em_andamento'", consultas[1])  # a segunda so sai com o turno da primeira em andamento
+        self.assertIn(">= 5", consultas[2])  # os dois turnos terminados
+        self.assertIn("tipo='lista' AND mensagem_id_canal LIKE 'out-t2-%'", consultas[8])
+        self.assertEqual([(t["fala"], t["saidas"], t["turno_id"], t["oferta"]) for t in e["turnos"]],
+                         [("Oi", [], "t1", []), ("quero cortar amanhã", ["Oi! Para amanhã à tarde tenho estes."], "t2", ["14:00 Kiel", "14:40 Kiel"])])
+        self.assertEqual(e["turnos"][0]["cruzar_ms"], {"segunda_ms": 900, "resposta_ms": None})  # quando cada coisa ficou gravada
+        self.assertIn("out-t1-1", consultas[4])
+        # suite R131, 21/12 (rodada 2, 2 de 7): a resposta a 1a ja gravada quando a 2a chegou nao cruzou; o turno nao tinha como saber
+        respostas = iter(["3", "1", "5", "t1,t2", '{"segunda_ms": 3100, "resposta_ms": -400}'])
+        with mock.patch.object(sv.sa, "evento", side_effect=lambda n, t: {"t": t}), mock.patch.object(sv.sa, "cid", return_value=7), \
+                mock.patch.object(sv.sa, "post", return_value=(200, "")), mock.patch.object(sv.sa, "sql", side_effect=lambda q: next(respostas)), \
+                mock.patch.object(sv.time, "sleep"), self.assertRaisesRegex(sv.InfraTurno, "não se cruzaram.*400 ms"):
+            sv.cruzar(dict(turnos=[]), 521, ["Oi", "quero cortar amanhã"], threading.Event())
+
+    def test_hora_em_cima(self):  # R132 (val2012, item 20): o agendamento semeado comeca de 40 a 100 min depois de agora
+        livres = ["13:20", "13:40", "14:00", "14:40", "15:00", "x"]
+        self.assertEqual(sv.hora_em_cima(livres, 13 * 60), "13:40")
+        self.assertEqual(sv.hora_em_cima(livres, 13 * 60 + 25), "14:40")
+        self.assertIsNone(sv.hora_em_cima(livres, 15 * 60))
+        self.assertIsNone(sv.hora_em_cima(None, 13 * 60))
+
+    def test_preparo_em_cima(self):  # R132: a hora vem da grade do barbeiro de teste de hoje; sem horario na faixa, o preparo falha (nada semeado)
+        servicos = [{"idServico": "s1", "descricaoAgenda": "Corte adulto", "ativo": True}]
+        for livres, esperado in ((["23:59"], None), ({"horarios": []}, None)):
+            with mock.patch.object(sv.sa, "graces_get", side_effect=[servicos, livres]), mock.patch.object(sv.sa, "_semear_agendamento") as semear, \
+                    mock.patch.object(sv.sa, "_falhas", []):
+                r = {"preparo": "agendamento_em_cima"}
+                self.assertIn("não tem horário livre", sv.preparar(r, 521))
+                self.assertFalse(semear.called)
+        agora = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=3)
+        h = (agora + datetime.timedelta(minutes=60)).strftime("%H:%M")
+        if agora.date() != (agora + datetime.timedelta(minutes=60)).date():
+            self.skipTest("perto da meia-noite")
+        with mock.patch.object(sv.sa, "graces_get", side_effect=[servicos, {"horarios": [h]}]) as gg, mock.patch.object(sv.sa, "_semear_agendamento") as semear, \
+                mock.patch.object(sv.sa, "_falhas", []):
+            r = {"preparo": "agendamento_em_cima"}
+            self.assertIsNone(sv.preparar(r, 521))
+        self.assertEqual((semear.call_args.kwargs, r["_semeado"]), ({"hora": h, "dia": agora.date().isoformat()}, h))
+        self.assertIn(f"data={agora.date().isoformat()}", gg.call_args.args[0])
 
     def ate(self, k, ultimo, respostas):
         """ate_marcar com o webhook trocado: cada fala do cliente devolve o (saidas, oferta, horas gravadas) seguinte de `respostas`."""

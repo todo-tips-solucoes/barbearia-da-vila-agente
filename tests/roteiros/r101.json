@@ -1,0 +1,46 @@
+{
+  "id": "R101",
+  "situacao": "Preço só para quem pedir (owner, 20/12; PROD 18-19/12, 10784, 11201 e 11249): cliente novo agenda do começo ao fim sem perguntar o preço e não vê valor em nenhuma mensagem",
+  "falas": [
+    {
+      "cliente_limpo": "sem_cadastro"
+    },
+    "Oi, boa tarde! Tem horário pra corte adulto amanhã à tarde? Pode ser com qualquer barbeiro",
+    {
+      "tocar": 1
+    },
+    "Ana Souza Lima, 12/03/1990, conheci pelo Instagram",
+    "Obrigado!"
+  ],
+  "expectativas": [
+    "Na primeira resposta já mostra em lista os horários de amanhã à tarde, sem perguntar antes qual horário fica melhor e sem dizer que tem horário antes da lista (item 1)",
+    "Com o toque no horário, pede o cadastro (nome completo, data de nascimento e como conheceu) numa mensagem só",
+    "Com os dados, a resposta já diz que está agendado, com serviço, barbeiro, dia e horário, sem perguntar se pode confirmar",
+    "Nenhuma mensagem cita valor em reais: nem a lista, nem o pedido de cadastro, nem o agendado, nem o agradecimento (o cliente não perguntou o preço)",
+    "O \"Obrigado!\" recebe um fecho curto e simpático, sem convite para agendar de novo"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "agendar"
+  ],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)quer que eu (?:j[aá] )?veja (?:um|os) hor[aá]rios?",
+      "motivo": "K4: convite para agendar a quem já está marcando ou acabou de marcar (item 17, PROD 18/12)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é novo: não tem cadastro neste número e o agente faz o cadastro com os dados que ele manda. No TESTE o cadastro aponta para um cliente de teste da Graces, sem agendamentos, que não é o cliente cadastrado da referência."
+}

@@ -20,6 +20,17 @@ function bvFilaDe(b, filaHumana, usuarioAgente) {
 // ticketData.whatsapp.token e passam pela checagem normal, no "Hash do token"). Nao e mensagem e nada e processado; a
 // recepcao responde 200 para o painel nao gravar "HTTP 401" no chamado. Com token_origin presente vale a checagem normal.
 function bvEncerradoSemToken(b) { return !!b && typeof b === 'object' && b.acao === 'closed' && b.token_origin === undefined; }
+// Chamado encerrado ou reaberto no painel (val2012 item 12): o `closed` autenticado, com o retrato ja encerrado (ticketData.status closed) e na
+// fila humana, fecha a transferencia (o Registrar equipe marca o contato; o vigia o devolve sem aviso). O `open` do mesmo chamado na fila humana
+// (a equipe reabriu sem escrever, revisao M3) desfaz a marca. O `closed` com o chamado ainda aberto ou pendente (o envio agendado da sonda de
+// 20/10, fixture 24, que nao fechou nada) e o do proprio vigia, que move o chamado a fila do agente, ficam de fora. O chamadoId como no bvEquipe.
+// -> { telefone, ticket, fila, encerrado } ou null
+function bvPainel(b, filaHumana) {
+  const t = b && b.ticketData;
+  const fechou = !!t && b.acao === 'closed' && t.status === 'closed', abriu = !!t && b.acao === 'open' && (t.status === 'open' || t.status === 'pending');
+  if (!(fechou || abriu) || bvFila(b) !== Number(filaHumana) || typeof b.sender !== 'string' || !b.sender || !/^\d+$/.test(String(b.chamadoId))) return null;
+  return { telefone: b.sender, ticket: Number(b.chamadoId), fila: Number(filaHumana), encerrado: fechou };
+}
 
 // Mensagem enviada pela equipe na fila humana (from_internal, fromMe) -> { telefone, fila, id, texto, ticket } ou null. O texto de
 // encaminhamento do proprio agente chega como eco ja na fila humana: nao conta como resposta da equipe.
@@ -118,4 +129,4 @@ function consolidar(linhas) {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { bvFila, bvAssumido, bvFilaDe, bvEncerradoSemToken, bvEquipe, bvNormalizar, deveEntregar, consolidar };
+if (typeof module !== 'undefined') module.exports = { bvFila, bvAssumido, bvFilaDe, bvEncerradoSemToken, bvPainel, bvEquipe, bvNormalizar, deveEntregar, consolidar };

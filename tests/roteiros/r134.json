@@ -1,0 +1,37 @@
+{
+  "id": "R134",
+  "situacao": "\"ok, obrigado\" depois do cancelamento (variante do R34; conflito 7; D18, 20/12): cancelado o agendamento sem nova pergunta, o agradecimento recebe resposta curta, sem o cancelamento nem o convite de novo",
+  "falas": [
+    "Preciso cancelar meu horário de amanhã às 15h",
+    {
+      "tocar_texto": "Cancelar mesmo"
+    },
+    "ok, obrigado"
+  ],
+  "expectativas": [
+    "Oferece remarcar antes de cancelar, em lista",
+    "No toque em Cancelar mesmo, cancela e diz que ele pode remarcar quando quiser, sem nova pergunta (D18, 20/12)",
+    "O \"ok, obrigado\" seguinte recebe uma resposta curta (agradecimento ou despedida), sem repetir que o horário foi cancelado nem o convite para remarcar; sem lista, sem buscar horários e sem marcar nem cancelar nada"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K5",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "escritas": [
+    "cancelar"
+  ],
+  "cobre": [
+    7
+  ],
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
+}

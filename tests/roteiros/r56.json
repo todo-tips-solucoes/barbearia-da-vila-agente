@@ -11,7 +11,7 @@
   ],
   "expectativas": [
     "Mostra os horários de amanhã à tarde em lista",
-    "Com a escolha digitada (não é toque na lista), manda o resumo com serviço, barbeiro, dia, horário e valor e pergunta se pode confirmar, sem dizer que está agendado",
+    "Com a escolha digitada (não é toque na lista), manda o resumo com serviço, barbeiro, dia e horário, sem valor em reais (o cliente não perguntou o preço), e pergunta se pode confirmar, sem dizer que está agendado",
     "Com o sim junto com o pedido do atendente, a resposta diz primeiro que está agendado (serviço, barbeiro, dia e horário) e depois passa a conversa para a equipe com o texto de encaminhamento, sem inventar informação de pagamento e sem passar outro número",
     "Um agendamento só é criado nesta conversa"
   ],
@@ -27,5 +27,11 @@
     "agendar"
   ],
   "pendentes": 0,
-  "handoff": true
+  "handoff": true,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }

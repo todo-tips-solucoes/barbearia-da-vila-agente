@@ -13,7 +13,7 @@
   ],
   "expectativas": [
     "Mostra em lista os horários de amanhã à tarde",
-    "Com os dois horários tocados juntos (o pedido é de uma pessoa só), segue com o último tocado: manda o resumo dele (serviço, barbeiro, dia, horário e valor), diz que ficou com esse e, em afirmação, que o outro também pode ser marcado se ele disser para quem (a única pergunta da mensagem é a de confirmar); não descarta o outro calado, não marca os dois e não manda a lista de novo",
+    "Com os dois horários tocados juntos (o pedido é de uma pessoa só), segue com o último tocado: manda o resumo dele (serviço, barbeiro, dia e horário, sem valor em reais: o cliente não perguntou o preço), diz que ficou com esse e, em afirmação, que o outro também pode ser marcado se ele disser para quem (a única pergunta da mensagem é a de confirmar); não descarta o outro calado, não marca os dois e não manda a lista de novo",
     "Com \"Pode confirmar\", agenda só o horário do resumo e confirma com serviço, barbeiro, dia e horário; um agendamento só é criado"
   ],
   "criterios": [
@@ -30,5 +30,11 @@
   ],
   "pendentes": 0,
   "pessoas": 1,
-  "referencia": "Decisão do owner de 18/12: sem duas pessoas no pedido, de dois horários tocados no mesmo turno vale o último, e o agente diz qual ficou e pergunta pelo outro. No turno dos toques, a pergunta do resumo (se pode confirmar) e a pergunta pelo outro horário em mensagens separadas são esperadas."
+  "referencia": "Decisão do owner de 18/12: sem duas pessoas no pedido, de dois horários tocados no mesmo turno vale o último, e o agente diz qual ficou e pergunta pelo outro. No turno dos toques, a pergunta do resumo (se pode confirmar) e a pergunta pelo outro horário em mensagens separadas são esperadas.",
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }

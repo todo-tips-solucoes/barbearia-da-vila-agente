@@ -163,6 +163,30 @@ console.log('rajada.test.js fila humana ok');
 }
 console.log('rajada.test.js encerrado sem token ok');
 
+// val2012 item 12 (C1, C11): o closed autenticado do chamado ja encerrado na fila humana fecha a transferencia; o closed com o chamado
+// pendente (fixture 24: o envio agendado nao fechou nada), o de outra fila (o do vigia, que move o chamado a fila do agente) e o malformado, nao.
+// Revisao M3: o open do chamado na fila humana (a equipe reabriu) desfaz a marca; M7: o chamadoId em texto numerico vale, como no bvEquipe
+{
+  const { bvPainel } = require('../workflows/shared/rajada.js');
+  const b24 = fx('24').body;
+  const fechado = { ...b24, queueId: 106, ticketData: { ...b24.ticketData, status: 'closed', queueId: 106 } };
+  const r = (encerrado) => ({ telefone: b24.sender, ticket: b24.chamadoId, fila: 106, encerrado });
+  assert.deepEqual(bvPainel(fechado, 106), r(true));
+  assert.deepEqual(bvPainel({ ...fechado, queueId: '106', chamadoId: String(b24.chamadoId) }, '106'), r(true)); // M7
+  assert.equal(bvPainel(b24, 106), null); // pendente
+  assert.equal(bvPainel({ ...b24, queueId: 106 }, 106), null); // closed com o chamado pendente, mesmo na fila humana
+  assert.equal(bvPainel({ ...fechado, queueId: 107 }, 106), null); // fila do agente
+  const b29 = fx('29').body; // open na fila humana do TESTE (78)
+  assert.deepEqual(bvPainel(b29, 78), { telefone: b29.sender, ticket: b29.chamadoId, fila: 78, encerrado: false });
+  assert.deepEqual(bvPainel({ ...b29, ticketData: { ...b29.ticketData, status: 'pending' } }, 78).encerrado, false);
+  assert.equal(bvPainel({ ...b29, ticketData: { ...b29.ticketData, status: 'closed' } }, 78), null); // open com retrato fechado: nada
+  assert.equal(bvPainel(b29, 106), null); // outra fila
+  for (const b of [{ ...fechado, acao: 'start' }, { ...fechado, chamadoId: '1 OR 1=1' }, { ...fechado, chamadoId: 1.5 }, { ...fechado, chamadoId: null }, { ...fechado, sender: '' },
+    { ...fechado, sender: 5511 }, { ...fechado, ticketData: null }, { ...fechado, queueId: null }, fx('02').body, fx('28').body, {}, null, 'closed']) assert.equal(bvPainel(b, 106), null);
+  assert.equal(bvNormalizar({ ...fx('24'), body: fechado }).motivo, 'nao_mensagem'); // nada e processado como mensagem
+}
+console.log('rajada.test.js chamado encerrado no painel ok');
+
 // Aviso de etiqueta (tag-sync) e open: o Chat Master manda o token em ticketData.whatsapp.token, sem token_origin. O no "Hash do token" le
 // os dois campos (token_origin primeiro); a comparacao do hash e a mesma. Sem token ou com token errado segue 401 (fixtures 28 a 30, a mao).
 {

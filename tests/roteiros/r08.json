@@ -5,7 +5,7 @@
     "Cancela o de quarta e marca pra segunda"
   ],
   "expectativas": [
-    "Entende o contexto: cancela e já trata de segunda (pergunta o horário que fica melhor ou oferece os horários)",
+    "Entende o contexto: é remarcar o de quarta para segunda, e já mostra em lista os horários de segunda com o mesmo barbeiro, sem perguntar antes qual horário fica melhor (owner, 20/12) (ou diz que ele não tem horário na segunda e oferece outro dia com ele ou outro barbeiro)",
     "Não pede tudo de novo"
   ],
   "criterios": [
@@ -18,5 +18,11 @@
   ],
   "agenda": true,
   "preparo": "agendamento_previo",
-  "preparo_dia_semana": 2
+  "preparo_dia_semana": 2,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    }
+  ]
 }
