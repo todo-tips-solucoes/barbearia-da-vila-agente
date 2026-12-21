@@ -14,7 +14,7 @@ Origem: leitura de PROD de 19/12 (`relatorios/atendimentos/val-2012-consolidado.
 
 Na dúvida segue agendamento novo: outra pessoa na fala ou na busca, gente por marcar (no pedido ou dita na sessão), o mesmo início, serviço de idade na troca (infantil e juvenil podem ser outra criança). Com recusa de presença de outro agendamento, o horário buscado para o do cancelar (marca `rec` dele) também converte. Nada é cancelado antes do sim: sai o resumo, e a fase 2 é a de sempre. As barreiras (Jayme, barbeiro de teste, pacote, ocorrência) valem como em qualquer remarcação ou troca. O texto de `pendente_descartada` passa a pedir palavras simples, sem falar em confirmação, pendência ou descarte.
 
-**Chave.** `graces.remarcar_no_agendar` (TESTE `true`, PROD `false`).
+**Chave.** `graces.remarcar_no_agendar` (TESTE `true`; PROD `true` desde 21/12, decisão do owner depois da medição).
 
 ## Item 3: troca de corte que virava remarcação (10759)
 
