@@ -24,7 +24,10 @@ class ComporSaidaTexto(unittest.TestCase):
         spec.loader.exec_module(dep)
         texto = ler("workflows/sub/entregar-rajada.json")
         cls.cfgs = {a: json.loads(ler(f"config/ambientes/{a}.json")) for a in ("integracao", "producao")}
-        cls.wf = {a: {n["name"]: n for n in json.loads(dep.renderizar(texto, c, RAIZ))["nodes"]} for a, c in cls.cfgs.items()}
+        # as duas chaves desligadas (0 e false), para provar que desligar volta ao comportamento anterior
+        desl = json.loads(json.dumps(cls.cfgs["producao"]))
+        desl["saida"]["resposta_superada"], desl["graces"]["cancelar_direto_min"] = False, 0
+        cls.wf = {a: {n["name"]: n for n in json.loads(dep.renderizar(texto, c, RAIZ))["nodes"]} for a, c in dict(cls.cfgs, desligada=desl).items()}
 
     def compor(self, out, reler=None, historico=(), amb="integracao", retorno=False, antes=None):
         refs = {"Agente": [{"output": out}], "Ler contexto": [{"opcoes": antes, "historico": list(historico)}],
@@ -37,9 +40,9 @@ class ComporSaidaTexto(unittest.TestCase):
         return json.loads(r.stdout)[0]
 
     def test_chaves(self):
-        # resposta superada: ligada no TESTE, desligada em PROD ate a medicao; cancelar direto: 120 min no TESTE, 0 (desligado) em PROD
-        self.assertEqual([c["saida"]["resposta_superada"] for c in self.cfgs.values()], [True, False])
-        self.assertEqual([c["graces"]["cancelar_direto_min"] for c in self.cfgs.values()], [120, 0])
+        # ligadas nos dois ambientes pelo owner em 21/12, depois da medicao no TESTE (R131 4/4; R132 e R133 6/6)
+        self.assertEqual([c["saida"]["resposta_superada"] for c in self.cfgs.values()], [True, True])
+        self.assertEqual([c["graces"]["cancelar_direto_min"] for c in self.cfgs.values()], [120, 120])
 
     def test_texto_degenerado(self):  # item 23, PROD 19/12, contato 941
         r = self.compor("Prontinho! Seu corte ficou agendado para domingo, 20/12, às 10:00. nos министир")
@@ -78,8 +81,9 @@ class ComporSaidaTexto(unittest.TestCase):
             self.assertIn("const desistiu = %d > 0 && !retorno" % self.cfgs[amb]["graces"]["cancelar_direto_min"], prep)
         fut = [{"idAgenda": "a1", "servico": "corte adulto", "horaInicio": "2026-12-21T14:00:00"}]
         self.assertIn("Desistência em cima da hora (dado): o cliente desistiu de corte adulto às 14:00", self.cliente("integracao", {"horas": []}, fut))
-        # PROD com a chave em 0: nada muda, mesmo com a desistencia vista; sem desistencia, nada no TESTE
-        self.assertNotIn("Desistência em cima da hora", self.cliente("producao", {"horas": []}, fut))
+        self.assertIn("Desistência em cima da hora (dado): o cliente desistiu de corte adulto às 14:00", self.cliente("producao", {"horas": []}, fut))
+        # chave em 0: nada muda, mesmo com a desistencia vista; sem desistencia, nada no TESTE
+        self.assertNotIn("Desistência em cima da hora", self.cliente("desligada", {"horas": []}, fut))
         self.assertNotIn("Desistência em cima da hora", self.cliente("integracao", None, fut))
 
     def test_resposta_superada(self):  # item 22, D14
@@ -88,8 +92,8 @@ class ComporSaidaTexto(unittest.TestCase):
         pergunta = "Para qual dia você quer o corte?"
         r = self.compor(pergunta, {"cliente_depois": True, "mexeu": False}, [cli, resp])
         self.assertEqual((r["saida"], r["registros"], r["laco"]), ([], ["resposta_superada"], False))
-        # PROD (chave desligada), turno que mexeu, sem fala nova, turno de retorno ou resposta ja superada antes: sai como hoje
-        for reler, hist, amb, ret in (({"cliente_depois": True, "mexeu": False}, [cli, resp], "producao", False), ({"cliente_depois": True, "mexeu": True}, [cli, resp], "integracao", False),
+        # chave desligada, turno que mexeu, sem fala nova, turno de retorno ou resposta ja superada antes: sai como hoje
+        for reler, hist, amb, ret in (({"cliente_depois": True, "mexeu": False}, [cli, resp], "desligada", False), ({"cliente_depois": True, "mexeu": True}, [cli, resp], "integracao", False),
                                       ({"cliente_depois": False, "mexeu": False}, [cli, resp], "integracao", False), ({"cliente_depois": True, "mexeu": False}, [cli, resp], "integracao", True),
                                       ({"cliente_depois": True, "mexeu": False}, [resp, cli], "integracao", False)):
             r = self.compor(pergunta, reler, hist, amb, ret)
