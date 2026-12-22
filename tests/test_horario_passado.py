@@ -1,7 +1,7 @@
 """Horario de hoje que ja passou (owner, 21/12; val2012 C10, contato 2413): o vigia devolveu "chego em 2 minutos" ao agente 1 h depois e
 ele respondeu "Te esperamos!" 1h12 depois do horario marcado. Os nos do entregar-rajada, renderizados: o Ler contexto traz os inicios de
 hoje com lembrete (a Graces so devolve os agendamentos que nao comecaram), o Cliente poe a linha do contexto e o Compor barra a
-confirmacao de chegada, com o texto fixo e o registro. Chave agente.horario_passado (ligada no TESTE, desligada em PROD).
+confirmacao de chegada, com o texto fixo e o registro. Chave agente.horario_passado (ligada nos dois ambientes desde 22/12; "desligada" e uma copia do PROD com ela em false).
 As funcoes estao em tests/horario-passado.test.js; aqui, a ligacao delas no fluxo e a consulta contra um Postgres descartavel."""
 import importlib.util
 import json
@@ -27,6 +27,7 @@ def renderizados():
     dep = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dep)
     cfgs = {a: json.loads(ler(f"config/ambientes/{a}.json")) for a in ("integracao", "producao")}
+    cfgs["desligada"] = {**cfgs["producao"], "agente": {**cfgs["producao"]["agente"], "horario_passado": False}}
     texto = ler("workflows/sub/entregar-rajada.json")
     return cfgs, {a: {n["name"]: n for n in json.loads(dep.renderizar(texto, c, RAIZ))["nodes"]} for a, c in cfgs.items()}
 
@@ -46,7 +47,7 @@ class HorarioPassado(unittest.TestCase):
         cls.cfgs, cls.wf = renderizados()
 
     def test_chave_e_texto(self):
-        self.assertEqual([c["agente"]["horario_passado"] for c in self.cfgs.values()], [True, False])  # TESTE ligada; PROD so depois de medir
+        self.assertEqual([c["agente"]["horario_passado"] for c in self.cfgs.values()], [True, True, False])  # PROD ligada pelo owner em 22/12 (R141-R143 medidos)
         for c in self.cfgs.values():
             self.assertEqual(c["textos"]["horario_passado"], "Seu horário de hoje era às {hora} e já passou. Quer que eu veja outro horário pra você?")
             self.assertEqual(c["textos"]["horario_passado_neutro"], "Se precisar de outro horário, é só me falar por aqui.")  # R2-C1
@@ -81,7 +82,7 @@ class HorarioPassado(unittest.TestCase):
                    {"pedido": {"futuros": [CORTE]}, "inicios": [{"servico": "corte adulto", "horaInicio": "2026-12-21T11:20:00", "idProfissional": jay}]},
                    {"pedido": {"futuros": [CORTE], "ultimo": {"humano": "Jayme"}}},
                    {"pedido": {"futuros": [CORTE]}, "fala": "Confirmo", "pendente": {"id": 1, "acao": "agendar", "resumo": "corte hoje 15:00"}},
-                   {"amb": "producao", "pedido": {"futuros": [CORTE]}}):
+                   {"amb": "desligada", "pedido": {"futuros": [CORTE]}}):
             r = self.cliente(**kw)
             self.assertNotIn("Horário de hoje que já passou", r["entrada"], kw)
             self.assertIsNone(r["passou"], kw)

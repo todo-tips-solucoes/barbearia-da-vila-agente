@@ -75,7 +75,7 @@
     "modelo_timeout_ms": 15000,
     "modelo_retentativas": 0,
     "preco_so_pedido": true,
-    "horario_passado": false
+    "horario_passado": true
   },
   "conversa": {
     "janela_recencia_min": 120,
@@ -140,9 +140,9 @@
     "agendar_no_toque": true,
     "confirma_ate_dias": 3,
     "remarcar_no_agendar": true,
-    "remarcar_mesma_hora": false,
+    "remarcar_mesma_hora": true,
     "cancelar_direto_min": 120,
-    "cancelar_direto_lembrete": false
+    "cancelar_direto_lembrete": true
   },
   "textos": {
     "contingencia": "Opa, tive um probleminha aqui agora. Pode me mandar de novo daqui a pouquinho?",

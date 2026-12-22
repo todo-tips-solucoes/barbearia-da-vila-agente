@@ -89,4 +89,4 @@ Os dois eventos do toque chegam quase juntos e em qualquer ordem. A regra é a m
   - **R145** (revisões R2-I1 e R3-M1): o lembrete de 24 h de ontem sem resposta, gravado 3 min depois do envio; uma fala do agente depois dele; o de 1 h do mesmo horário agora; e o toque em "Não vou poder" (o título e o id). Cancela direto, com uma escrita. Depende do horário da loja.
 
 ## Chave
-`graces.cancelar_direto_lembrete`: `true` no TESTE e `false` em PROD neste commit. Desligada, nada muda: o claim, a rota, o `Preparar` e o `cancelar` ficam como antes. A janela é a `graces.cancelar_direto_min` (120); em 0, a regra também desliga.
+`graces.cancelar_direto_lembrete`: `true` no TESTE; em PROD, ligada pelo owner em 22/12, depois da medição (R138–R140, R144 e R145, 29 de 30). Desligada, nada muda: o claim, a rota, o `Preparar` e o `cancelar` ficam como antes. A janela é a `graces.cancelar_direto_min` (120); em 0, a regra também desliga.
