@@ -25,6 +25,8 @@ _s.loader.exec_module(dep)
 os.environ.setdefault("BV_WEBHOOK_TOKEN_SHA256", "tok")  # o render da recepcao pede o hash do token (fora do .env.n8n nos testes)
 os.environ.setdefault("BV_WEBHOOK_TOKEN_SHA256_PRODUCAO", "tok")
 CFGS = {a: json.load(open(os.path.join(RAIZ, "config", "ambientes", a + ".json"), encoding="utf-8")) for a in ("integracao", "producao")}
+# a chave desligada (ligada em PROD pelo owner em 22/12, depois da medicao): uma copia do config de PROD com ela em false
+CFGS["desligada"] = {**CFGS["producao"], "graces": {**CFGS["producao"]["graces"], "cancelar_direto_lembrete": False}}
 TESTE = CFGS["integracao"]["graces"]["barbeiro_teste_id"]
 
 
@@ -47,7 +49,7 @@ def sp(minutos):
 @unittest.skipUnless(shutil.which("node"), "node ausente")
 class CodeNodes(unittest.TestCase):
     def test_chave(self):
-        self.assertEqual([CFGS[a]["graces"]["cancelar_direto_lembrete"] for a in ("integracao", "producao")], [True, False])
+        self.assertEqual([CFGS[a]["graces"]["cancelar_direto_lembrete"] for a in ("integracao", "producao", "desligada")], [True, True, False])  # PROD ligada pelo owner em 22/12 (R138-R140, R144, R145 medidos)
         self.assertIn("const bvMCfgEmCima = () => ({ ligada: '{{BV:graces.cancelar_direto_lembrete}}' === 'True', min: {{BV:graces.cancelar_direto_min}}",
                       open(os.path.join(RAIZ, "workflows", "shared", "config.js"), encoding="utf-8").read())
 
@@ -58,7 +60,7 @@ class CodeNodes(unittest.TestCase):
                  "lista_abertas": [{"inicio": sp(minutos), "id_profissional": prof, "lembrete_ms": env}], **o}
             return rodar(nos("workflows/bv-recepcao.json", amb)["Rota do titulo"], [e], {"Normalizar": [{"msg": {"confirmaTitulo": tit, "confirmaDigitado": False}}], "Upsert contato": [{"contato_id": 77}]})["rota"]
         self.assertEqual(rota("integracao"), "agente")  # o "Nao vou poder" em cima da hora vira turno do agente
-        self.assertEqual(rota("producao"), "consumir")  # chave desligada: como antes
+        self.assertEqual(rota("desligada"), "consumir")  # chave desligada: como antes
         self.assertEqual(rota("integracao", minutos=180), "consumir")  # a 3 h: a lista do bv-confirmacao, como antes
         self.assertEqual(rota("integracao", tit="sim"), "consumir")  # "Confirmo": como antes
         self.assertEqual(rota("integracao", recentes="1"), "consumir")  # o id ja respondeu (lista enviada): o titulo e o gemeo
@@ -96,8 +98,8 @@ class CodeNodes(unittest.TestCase):
         self.assertEqual(rodar(t["Desfecho"], [e], {})["enviar"], False)
         e = rodar(t["Escolher"], [{**row, "motivo": "cancelada_agente", "fila_id": fila}], {"Normalizar": [ent]})  # R2-M1: com a equipe, o caminho de sempre
         self.assertEqual((e["code"], bool(rodar(t["Desfecho"], [e], {})["texto"])), ("desatualizada", True))  # o "nao esta mais valendo" (contato simulado: so gravado)
-        p = nos("workflows/sub/bv-confirmacao.json", "producao")
-        self.assertEqual(rodar(p["Escolher"], [row], {"Normalizar": [ent]})["acao"], "claim")  # PROD: chave desligada
+        p = nos("workflows/sub/bv-confirmacao.json", "desligada")
+        self.assertEqual(rodar(p["Escolher"], [row], {"Normalizar": [ent]})["acao"], "claim")  # chave desligada: como antes
 
     def preparar(self, amb, falas, ctx, historico=(), sessao_nova=None):
         itens = [{"tipo": "texto", "conteudo": f, "recebida_em": "2026-12-21T16:00:00.000Z"} for f in falas]
@@ -114,7 +116,7 @@ class CodeNodes(unittest.TestCase):
         c = conf(60)
         o = self.preparar("integracao", ["Não vou poder"], c)
         self.assertEqual((o["desistiu"]["resto"], o["desistiu"]["lembrete"], o["lembrete_em_cima"]), ([], True, {"inicio": c["confirmacoes"][0]["inicio"]}))
-        for amb, ctx in (("integracao", conf(180)), ("producao", conf(60))):  # fora da janela, ou chave desligada: a confirmacao aberta segura, como antes
+        for amb, ctx in (("integracao", conf(180)), ("desligada", conf(60))):  # fora da janela, ou chave desligada: a confirmacao aberta segura, como antes
             o = self.preparar(amb, ["Não vou poder"], ctx)
             self.assertEqual((o["desistiu"], o["lembrete_em_cima"]), (None, None), amb)
         # o lembrete de 1 h, sem confirmacao aberta (a de 24 h ja respondida)

@@ -105,4 +105,4 @@ As provas vêm do código, nunca do modelo.
 
 ## Chave
 
-`graces.remarcar_mesma_hora`: `true` no TESTE e `false` em PROD. Desligada, tudo fica como antes.
+`graces.remarcar_mesma_hora`: `true` no TESTE; em PROD, ligada pelo owner em 22/12, depois da medição (R135–R137, 18 de 18). Desligada, tudo fica como antes.
