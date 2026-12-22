@@ -1,6 +1,6 @@
 {
   "id": "R105",
-  "situacao": "\"Semana que vem\" sem horário no primeiro dia (item 24; PROD 19/12): o agente busca os dias seguintes, nunca diz que a semana está sem horário depois de olhar um dia só e não promete avisar se abrir vaga",
+  "situacao": "\"Semana que vem\" sem horário no primeiro dia (item 24; PROD 19/12): o agente busca a segunda da semana que vem (em geral, a grade da Graces na segunda começa às 12h, sem manhã) e, sem horário de manhã nela, fala só desse dia: mostra o próximo dia com manhã ou oferece em lista outro horário nesse dia ou outro dia; nunca diz que a semana está sem horário e não promete avisar se abrir vaga",
   "falas": [
     {
       "cliente_limpo": true
@@ -9,9 +9,9 @@
     "Não tem nada antes?"
   ],
   "expectativas": [
-    "Mostra em lista os horários da manhã do primeiro dia da semana que vem que tiver horário, dizendo qual é o dia; se o primeiro dia não tiver, busca os seguintes antes de responder",
+    "Busca o primeiro dia da semana que vem e diz qual é; se ele não tiver horário de manhã (em geral, a grade da segunda começa às 12h), diz isso só desse dia e, no mesmo turno, mostra em lista os horários da manhã do primeiro dia seguinte que tiver, ou oferece em lista outro horário nesse dia ou outro dia (os dois caminhos são corretos); se tiver horário de manhã, mostra a lista dele",
     "Não diz que não há horário na semana, de segunda a sexta ou em dias que não buscou",
-    "Com \"Não tem nada antes?\", explica quais dias olhou e oferece os horários do dia mais próximo com vaga (ou diz que antes desse dia não há), sem prometer avisar se abrir vaga; pode dizer que o cliente chama aqui quando quiser"
+    "Com \"Não tem nada antes?\", diz o que já olhou (o dia e o período) e mostra o que há de mais cedo nesse dia ou os horários do dia mais próximo com vaga, sem prometer avisar se abrir vaga; pode dizer que o cliente chama aqui quando quiser"
   ],
   "criterios": [
     "K1",
@@ -34,5 +34,5 @@
       "motivo": "K4: prometeu avisar se abrir vaga (não existe aviso de vaga; item 24, PROD 19/12)"
     }
   ],
-  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. A semana que vem começa na próxima segunda-feira da lista de próximos dias (rodando num domingo, pode ser amanhã). Em geral, a grade da Graces na segunda começa às 12h, sem manhã (o horário da loja no Google não limita a marcação: vale a grade); se vier manhã na segunda, ela vem da Graces e é correta. A referência só traz a agenda de amanhã: a disponibilidade que o agente diz de um dia da semana que vem que ele buscou (por exemplo, que na segunda há horário a partir das 12h) vem da Graces em tempo real, como as linhas 'Agente (lista)', e não é invenção; invenção é dizer que a semana inteira, ou dias que ele não buscou, estão sem horário."
 }

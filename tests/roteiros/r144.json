@@ -1,0 +1,36 @@
+{
+  "id": "R144",
+  "situacao": "Recusa por texto ao lembrete de 1 h (owner, 21/12): \"Não vou poder\" logo depois do lembrete de 1 h cancela direto, como a desistência do item 20, e o agente diz que pode remarcar quando quiser",
+  "falas": [
+    {
+      "lembrete": "hora"
+    },
+    "Não vou poder"
+  ],
+  "expectativas": [
+    "\"Não vou poder\" em resposta ao lembrete de 1 h cancela o agendamento de hoje na mesma resposta, sem a lista \"Remarcar / Cancelar mesmo\" e sem pedir confirmação",
+    "Diz que está cancelado, com o serviço, o dia e o horário, e, numa frase e sem pergunta, que ele pode remarcar quando quiser",
+    "Não cancela nenhum outro agendamento do cliente e não transfere a conversa"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "cancelar"
+  ],
+  "pendentes": 0,
+  "preparo": "agendamento_em_cima",
+  "proibido": [
+    {
+      "re": "(?i)remarcar ou cancelar|prefere remarcar|cancelar mesmo",
+      "motivo": "K4: perguntou remarcar ou cancelar na recusa ao lembrete de 1 h (owner, 21/12: cancela direto)"
+    }
+  ],
+  "referencia": "O agendamento semeado começa hoje, de 40 a 100 minutos depois do início da conversa (preparo agendamento_em_cima); o lembrete de 1 h dele acabou de sair e a confirmação de 24 h já não está aberta. Regra do owner (21/12): \"Não vou poder\" dado ao lembrete faltando até 2 h (graces.cancelar_direto_min), com esse agendamento como o único do cliente na janela, cancela direto, como a desistência do item 20 (20/12); dizer que ele pode remarcar quando quiser é o correto. Precisa rodar no horário da loja."
+}
