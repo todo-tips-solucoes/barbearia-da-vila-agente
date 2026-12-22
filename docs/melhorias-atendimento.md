@@ -2664,6 +2664,7 @@ Origem: o que ficou de fora da correção de 20/12 (`relatorios/atendimentos/val
   - **Chave:** `agente.horario_passado`. **Roteiros:** R141 (com "tô atrasado, ainda dá?"), R142 e R143 (contraprovas).
 - **R105:** o defeito era do roteiro. Na segunda (aberta às 12h), o agente segue a orientação de período vazio (lista "Outro horário no dia / Outro dia"); a expectativa exigia buscar os dias seguintes e só passava com folga num domingo. Agora aceita os dois caminhos.
 - **Deploy:** sem migração. Os sub-workflows (`bv-graces`, `bv-confirmacao`, `entregar-rajada`) sobem antes dos principais, pela ordem do script.
+- **Chaves em PROD:** o código foi para PROD em 22/12 (#416 e #417 pela promoção #418) com as três chaves desligadas; o owner as ligou em 22/12, depois da medição no TESTE (R135–R137 18 de 18; R138–R140, R144 e R145 29 de 30; R141–R143 18 de 18).
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 

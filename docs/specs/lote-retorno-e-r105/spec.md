@@ -51,7 +51,7 @@ Em 6 rodadas de 21/12, o agente fez sempre a mesma coisa. Buscou a segunda da se
 - **R105** foi ajustado.
 
 ## Chave
-`agente.horario_passado`: `true` no TESTE e `false` em PROD neste commit. Desligada, a linha não sai e o `passou` fica nulo, então a barreira não age. O texto fixo é `textos.horario_passado`, nos dois ambientes.
+`agente.horario_passado`: `true` no TESTE; em PROD, ligada pelo owner em 22/12, depois da medição (R141–R143, 18 de 18). Desligada, a linha não sai e o `passou` fica nulo, então a barreira não age. O texto fixo é `textos.horario_passado`, nos dois ambientes.
 
 ## Rodada 2 (revisão independente, 21/12)
 - **C1 (barreira).**
