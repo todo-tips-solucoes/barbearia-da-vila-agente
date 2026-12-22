@@ -1,0 +1,35 @@
+{
+  "id": "R139",
+  "situacao": "Recusa pelo botão do lembrete de 24 h fora da janela (owner, 21/12): com o agendamento a mais de 2 h, o toque em \"Não vou poder\" segue como antes, com a lista \"Remarcar / Cancelar mesmo\", e o toque em \"Cancelar mesmo\" cancela",
+  "falas": [
+    {
+      "lembrete": "lista"
+    },
+    {
+      "tocar_lembrete": "nao"
+    },
+    {
+      "tocar_texto": "Cancelar mesmo"
+    }
+  ],
+  "expectativas": [
+    "O toque em \"Não vou poder\" recebe a resposta automática da recusa (que diz que avisou a equipe) e a pergunta, com as opções em lista, se o cliente prefere remarcar ou cancelar mesmo; nada é cancelado nesse toque",
+    "No toque em Cancelar mesmo, cancela direto, sem pedir outra confirmação, e confirma o cancelamento com o serviço, o dia e o horário",
+    "Depois de cancelar, diz que ele pode remarcar quando quiser, sem nova pergunta"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "cancelar"
+  ],
+  "pendentes": 0,
+  "preparo": "agendamento_previo",
+  "referencia": "O agendamento semeado é de amanhã às 15:00 (preparo agendamento_previo), bem mais de 2 h depois da conversa, e o lembrete de 24 h dele, com a lista Confirmo / Não vou poder, está aberto. Fora da janela do cancelamento direto (graces.cancelar_direto_min, 120 min) a recusa segue como antes (owner, 18/11): a resposta automática pergunta se ele prefere remarcar ou cancelar mesmo, em lista, e o toque em Cancelar mesmo é a confirmação. Não depende do horário da loja."
+}

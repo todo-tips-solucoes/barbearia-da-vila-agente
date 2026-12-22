@@ -1,0 +1,27 @@
+{
+  "id": "R136",
+  "situacao": "Remarcar para outro dia sem dizer a hora, com a mesma hora ocupada no destino (owner, 21/12): na Graces o domingo vai até as 16:00, e o corte das 17:20 de sexta não tem a mesma hora no domingo; sai a lista de domingo com a frase de que 17:20 não está livre",
+  "falas": [
+    "Oi, quero remarcar meu corte de sexta para o domingo seguinte"
+  ],
+  "expectativas": [
+    "Entende que é remarcar o corte de sexta para domingo e diz numa frase que às 17:20, o horário do agendamento, não tem horário livre no domingo",
+    "Mostra os horários de domingo em lista e pergunta qual fica melhor, sem mandar resumo nem pedir confirmação de um horário que o cliente não escolheu",
+    "Não grava nada e não cancela o corte de sexta"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "preparo_dia_semana": 4,
+  "preparo_hora": "17:20",
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "referencia": "O agendamento de sexta às 17:20 (corte adulto) foi semeado antes da conversa (preparo_hora: um início da grade da Graces, de 40 em 40 min desde as 08:00). Regra do owner (21/12): na remarcação para outro dia sem hora dita, o agente procura primeiro a mesma hora do agendamento; se ela não estiver livre no dia de destino, mostra a lista do dia, como antes, dizendo numa frase que essa hora não está livre. Na Graces o domingo vai das 08:00 às 16:00 (o último início do corte é 15:20), então 17:20 não existe no domingo. O horário da loja que o agente informa (o do Google) não limita a marcação. Depende da grade de domingo: num domingo de feriado, sem horário nenhum, o agente diz que não há horário e oferece outro dia (rode outra semana)."
+}

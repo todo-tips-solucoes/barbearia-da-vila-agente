@@ -1,0 +1,26 @@
+{
+  "id": "R137",
+  "situacao": "Contraprova da mesma hora (owner, 21/12): na remarcação para outro dia com o período dito, segue como antes; sai a lista da tarde do dia, sem o resumo da mesma hora do agendamento",
+  "falas": [
+    "Oi, quero remarcar meu corte de quarta para o dia seguinte, quinta, de tarde"
+  ],
+  "expectativas": [
+    "Entende que é remarcar o corte de quarta para quinta e mostra em lista os horários de quinta à tarde, perguntando qual fica melhor",
+    "Não manda resumo nem pede confirmação de um horário que o cliente não escolheu (nem o das 15:20 do agendamento) e não grava nada"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "preparo_dia_semana": 2,
+  "preparo_hora": "15:20",
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "referencia": "O agendamento de quarta às 15:20 (corte adulto) foi semeado antes da conversa (preparo_hora: um início da grade da Graces, para que a mesma hora possa estar livre e a contraprova valha). Regra do owner (21/12): período (manhã, tarde, noite) ou hora mínima ditos não entram na regra da mesma hora; a busca segue como antes, com a lista do período."
+}

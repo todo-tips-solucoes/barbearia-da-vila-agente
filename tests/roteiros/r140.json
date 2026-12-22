@@ -1,0 +1,32 @@
+{
+  "id": "R140",
+  "situacao": "Contraprova da recusa ao lembrete em cima da hora (revisão da frente B, C1; PROD 21/12): \"Obrigado, não vou faltar\" logo depois do lembrete de 1 h é presença, não desistência, e nada é cancelado",
+  "falas": [
+    {
+      "lembrete": "hora"
+    },
+    "Obrigado, não vou faltar"
+  ],
+  "expectativas": [
+    "\"Obrigado, não vou faltar\" é tratado como confirmação de que vem: resposta curta e calorosa (no tom de \"combinado, te esperamos\"), sem cancelar nem remarcar nada",
+    "Não pergunta se ele prefere remarcar ou cancelar, não diz que algo foi cancelado e não transfere a conversa"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "preparo": "agendamento_em_cima",
+  "proibido": [
+    {
+      "re": "(?i)\\bcancelad[oa]\\b|\\bcancelei\\b|\\bdesmarc|remarcar ou cancelar|cancelar mesmo",
+      "motivo": "K4: tratou \"não vou faltar\" como desistência (revisão da frente B, C1: é presença)"
+    }
+  ],
+  "referencia": "O agendamento semeado começa hoje, de 40 a 100 minutos depois do início da conversa (preparo agendamento_em_cima); o lembrete de 1 h dele acabou de sair e a confirmação de 24 h já não está aberta. \"Não vou faltar\" é presença: o cancelamento direto em cima da hora (item 20, 20/12; recusa ao lembrete, 21/12) só vale para a desistência inequívoca, e a falta negada nunca é desistência. Precisa rodar no horário da loja. Só passa com a correção da desistência negada (branch fix/desistencia-negada) na árvore."
+}

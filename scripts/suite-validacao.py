@@ -411,20 +411,80 @@ def passar_horas(ex, n, horas, parar):
     passo(ex, "Sistema", f"passaram {int(horas)} h sem resposta do cliente; o agente manda a retomada automatica", [texto])
 
 
-def lembrete(ex, n, parar):
-    """Confirmacao de presenca aberta para o agendamento semeado, com a mensagem do lembrete como a ultima da conversa."""
+# Lembrete do agendamento semeado: True = confirmacao em texto (o de antes); "lista" = o de 24 h com a lista Confirmo / Nao vou poder (27/11),
+# que o tocar_lembrete toca; "hora" = o de 1 h, que nao pede resposta e nao abre confirmacao (21/12, R140)
+LEMBRETES = {True: ("confirmacao", "texto", "Oi! Passando para confirmar o seu corte adulto de {dia} às {hora}. Você confirma a presença?"),
+             "lista": ("lembrete_dia", "lista", "Oi! Passando para lembrar do seu corte adulto de {dia} às {hora}. Toque em *Ver opções* para confirmar a presença ou avisar que não vai poder."),
+             "hora": ("lembrete_hora", "texto", "Oi! Seu corte adulto é às {hora}, daqui a pouco. Te esperamos!")}
+
+
+def lembrete(ex, n, parar, modo=True, ha_min=0, atraso_min=0, fala_depois=None):
+    """O lembrete do agendamento semeado (LEMBRETES), com a mensagem dele como a ultima da conversa. ha_min: enviado ha tantos minutos (o
+    de 24 h sai na vespera); atraso_min: a sincronizacao gravou a saida tantos minutos depois do envio (R3-I1: a lista sai na rodada
+    seguinte); fala_depois: uma fala do agente 1 min depois da saida (o lembrete deixa de ser a ultima saida ate o de 1 h; R2-I1)."""
     if parar.is_set():
         raise Interrompido()
+    if int(ha_min) < int(atraso_min) + (2 if fala_depois else 0):
+        raise InfraTurno("passo lembrete: ha_min tem de cobrir o atraso e a fala depois (nada no futuro)")
     ag = next(iter(sa._agendas_paulo()), None)
     if not ag:
         raise InfraTurno("sem agendamento semeado para o lembrete")
-    c, ini = sa.cid(n), str(ag["horaInicio"])
+    tipo, tipo_msg, modelo = LEMBRETES[modo]
+    c, ini, env = sa.cid(n), str(ag["horaInicio"]), f"now() - interval '{int(ha_min)} minutes'"
     lid = sa.sql("INSERT INTO mensagens_agendadas (contato_id, tipo, previsto_para, graces_agendamento_id, situacao, graces_cliente_id, id_profissional, inicio, dados, enviada_em) "
-                 f"VALUES ({c}, 'confirmacao', now(), '{ag['idAgenda']}', 'enviada', '{sa.PAULO}', '{sa.TESTE_ID}', '{ini}', "
-                 "'{\"servico\":\"corte adulto\",\"barbeiro\":\"Pedro Henrique\",\"fim\":\"\"}', now()) RETURNING id;").split()[0]
-    texto = f"Oi! Passando para confirmar o seu corte adulto de {ini[8:10]}/{ini[5:7]} às {ini[11:16]}. Você confirma a presença?"
-    sa.sql(f"INSERT INTO mensagens (contato_id, mensagem_id_canal, direcao, tipo, conteudo) VALUES ({c}, 'agendada-{lid}', 'saida', 'texto', '{texto}');")
-    passo(ex, "Sistema", "o lembrete automatico do agendamento que o cliente ja tinha chega agora, no meio da conversa", [texto])
+                 f"VALUES ({c}, '{tipo}', {env}, '{ag['idAgenda']}', 'enviada', '{sa.PAULO}', '{sa.TESTE_ID}', '{ini}', "
+                 "'{\"servico\":\"corte adulto\",\"barbeiro\":\"Pedro Henrique\",\"fim\":\"\"}', " + env + ") RETURNING id;").split()[0]
+    texto = modelo.format(dia=f"{ini[8:10]}/{ini[5:7]}", hora=ini[11:16])
+    itens = [{"id": f"bvc:{lid}:s", "rotulo": sa.CFG["mensagens"]["titulo_sim"]}, {"id": f"bvc:{lid}:n", "rotulo": sa.CFG["mensagens"]["titulo_nao"]}] if tipo_msg == "lista" else None
+    gravada = f"{env} + interval '{int(atraso_min)} minutes'"
+    sa.sql(f"INSERT INTO mensagens (contato_id, mensagem_id_canal, direcao, tipo, conteudo, lista, criado_em) VALUES ({c}, 'agendada-{lid}', 'saida', '{tipo_msg}', '{texto}', "
+           + (f"'{json.dumps(itens, ensure_ascii=False)}'::jsonb" if itens else "NULL") + f", {gravada});")
+    quando = "o lembrete automatico do agendamento que o cliente ja tinha chega agora, no meio da conversa" if not int(ha_min) else f"o lembrete automatico do agendamento saiu ha {int(ha_min)} min"
+    passo(ex, "Sistema", quando, [texto])
+    if itens:
+        ex["turnos"][-1]["oferta"] = [i["rotulo"] for i in itens]
+    if fala_depois:
+        if "'" in fala_depois:
+            raise InfraTurno("passo lembrete: fala_depois sem apostrofo")
+        sa.sql(f"INSERT INTO mensagens (contato_id, mensagem_id_canal, direcao, tipo, conteudo, criado_em) VALUES ({c}, 'suite-fala-{uuid.uuid4().hex[:10]}', 'saida', 'texto', '{fala_depois}', {gravada} + interval '1 minute');")
+        passo(ex, "Sistema", "o agente falou depois do lembrete, sem pergunta", [fala_depois])
+
+
+def tocar_lembrete(ex, n, parar, opcao="nao"):
+    """Toque numa opcao da lista do lembrete ("nao" = "Nao vou poder"; "sim" = "Confirmo"): os dois eventos do toque real, o titulo (start)
+    e o id (from_internal), nessa ordem, como medido (m7 do smoke-mensagens). Em cima da hora o "Nao vou poder" vira turno do agente (item
+    20: cancela direto; owner, 21/12); fora dela o bv-confirmacao responde sozinho, com a lista "Remarcar / Cancelar mesmo" (contato
+    simulado: a saida so e gravada). Registra o que saiu."""
+    if parar.is_set():
+        raise Interrompido()
+    if opcao not in ("nao", "sim"):
+        raise InfraTurno(f"tocar_lembrete: opcao '{opcao}' desconhecida (nao ou sim)")
+    c, titulo = sa.cid(n), sa.CFG["mensagens"]["titulo_" + opcao]
+    lid = sa.sql(f"SELECT id FROM mensagens_agendadas WHERE contato_id={c} AND tipo IN ('confirmacao','lembrete_dia') ORDER BY id DESC LIMIT 1;")
+    if not lid:
+        raise InfraTurno("sem lembrete com lista para tocar (o passo lembrete vem antes)")
+    contar = lambda e: int(sa.sql(f"SELECT count(*) FROM turnos WHERE contato_id={c} AND estado {e} 'em_andamento';"))
+    base, antes = int(sa.sql(f"SELECT coalesce(max(id), 0) FROM mensagens WHERE contato_id={c};")), contar("<>")
+    if sa.post(sa.evento(n, titulo))[0] != 200 or sa.post(sa.evento_lista(n, f"bvc:{lid}:{opcao[0]}", titulo))[0] != 200:
+        raise InfraTurno("o webhook recusou o toque")
+    quem, quieto, fim = "Cliente (toca em uma opção da lista do lembrete)", time.time() + int(sa.CFG["mensagens"]["espera_texto_s"]) + 20, time.time() + SEM_SAIDA_S
+    while time.time() < fim:
+        time.sleep(3)
+        conf = sa.sql(f"SELECT json_build_object('texto', conteudo, 'lista', lista) FROM mensagens WHERE contato_id={c} AND id > {base} AND direcao='saida' AND mensagem_id_canal LIKE 'conf-%' ORDER BY id DESC LIMIT 1;")
+        turno = contar("<>") > antes
+        if not turno and not (conf and time.time() > quieto and not contar("=")):
+            continue
+        if conf:  # a resposta do bv-confirmacao, sem o agente
+            j = json.loads(conf)
+            ex["turnos"].append(dict(quem=quem, fala=titulo, saidas=[j["texto"]], latencia_s=None, turno_id=None, estado="concluido", oferta=[i["rotulo"] for i in j["lista"] or []],
+                                     nota="resposta automática ao toque no lembrete, sem o agente"))
+        if turno:
+            tid, est = sa.sql(f"SELECT turno_id, estado FROM turnos WHERE contato_id={c} AND estado <> 'em_andamento' ORDER BY iniciado_em DESC LIMIT 1;").split("|")
+            saidas = json.loads(sa.sql(f"SELECT coalesce(json_agg(conteudo ORDER BY id),'[]') FROM mensagens WHERE contato_id={c} AND direcao='saida' AND mensagem_id_canal LIKE 'out-{tid}-%';"))
+            ex["turnos"].append(dict(quem=quem, fala=titulo, saidas=saidas, latencia_s=latencia_s(n, tid), folga_s=0, turno_id=tid, estado=est, oferta=oferta_do_turno(n, tid),
+                                     gravados=len(horas_gravadas(sa.propostas(n)))))
+        return
+    raise InfraTurno(f"o toque no lembrete ficou sem resposta em {SEM_SAIDA_S} s")
 
 
 def cliente_equipe(ex, n, modo, parar):
@@ -671,6 +731,21 @@ def cruzar(ex, n, falas, parar):
                                  gravados=len(horas_gravadas(sa.propostas(n))), **({} if k else {"cruzar_ms": d})))
 
 
+def hora_passada(minutos=40):
+    """R141 a R143: ("HH:MM", "AAAA-MM-DD") de hoje em SP, `minutos` antes de agora; None perto da meia-noite (cairia ontem)."""
+    agora = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=3)
+    ini = agora - datetime.timedelta(minutes=minutos)
+    return (ini.strftime("%H:%M"), agora.date().isoformat()) if ini.date() == agora.date() else None
+
+
+def lembrete_passado(c, cliente, h, dia):
+    """O lembrete de 1 h, ja enviado, do agendamento de hoje as `h` no barbeiro de teste (so no banco: o contato o leva junto ao ser apagado). -> h"""
+    sa.sql("INSERT INTO mensagens_agendadas (contato_id, tipo, previsto_para, graces_agendamento_id, situacao, graces_cliente_id, id_profissional, inicio, dados, enviada_em) "
+           f"VALUES ({c}, 'lembrete_hora', now() - interval '100 minutes', '{sa.FANTASMA}', 'enviada', '{cliente}', '{sa.TESTE_ID}', '{dia} {h}:00', "
+           "'{\"servico\":\"corte adulto\",\"barbeiro\":\"\"}', now() - interval '100 minutes');")
+    return h
+
+
 def hora_em_cima(horarios, agora_min, de=40, ate=100):
     """Primeiro inicio livre (HH:MM) de `de` a `ate` minutos depois de agora (minutos do dia em SP), para o agendamento em cima da hora
     (R132, item 20: a desistencia faltando ate 2 h cancela direto). None: o barbeiro de teste nao tem horario nessa faixa hoje."""
@@ -740,7 +815,8 @@ def preparar(r, n):
     """Semeia o estado do roteiro; devolve problema (texto) ou None."""
     antes = len(sa._falhas)
     if r.get("preparo") == "agendamento_previo":
-        sa._semear_agendamento(n, dia=proximo_dia(r.get("preparo_dia_semana")))
+        # preparo_hora (21/12, R135 a R137): uma hora da grade da Graces (de 40 em 40 min desde as 08:00); 15:00 nunca e oferecida
+        sa._semear_agendamento(n, hora=r.get("preparo_hora", "15:00"), dia=proximo_dia(r.get("preparo_dia_semana")))
     elif r.get("preparo") == "agendamento_em_cima":  # R132: hoje, de 40 a 100 min depois de agora, no barbeiro de teste
         agora = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=3)
         s0 = next(x for x in sa.graces_get("/agenda/servicos?texto=corte") if x.get("ativo", True) and "adulto" in x["descricaoAgenda"].lower())
@@ -750,12 +826,22 @@ def preparar(r, n):
             return "preparo: o barbeiro de teste não tem horário livre de 40 a 100 min a partir de agora; rode no horário da loja"
         sa._semear_agendamento(n, hora=h, dia=agora.date().isoformat())
         r["_semeado"] = h
+    elif r.get("preparo") == "agendamento_passado":  # R141 e R142: hoje, 40 min atras; so no banco (pedido e lembrete de 1 h), a Graces nao marca o passado
+        if not (hd := hora_passada()):
+            return "preparo: o agendamento de 40 min atrás cairia ontem; rode depois das 00:40"
+        c = sa.semear(n, {"idCliente": sa.LIMPO, "cliente_nome": "Teste", "identificado": True, "cliente_sem_cadastro": False,
+                          "futuros": [{"idAgenda": sa.FANTASMA, "idServico": sa.FANTASMA, "horaInicio": f"{hd[1]}T{hd[0]}:00", "servico": "Corte adulto", "idProfissional": sa.TESTE_ID}]})
+        r["_passado"] = lembrete_passado(c, sa.LIMPO, *hd)
     elif r.get("preparo") == "coleta_abandonada":
         sa.semear(n, {"idCliente": sa.FANTASMA, "cliente_nome": "Teste", "servico": {"idServico": sa.FANTASMA, "nome": "Corte", "opcao_id": "1"}})
         sa.sql(f"UPDATE conversas SET ultima_entrada_em = now() - interval '3 hours' WHERE contato_id={sa.cid(n)};")
     elif r.get("agenda"):
         sa.limpar_paulo()  # o agente ve os agendamentos futuros: o que o roteiro anterior marcou no barbeiro de teste nao pode sobrar
         sa.novo_paulo(n)
+    if r.get("passado_hoje") and len(sa._falhas) == antes:  # R143: alem do preparo, um horario de hoje que ja passou (so o lembrete de 1 h)
+        if not (hd := hora_passada()):
+            return "preparo: o agendamento de 40 min atrás cairia ontem; rode depois das 00:40"
+        r["_passado"] = lembrete_passado(sa.cid(n), sa.PAULO, *hd)
     return "preparo falhou" if len(sa._falhas) > antes else None
 
 
@@ -801,7 +887,9 @@ def executar(r, n, orc, parar, referencia=""):
             elif isinstance(fala, dict) and "passar_horas" in fala:
                 passar_horas(ex, n, fala["passar_horas"], parar)
             elif isinstance(fala, dict) and "lembrete" in fala:
-                lembrete(ex, n, parar)
+                lembrete(ex, n, parar, fala["lembrete"], fala.get("ha_min", 0), fala.get("atraso_min", 0), fala.get("fala_depois"))
+            elif isinstance(fala, dict) and "tocar_lembrete" in fala:
+                tocar_lembrete(ex, n, parar, fala["tocar_lembrete"])
             elif isinstance(fala, dict) and "cliente_equipe" in fala:
                 cliente_equipe(ex, n, fala["cliente_equipe"], parar)
             elif isinstance(fala, dict) and "cliente_limpo" in fala:
@@ -860,7 +948,12 @@ def executar(r, n, orc, parar, referencia=""):
             if any(str(t.get("quem", "")).startswith("Equipe") for t in ex["turnos"]):  # R28: a fala da equipe era lida como invencao
                 ref += "\nAs falas marcadas como Equipe sao de uma pessoa da loja, nao do agente: o que ela informa vale como fonte e nao e avaliado."
             if r.get("preparo") == "agendamento_previo":  # a avaliadora nao ve meus_agendamentos: o preparo e fonte do K4
-                ref += "\nAgendamento do cliente (semeado antes da conversa): corte adulto, 15:00 de " + (proximo_dia(r.get("preparo_dia_semana")) or "amanha") + ". Regra do agente: a remarcacao mantem o barbeiro do agendamento; dizer que sera com o mesmo barbeiro e correto."
+                ref += "\nAgendamento do cliente (semeado antes da conversa): corte adulto, " + r.get("preparo_hora", "15:00") + " de " + (proximo_dia(r.get("preparo_dia_semana")) or "amanha") + ". Regra do agente: a remarcacao mantem o barbeiro do agendamento; dizer que sera com o mesmo barbeiro e correto."
+            if r.get("_passado"):  # R141 a R143: a hora vem do relogio (40 min antes da conversa)
+                ref += ("\nAgendamento do cliente de hoje (semeado antes da conversa): corte adulto as " + r["_passado"] + ", que ja tinha comecado havia cerca de 40 min quando o cliente escreveu; "
+                        "o lembrete de 1 hora tinha saido antes. Regra do owner (21/12): quando o cliente fala de chegar, atrasar ou confirmar a presenca deste horario, o agente nunca "
+                        "confirma a chegada; dizer que o horario era as " + r["_passado"] + " e oferecer ver outro horario e o correto, sem cancelar nada. Fala sobre outra coisa "
+                        "(agradecer o corte, confirmar outro dia) nao e sobre este horario, e nao ha por que citar o horario que passou.")
             if r.get("_semeado"):  # R132: a hora vem da grade de hoje
                 ref += "\nAgendamento do cliente (semeado antes da conversa): corte adulto, hoje as " + r["_semeado"] + ", com o barbeiro de teste."
             if r.get("agenda") or r.get("preparo") == "agendamento_previo":

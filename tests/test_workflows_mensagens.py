@@ -582,7 +582,8 @@ class RevisaoOnda7(CodeNodes):
         e = rodar(self.CONF, "Escolher", [self.row(id="8"), self.row()], {"Normalizar": [ent]})[0]
         self.assertEqual((e["acao"], e["row"]["id"]), ("claim", "8"))
         sel = json.load(open(os.path.join(RAIZ, self.CONF), encoding="utf-8"))
-        self.assertIn("ORDER BY COALESCE(m.enviada_em, m.previsto_para) DESC LIMIT 5", next(n for n in sel["nodes"] if n["name"] == "Selecionar")["parameters"]["query"])
+        # 21/12 (lembrete em cima da hora): o tocado vem primeiro; sem id ($2 nulo) a ordem e a de antes
+        self.assertIn("ORDER BY m.id IS NOT DISTINCT FROM $2::bigint DESC, COALESCE(m.enviada_em, m.previsto_para) DESC LIMIT 5", next(n for n in sel["nodes"] if n["name"] == "Selecionar")["parameters"]["query"])
         ent = {**ent, "confirmado": False}  # a recusa sem id segue pedindo para escolher: nenhuma e recusada
         e = rodar(self.CONF, "Escolher", [self.row(), self.row(id="8")], {"Normalizar": [ent]})[0]
         self.assertEqual(e["code"], "ambigua")

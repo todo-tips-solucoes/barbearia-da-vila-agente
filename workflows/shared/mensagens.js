@@ -596,11 +596,18 @@ function bvMConfEscolher(rows, ent, cfg) {
     row = ativas[0];
   }
   if (cfg.testeId && row.id_profissional !== cfg.testeId) return { acao: 'fim', code: 'fora_do_teste', row };
+  // Toque em "Nao vou poder" em cima da hora (owner, 21/12): o titulo do mesmo toque vai ao agente (bvMTituloRota, a mesma regra com as
+  // mesmas colunas), que cancela direto; o id nao reivindica nem manda a lista. Titulo e agente reivindicam como sempre. Id atrasado, com
+  // o horario ja cancelado pelo agente (cancelada_agente) e ainda em cima da hora: calado, sem o "nao esta mais valendo" (revisao M2). Com
+  // a conversa na equipe, o caminho de sempre (R2-M1: o titulo cairia no agente calado e o toque ficaria sem resposta).
+  const emCima = ent.origem === 'id' && !ent.confirmado && !!cfg.emCima && !!cfg.emCima.ligada;
+  if (emCima && row.motivo === 'cancelada_agente' && !bvMNaEquipe(row, cfg.emCima.filaHumana) && bvMEmCima(row.inicio, cfg.agoraMs, cfg.emCima.min)) return { acao: 'fim', code: 'ao_agente', row };
   // Envio `incerto` (16/12: HTTP 0, mas a lista chegou e o "Confirmo" ouviu "nao esta mais valendo"): so o toque com id prova a
   // entrega, porque o id bvc:<id> so existe na lista enviada; o titulo e o sim digitado podem responder a outra mensagem.
   const incerta = !!ent.mensagem_id && row.situacao === 'falhou' && row.motivo === 'incerto';
   if (!(incerta || (row.situacao === 'enviada' && !row.motivo)) || !row.futuro) return { acao: 'fim', code: 'desatualizada', row };
   if (row.resposta) return { acao: 'fim', code: 'repetida', row };
+  if (emCima && bvMRecusaAoAgente(ativas, cfg.agoraMs, cfg.emCima, row) && String(ativas[0].id) === String(row.id)) return { acao: 'fim', code: 'ao_agente', row };
   return { acao: 'claim', row };
 }
 
@@ -651,11 +658,14 @@ const bvMConfReq = (idAgenda, row, confirmado) => ({ idAgenda, confirmado, ...(r
 // pendente e com o lembrete como a ultima coisa dita pela barbearia (lembrete_ultimo): no meio de uma conversa o "sim" responde a
 // ultima pergunta do agente. O digitado nao entra pelo atalho `recentes`; desde 27/11 (lembrete em lista) ele vale tambem com a lista
 // do lembrete como ultima saida (ultima_lista so e verdadeiro para `agendada-%`: a lista de remarcar/cancelar nao conta).
+// ao_agente (bvMRecusaAoAgente, calculado no no): o "Nao vou poder" em cima da hora vira turno do agente, que cancela direto (item 20);
+// o id do mesmo toque nao reivindica (bvMConfEscolher). Depois do `recentes`: se o id ja respondeu, a lista saiu e o titulo e o gemeo.
 function bvMTituloRota(e) {
   const v = (x) => x === true || x === 'true';
   const dig = !!e && v(e.digitado);
   const aberta = Number(e && e.abertas) > 0 && !(Number(e.propostas) > 0);
   if (!dig && Number(e && e.recentes) > 0) return 'consumir';
+  if (!dig && v(e && e.ao_agente)) return 'agente';
   // sim digitado: vale com o lembrete como a ultima coisa dita pela barbearia, seja o de texto (lembrete_ultimo) ou a lista (27/11)
   if (aberta && ((!dig && v(e.ultima_lista)) || (v(e.sim) && (v(e.lembrete_ultimo) || v(e.ultima_lista))))) return 'consumir';
   return 'agente';
@@ -669,6 +679,50 @@ function bvMRecusa(pedido, agoraMs, janelaMin) {
   const r = pedido && pedido.confirmacao_recusada;
   const em = r ? Date.parse(r.em) : NaN;
   return Number.isFinite(em) && agoraMs - em >= 0 && agoraMs - em <= janelaMin * 60000 ? r : null;
+}
+// Recusa ao lembrete em cima da hora (owner, 21/12): a resposta de que nao vai, dada ao lembrete de 24 h (toque ou texto) ou ao de 1 h
+// faltando ate graces.cancelar_direto_min (`min`) para o horario, segue o item 20 (cancela direto). Uma regra de tempo para a rota do
+// toque (bv-recepcao), o claim do toque (bv-confirmacao) e o Preparar: comeca de 1 min a `min` minutos depois de agora (no ultimo minuto
+// o Ler contexto ja pode nao ver a confirmacao como futura, e o toque cairia no agente sem a linha; revisao M4). A do item 20, sobre os
+// futuros, e a bvEmCima (shared/agente.js), que a rota e o claim nao incluem.
+function bvMEmCima(inicio, agoraMs, min) {
+  const n = bvMParseLocal(inicio); // sem inicio valido (linha antiga, consulta com erro): nunca em cima (e o Intl nao aceita data invalida)
+  const t = Number.isFinite(n) ? bvMLocalParaInstante(n) - agoraMs : NaN;
+  return Number(min) > 0 && t > 60000 && t <= Number(min) * 60000;
+}
+// O lembrete a que a recusa responde: a unica confirmacao aberta ou, sem nenhuma, o lembrete de 1 h (lembrete_hora); so em cima da hora.
+// Duas abertas, ou a aberta e o lembrete de 1 h de horarios diferentes: nao da para saber de qual ele fala (revisao R3-M2: a rota e o
+// claim chamam esta mesma funcao com o mesmo lembrete_hora, do mesmo SQL do Ler contexto). Com o de 24 h sem resposta e o de 1 h do mesmo
+// horario, o de 1 h tambem e "o lembrete": o lembrete_ms (SQL) ja e o envio mais recente dos dois (revisao R2-I1). -> o lembrete, ou null
+function bvMLembreteEmCima(confirmacoes, lembreteHora, agoraMs, min) {
+  const cs = Array.isArray(confirmacoes) ? confirmacoes : [], c = cs[0], lh = lembreteHora && lembreteHora.inicio ? lembreteHora : null;
+  if (cs.length > 1 || (c && lh && String(lh.inicio) !== String(c.inicio))) return null;
+  const l = c || lh;
+  return l && bvMEmCima(l.inicio, agoraMs, min) ? l : null;
+}
+// O lembrete e a ultima saida da barbearia (revisao I2; a regra do lembrete_ultimo e do ultima_lista da recepcao): nada saiu depois do
+// envio dele, nem do agente nem da equipe. Senao a recusa curta responde a outra coisa ("não dá" a uma lista de horarios sem "?").
+// lembrete_ms: o envio mais recente dos lembretes desse horario, contando a gravacao da saida agendada-<id> (revisao R3-I1: a
+// sincronizacao grava a lista um minuto ou mais depois do enviada_em). ultimaMs: a ultima saida gravada (ultima_saida_ms). Os dois vem
+// do mesmo SQL na rota, no claim e no Ler contexto, entao a rota e o Preparar decidem igual (R3-M2), tambem em sessao nova. 60 s de
+// folga. Sem o envio, nao vale; sem saida gravada (o de 1 h sai pelo Chat Master e nao entra em mensagens), vale.
+const bvMLembreteUltimo = (l, ultimaMs) => { const e = Number(l && l.lembrete_ms); return Number.isFinite(e) && e > 0 && !(Number(ultimaMs) > e + 60000); };
+// Agendamento do barbeiro que so a equipe agenda, pelo id (graces.barbeiros_humanos): a recusa nao remarca aqui e o toque nao vai ao agente
+const bvMHumano = (id, humanos) => (Array.isArray(humanos) ? humanos : []).some((h) => h && h.id && h.id === String(id || ''));
+// A conversa esta com a equipe: transferencia aberta, ou o contato na fila humana (o chamado assumido, ou a fala recente da equipe, P9,
+// que o Upsert contato segura). ctx: { handoff_aberto, fila_id }, as colunas do Confirmacao aberta? e do Selecionar; booleano do Postgres
+const bvMNaEquipe = (ctx, filaHumana) => { const v = (x) => x === true || x === 'true' || x === 't'; return !ctx || v(ctx.handoff_aberto) || Number(ctx.fila_id) === Number(filaHumana); };
+// O toque em "Nao vou poder" vai ao agente so quando ele vai poder cancelar direto (revisao I1): chave ligada, a confirmacao aberta e a
+// unica e esta em cima da hora, o lembrete desse horario (o de 24 h ou o de 1 h, lembrete_ms) e a ultima saida da barbearia
+// (bvMLembreteUltimo, a regra do Preparar, sobre ultima_saida_ms; R2-I1) e a conversa nao esta com a equipe (bvMNaEquipe). Fora disso,
+// o bv-confirmacao responde como sempre (a recusa na Graces e a lista). Tambem fica com ele o barbeiro que so a equipe agenda e, no TESTE,
+// o que nao e o de teste (fora_do_teste). abertas: [{ inicio, id_profissional, lembrete_ms }] (uma so: o toque e numa confirmacao);
+// cfg: { ligada, min, humanos, testeId, filaHumana } (bvMCfgEmCima, shared/config.js); ctx: { ultima_saida_ms, handoff_aberto, fila_id,
+// lembrete_hora }, as mesmas colunas no Confirmacao aberta? (rota) e no Selecionar (claim). O lembrete e o do Preparar (bvMLembreteEmCima
+// com o lembrete_hora): a rota e o Preparar dao a mesma decisao com os mesmos fatos (revisao R3-M2).
+function bvMRecusaAoAgente(abertas, agoraMs, cfg, ctx) {
+  const a = cfg && cfg.ligada && Array.isArray(abertas) && abertas.length === 1 && !bvMNaEquipe(ctx, cfg.filaHumana) ? bvMLembreteEmCima(abertas, ctx.lembrete_hora, agoraMs, cfg.min) : null;
+  return !!a && bvMLembreteUltimo(a, ctx.ultima_saida_ms) && !bvMHumano(a.id_profissional, cfg.humanos) && (!cfg.testeId || String(a.id_profissional) === cfg.testeId);
 }
 // Linhas do prompt do agente sobre confirmacoes (independem de sessao nova: a confirmacao chega quando o cliente nao fala ha dias).
 // neutro = bvNeutralizar. semConversa: turno sem historico. humanos: graces.barbeiros_humanos (a recusa de agendamento deles nao remarca aqui).
@@ -692,7 +746,7 @@ function bvMPromptConfirmacoes(ctx, agoraMs, janelaMin, neutro, semConversa, hum
   if (r && r.inicio) s += '\nO cliente respondeu que não vai poder comparecer ao agendamento de ' + neutro(r.servico || 'horário') + ' de ' + bvMDia(r.inicio) + ' às ' + String(r.inicio).slice(11, 16)
     + ' (dado; nas ferramentas ele é o id_opcao_agendamento rec), e a decisão "remarcar ou cancelar?" já foi enviada a ele em lista: não a repita e não pergunte qual agendamento: é esse.'
     // revisao da onda 2 (16/12): agendamento do barbeiro que so a equipe agenda nao e remarcado aqui; o "Remarcar" e a fala curta ja transferem no fluxo
-    + ((Array.isArray(humanos) ? humanos : []).some((h) => h && h.id && h.id === String(r.idProfissional || ''))
+    + (bvMHumano(r.idProfissional, humanos)
       ? ' Remarcar: esse agendamento só a equipe remarca; não pergunte o dia nem busque horário: chame transferir_atendimento com o motivo barbeiro_equipe.'
       : ' Remarcar: pergunte o dia e o horário que ele prefere e chame horarios_livres só com a data (e a hora ou o período, se ele disse): a busca já sai como remarcação desse agendamento, com o mesmo barbeiro; escolhido o horário, chame reagendar só com id_opcao_horario.')
     + ' Cancelar mesmo: com confirmação pendente de cancelamento no contexto, chame cancelar só com o proposta_id; sem ela, chame cancelar com id_opcao_agendamento rec e peça só a confirmação.'
@@ -833,4 +887,4 @@ function bvMReenvioNota(rows) {
     + x.partes.sort((a, b) => a.n - b.n).map((p) => '- ' + p.texto).join('\n') }));
 }
 
-if (typeof module !== 'undefined') module.exports = { bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMParadoDaEquipe, bvMRodadaParados, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMLojaAberta, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };
+if (typeof module !== 'undefined') module.exports = { bvMEmCima, bvMLembreteEmCima, bvMLembreteUltimo, bvMHumano, bvMNaEquipe, bvMRecusaAoAgente, bvMToqueSistema, bvMParseLocal, bvMSucesso, bvMOcorrencia, bvMOcorrenciaOuInicio, bvMRecusa, bvMAvisoEquipe, bvMContatoNome, bvMSimDigitado, bvMComServico, bvMListaDe, bvMSoAgradeceu, bvMRetomaFila, bvMParadoDaEquipe, bvMRodadaParados, bvMConvite, bvMPediuParar, bvMContextoConvite, bvMServicos, bvMSeguidora, bvMRetomada, bvMNomeProprio, bvMSincPlano, bvMSincResultado, bvMLocal, bvMLojaAberta, bvMProgramar, bvMLista, bvMListaDecisao, bvMDecisaoCancelar, bvMTexto, bvMResultadoEnvio, bvMReconhecer, bvMReconciliar, bvMLocalParaInstante, bvMDia, bvMTemplate, bvMTextoDe, bvMDecidir, bvMConfNormalizar, bvMConfEscolher, bvMConfAvaliar, bvMConfTexto, bvMAgendaDe, bvMConfConferir, bvMConfReq, bvMTituloRota, bvMPromptConfirmacoes, bvMDig, bvMSemDdi, bvMCom9, bvMCelular, bvMReenvio, bvMReenvioNota };

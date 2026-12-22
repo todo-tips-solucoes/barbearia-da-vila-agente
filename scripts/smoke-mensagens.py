@@ -97,11 +97,7 @@ def status_graces_em(ag, alvo, limite_s=20, passo=4):
         time.sleep(passo)
 
 
-def evento_lista(n, rowid, titulo="Confirmo"):
-    b = json.load(open(os.path.join(RAIZ, "tests", "fixtures", "chatmaster", "evento-25.json"), encoding="utf-8"))["body"]
-    dj = {"rawData": {"event": {"Message": {"listResponseMessage": {"title": titulo, "listType": 1, "singleSelectReply": {"selectedRowID": rowid}, "contextInfo": {"stanzaID": "SMOKE"}}}}}}
-    b.update(acao="from_internal", fromMe=False, sender=sa.tel(n), token_origin=sa.TOKEN, mensagem={"body": titulo, "dataJson": json.dumps(dj)})
-    return b
+evento_lista = sa.evento_lista  # o id do toque na lista (from_internal); mora no smoke-agente, que a suite tambem usa (R138)
 
 
 def confirmacao_aberta(n, **o):

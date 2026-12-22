@@ -625,8 +625,17 @@ const BVG_PEDE_MARCAR = /remarc|(?:^|[^a-z])(?:marc(?:a|ar|o)|marque|agend(?:a|a
 // cortesia, motivo, "hoje" e palavra de ligacao (BVG_BRANCA), ou o servico e o barbeiro do proprio agendamento (bvDesistiuDe). Qualquer
 // outra palavra ("empurra", "pra frente", "me vê", "umas oito", "o Pedro pode ir"), pergunta ou cancelamento negado: a lista "Remarcar /
 // Cancelar mesmo" de sempre. Na duvida, a lista: a palavra a mais custa um toque; o cancelamento errado custa o horario.
-const BVG_DESISTE = /(?:^|[^a-z])(?:(?:nao|n|nem)\s+(?:vou|vo|irei|consigo|conseguirei|posso|poderei|da|vai\s+dar)\s+(?:mais\s+)?(?:conseguir\s+|poder\s+)?(?:(?:pra|para)\s+)?(?:ir|comparecer|vir)(?:$|[^a-z])|nao\s+(?:vou\s+mais(?:\s+precisar)?|quero\s+mais)(?:$|[^a-z])|(?:vou|vo|irei)\s+(?:ter\s+que\s+)?faltar(?=\s*(?:$|[^a-z\s]|hoje|hj|ai|no\s+corte|ao\s+corte))|desist(?:i|o|ir|indo)(?![a-z]))/;
+const BVG_NAO_VOU = String.raw`(?:nao|n|nem)\s+(?:vou|vo|irei|consigo|conseguirei|posso|poderei|da|vai\s+dar)`; // o "nao vou / nao posso" das duas abaixo
+const BVG_DESISTE = new RegExp(String.raw`(?:^|[^a-z])(?:${BVG_NAO_VOU}\s+(?:mais\s+)?(?:conseguir\s+|poder\s+)?(?:(?:pra|para)\s+)?(?:ir|comparecer|vir)(?:$|[^a-z])|nao\s+(?:vou\s+mais(?:\s+precisar)?|quero\s+mais)(?:$|[^a-z])|(?:vou|vo|irei)\s+(?:ter\s+que\s+)?faltar(?=\s*(?:$|[^a-z\s]|hoje|hj|ai|no\s+corte|ao\s+corte))|desist(?:i|o|ir|indo)(?![a-z]))`);
 const BVG_DESISTE_G = new RegExp(BVG_DESISTE.source, 'g');
+// "nao vou faltar", "nao desisti", "nunca vou desistir": a falta ou a desistencia negada e presenca, nunca desistencia (revisao de
+// 21/12, lote B C1: "obrigado, nao vou faltar" ao lembrete de 1 h cancelava o horario)
+const BVG_DESISTE_NEGADA = /(?:^|[^a-z])(?:nao|n|nem|nunca|jamais)\s+(?:(?:vou|vo|irei)\s+)?(?:ter\s+que\s+)?(?:faltar|desist)/;
+// Recusa curta de presenca ("Não vou poder", o titulo do toque no lembrete; "não vou conseguir", "não posso"): so vale com o lembrete em
+// cima da hora (owner, 21/12; bvMLembreteEmCima), porque sem ele "não vou poder" responde a outra pergunta (o horario oferecido, p. ex.).
+// Nunca antes de faltar ou desistir, nem com poder ou conseguir no meio: "não vou (poder) faltar" e "não vou (poder) desistir" sao
+// presenca (revisao C1; a falta negada sem o modal e a BVG_DESISTE_NEGADA, da correcao da desistencia negada)
+const BVG_RECUSA_G = new RegExp(String.raw`(?:^|[^a-z])${BVG_NAO_VOU}(?!\s+(?:mais\s+)?(?:(?:conseguir|poder)\s+)?(?:ter\s+que\s+)?(?:faltar|desist))(?:\s+(?:mais\s+)?(?:conseguir|poder))?(?=$|[^a-z])`, 'g');
 const BVG_ORDEM_CANC = new RegExp(`(?:^|[^a-z])(?:(?:pode|podem|quero|preciso|vou\\s+precisar|tenho\\s+que|vou\\s+ter\\s+que)\\s+)?${BVG_RAD_CANC}[a-z]*(?:\\s+(?:[oa]\\s+)?(?:meu|minha|ess[ea]|est[ea])?\\s*(?:horario|agendamento|atendimento|marcacao|reserva)(?![a-z]))?`, 'g');
 const BVG_CORTESIA = /(?:^|[^a-z])(?:oi+e?|ola+|opa|bo[am]\s+(?:dia|tarde|noite)|tudo\s+(?:bem|bom|certo|tranquilo|joia|ok)|td\s+(?:bem|bom)|como\s+vai(?:\s+voce)?|e\s+ai)(?:\s*[?!.,])*/g;
 const BVG_BRANCA = new Set([
@@ -639,12 +648,17 @@ const BVG_BRANCA = new Set([
   'nao', 'n', 'nem', 'isso', 'com', 'pra', 'para', 'que']);
 const BVG_RISO = /^(?:k{2,}|(?:rs)+|(?:ha){2,}h?|(?:he){2,})$/;
 // -> null, ou { horas, resto }: as horas ditas ("o das 14h") e as palavras fora da lista branca, que a ferramenta confere com o
-// agendamento (bvDesistiuDe). Cumprimento ("Oi, tudo bem?") nao conta como pergunta.
-function bvgDesistiu(texto) {
+// agendamento (bvDesistiuDe). Cumprimento ("Oi, tudo bem?") nao conta como pergunta. lembrete ({ inicio }, o lembrete aberto em cima da
+// hora; owner, 21/12): a recusa curta tambem vale, e a hora dele entra em `horas`, amarrando a desistencia ao agendamento desse lembrete.
+function bvgDesistiu(texto, lembrete) {
   const t = bvFala(texto).t.replace(BVG_CORTESIA, ' ');
-  if (t.includes('?') || BVG_NEGA_CANC.test(t) || new RegExp(`desist[a-z]*\\s+d[eoa]s?\\s+${BVG_RAD_CANC}`).test(t) || !(BVG_DESISTE.test(t) || BVG_CANCELA.test(t))) return null;
-  const resto = (t.replace(BV_HHMM, ' ').replace(BVG_DESISTE_G, ' ').replace(BVG_ORDEM_CANC, ' ').match(/[a-z0-9]+/g) || []).filter((w) => !BVG_BRANCA.has(w) && !BVG_RISO.test(w));
-  return { horas: [...t.matchAll(BV_HHMM)].map((m) => bvHHMM(m[1], m[2])), resto: [...new Set(resto)] };
+  const hl = lembrete && /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/.exec(String(lembrete.inicio || ''));
+  const curta = !!hl && new RegExp(BVG_RECUSA_G.source).test(t);
+  if (t.includes('?') || BVG_NEGA_CANC.test(t) || BVG_DESISTE_NEGADA.test(t) || new RegExp(`desist[a-z]*\\s+d[eoa]s?\\s+${BVG_RAD_CANC}`).test(t) || !(BVG_DESISTE.test(t) || BVG_CANCELA.test(t) || curta)) return null;
+  const sem = t.replace(BV_HHMM, ' ').replace(BVG_DESISTE_G, ' ');
+  const resto = ((curta ? sem.replace(BVG_RECUSA_G, ' ') : sem).replace(BVG_ORDEM_CANC, ' ').match(/[a-z0-9]+/g) || []).filter((w) => !BVG_BRANCA.has(w) && !BVG_RISO.test(w));
+  const horas = [...t.matchAll(BV_HHMM)].map((m) => bvHHMM(m[1], m[2]));
+  return hl ? { horas: [...horas, hl[1]], resto: [...new Set(resto)], lembrete: true } : { horas, resto: [...new Set(resto)] };
 }
 // A desistencia e deste agendamento? A hora dita e a dele, e o que sobrou da fala (resto) e o nome do servico ou do barbeiro dele. O
 // servico composto ("corte e barba", "cabelo + barba") citado pode ser so parte dele ("cancela a barba"): a lista. O barbeiro de teste
@@ -655,7 +669,8 @@ function bvDesistiuDe(d, a) {
   const nomes = new Set([...(/[+&/,]|\s(?:e|com)\s/i.test(sv) ? [] : bvNomeBarb(sv).split(' ')), ...(/teste/i.test(bb) ? [] : bvNomeBarb(bb).split(' '))].filter(Boolean));
   return (d.horas || []).every((x) => x === h) && (d.resto || []).every((w) => nomes.has(w));
 }
-// O agendamento em cima da hora (item 20): o unico dos futuros que comeca em ate `min` minutos depois de `agora` ("AAAA-MM-DD HH:mm:ss"
+// O agendamento em cima da hora (item 20; a regra da resposta ao lembrete, na recepcao e no claim, e a bvMEmCima de shared/mensagens.js):
+// o unico dos futuros que comeca em ate `min` minutos depois de `agora` ("AAAA-MM-DD HH:mm:ss"
 // de SP) e sem outro futuro no mesmo dia (revisao de 21/12, I4: "nao vou conseguir ir hoje" com 14:00 e 17:30 seria os dois). Le os
 // futuros do contexto (linha do turno), os vistos pela ferramenta (fase 1) e a agenda relida na hora de apagar (I2). -> ele, ou null.
 function bvEmCima(fs, agora, min) {
@@ -674,7 +689,7 @@ const bvAgoraSP = (ms) => new Date(ms).toLocaleString('sv-SE', { timeZone: 'Amer
 function bvContextoEmCima(desistiu, futuros, agora, min, humanos, neutro) {
   const a = desistiu && bvEmCima(futuros, agora, min), h = a && String(a.horaInicio).slice(11, 16);
   if (!a || bvBarbeiroHumano(a, humanos) || !bvDesistiuDe(desistiu, a)) return '';
-  return `\nDesistência em cima da hora (dado): o cliente desistiu de ${neutro(a.servico || 'horário')} às ${h}, que começa em menos de ${Number(min)} min. Neste turno chame meus_agendamentos e cancelar (fase 1) desse agendamento: a ferramenta cancela direto, sem resumo; se ela devolver feito, diga que está cancelado e que ele pode remarcar quando quiser, sem pergunta; se devolver outra coisa (a decisão remarcar ou cancelar, por exemplo), siga o que ela diz.`;
+  return `\nDesistência em cima da hora (dado): o cliente desistiu de ${neutro(a.servico || 'horário')} às ${h}, que começa em menos de ${Number(min)} min. Neste turno chame meus_agendamentos e cancelar (fase 1) desse agendamento: a ferramenta cancela direto, sem resumo; se ela devolver feito, diga que está cancelado e que ele pode remarcar quando quiser, sem pergunta; se devolver outra coisa (a decisão remarcar ou cancelar, por exemplo), siga o que ela diz.${desistiu.lembrete ? ' É a resposta ao lembrete desse horário, e o cancelamento encerra o lembrete: não chame confirmar_presenca.' : ''}`;
 }
 // Os pares ditos num texto, "DD/MM HH:MM", na ordem das horas. Cada hora pertence ao dia mais proximo dela, contando as palavras entre
 // os dois; no empate, ao dia que vem antes ("28/11 às 12:00 e 03/12 às 09:20"). Dia sem hora nao forma par, e hora sem dia tambem nao.
@@ -893,6 +908,68 @@ const BV_EQUIPE_CUIDA = new RegExp([
   '(?:^| )aguarde?(?: [a-z0-9]+){0,4} (?:equipe|atendente|retorno)(?: |$)',
 ].join('|'));
 const bvPrometeEquipe = (t) => BV_EQUIPE_CUIDA.test(bvNormalizarDescricao(String(t || '')).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+
+// Horario de hoje que ja passou (owner, 21/12; val2012 C10, contato 2413: o vigia devolveu "chego em 2 minutos" e o agente respondeu
+// "Te esperamos!" 1h12 depois do horario). fs: os agendamentos que a conversa conhece (os do contexto, os guardados no pedido e os
+// inicios de hoje com lembrete, do Ler contexto: a Graces so devolve os que ainda nao comecaram); agora: "AAAA-MM-DD HH:mm:ss" de SP.
+// -> { horaInicio, servico, min } do ultimo de hoje que comecou ha `tol` min ou mais, ou null se outro de hoje ainda vai comecar (ou
+// comecou ha menos de `tol`): a fala pode ser dele. Tolerancia de 15 min: os atrasos avisados em PROD (5 a 15 min) seguem a regra do
+// atraso, e a equipe decide; passado isso, o horario se perdeu. Ate 3 h depois do inicio (o retorno do vigia vem 1 h depois da equipe):
+// mais tarde, "to chegando" e outra visita, nao o horario da manha.
+const BV_PASSOU_TOL_MIN = 15, BV_PASSOU_MAX_MIN = 180;
+function bvHorarioPassou(fs, agora, tol = BV_PASSOU_TOL_MIN) {
+  const ms = (s) => Date.parse(`${String(s || '').replace(' ', 'T').slice(0, 16)}:00Z`); // relogio de parede de SP lido como UTC: so a conta
+  const base = ms(agora), dia = String(agora || '').slice(0, 10);
+  const hoje = (Array.isArray(fs) ? fs : []).filter((a) => a && String(a.horaInicio || '').slice(0, 10) === dia && Number.isFinite(ms(a.horaInicio)));
+  if (!Number.isFinite(base) || !hoje.length || hoje.some((a) => ms(a.horaInicio) > base - tol * 60000)) return null;
+  const a = hoje.reduce((x, y) => (ms(y.horaInicio) > ms(x.horaInicio) ? y : x)), min = Math.round((base - ms(a.horaInicio)) / 60000);
+  return min > BV_PASSOU_MAX_MIN ? null : { horaInicio: String(a.horaInicio), servico: String(a.servico || ''), min };
+}
+// Fala do cliente sobre chegar, atrasar ou confirmar a presenca (owner, 21/12; revisao da frente C, C1 e I1): lista branca curta, a
+// unica fonte da condicao da linha e da barreira. Fora: "cheguei" (ele ja esta na loja: a equipe cuida), "bem-vindo", a fala que cita
+// outro dia ("confirmo o de amanhã") e o que nao esta na lista ("vou agora", "5 min", "já já tô aí": o comportamento de antes).
+const BV_FALA_CHEGADA = /(?:^| )(?:cheg(?:o|ando|ar|arei|aria)|atras[a-z]+|caminho|saindo|indo|(?<!bem )vindo|porta|transito|estarei|confirm(?:o|ado|ada))(?: |$)/;
+// Texto que cita outro dia: "amanhã", "terça", "na próxima", "28/12"; o dia de hoje (DD/MM e o dia da semana de `agora`) nao e outro (R2-M1)
+function bvCitaOutroDia(t, agora) {
+  const s = String(t || ''), m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(agora || ''));
+  const hojeDM = m ? `${+m[3]}/${+m[2]}` : '', hojeSem = m ? BV_DIA_CURTO[new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00Z`).getUTCDay()] : '';
+  return [...s.matchAll(BV_DDMM)].some((x) => `${+x[1]}/${+x[2]}` !== hojeDM)
+    || bvNomeBarb(s).split(' ').some((w) => w === 'amanha' || /^proxim[oa]s?$/.test(w) || (BV_DIA_CURTO.includes(w) && w !== hojeSem));
+}
+const bvFalaChegada = (t, agora) => BV_FALA_CHEGADA.test(bvNomeBarb(t)) && !bvCitaOutroDia(t, agora);
+// O horario que passou, so quando vale dizer (no Cliente; null = nem linha nem barreira): fala de chegada, sem confirmacao de presenca
+// aberta nem proposta pendente (o "confirmo" e delas: R2-I1), fora do barbeiro que so a equipe agenda (o agendamento ou o cliente dele: a
+// regra dele transfere, como no bvContextoEmCima). Com fala da equipe depois do inicio (I3; R2-C1: o proprio C10), `equipe`: a linha fica
+// neutra e a barreira segue. historico: o do Ler contexto (equipe, criado_em).
+function bvPassouDoTurno({ fs, agora, fala, historico, confirmacoes, pendente, humanos, ultimo }) {
+  if (!bvFalaChegada(fala, agora) || (Array.isArray(confirmacoes) && confirmacoes.length) || pendente || (ultimo && ultimo.humano)) return null;
+  const p = bvHorarioPassou(fs, agora), min16 = (x) => String(x || '').replace('T', ' ').slice(0, 16);
+  if (!p || (Array.isArray(fs) ? fs : []).some((a) => a && min16(a.horaInicio) === min16(p.horaInicio) && bvBarbeiroHumano(a, humanos))) return null;
+  const equipe = (Array.isArray(historico) ? historico : []).some((h) => h && h.equipe && Number.isFinite(Date.parse(h.criado_em)) && bvAgoraSP(Date.parse(h.criado_em)).slice(0, 16) >= min16(p.horaInicio));
+  return { ...p, equipe };
+}
+// Linha do contexto do turno (Cliente): o dado e do codigo. O agendamento e "deste cadastro", sem dizer de quem (M9: o filho marcado no
+// cadastro do pai); vale mais que a linha da volta do atendimento humano, que manda dizer que o atraso so a equipe resolve (M7). Com a
+// equipe falando depois do inicio, neutra: ela aceitou o atraso ou ja cuida, e o agente nao diz que passou (R2-C1).
+function bvContextoPassou(p, neutro) {
+  if (!p) return '';
+  const h = p.horaInicio.slice(11, 16), nada = 'não confirme a chegada (nada de "te esperamos", "pode vir" ou "até já")';
+  if (p.equipe) return `\nHorário de hoje já começado (dado): a equipe já falou com o cliente depois do início do agendamento de hoje às ${h} neste cadastro. ${nada[0].toUpperCase()}${nada.slice(1)} e não diga que o horário passou: responda curto; se ele pedir outro horário, ajude.`;
+  return `\nHorário de hoje que já passou (dado): o agendamento de hoje às ${h} neste cadastro (${neutro(bvSemSegundaVez(p.servico) || 'horário')}) começou há ${p.min} min, e a mensagem nova fala de chegar, de atraso ou de confirmar a presença. Se ela é sobre este horário, ${nada} nem transfira por atraso (isto vale mais que outra linha sobre atraso): diga que o horário era às ${h} e ofereça ver outro horário, sem cancelar nada. Se ele disser que já está na loja ou que já foi atendido, não fale do horário.`;
+}
+// Barreira do Compor: texto do agente que confirma a chegada ("Te esperamos!", "estamos te aguardando", "pode vir", "até já")
+const BV_CONFIRMA_CHEGADA = /(?:^| )(?:te (?:esperamos|espero|esperando|aguardamos|aguardando)|(?:esperamos|aguardamos) (?:voce|vc)|pode vir|ate ja)(?: |$)/;
+const bvConfirmaChegada = (t) => BV_CONFIRMA_CHEGADA.test(bvNomeBarb(t));
+// A barreira (revisao FC: C1, M1, R2-C1, R2-I2): -> o texto que sai no lugar da resposta, ou '' (sai como veio). So a confirmacao de
+// chegada do horario que passou: nao a que cita outro dia ("Te esperamos amanhã", a presenca de terça, "na próxima"), nem com lista.
+// A pergunta na fala ("tô atrasado, ainda dá?") nao a solta: "Pode vir" e justamente o que nao sai. Sai `fixo` (a hora que passou); com a
+// equipe falando depois do inicio, ou com `fixo` ja enviado na sessao (nada de repetir), o texto neutro, que nao confirma nem diz que passou.
+function bvBarraChegada(saida, hist, fixo, neutro, equipe, agora) {
+  const ms = (Array.isArray(saida) ? saida : []).filter(Boolean), f = bvNomeBarb(fixo);
+  if (!ms.length || ms.some((m) => m.tipo === 'lista') || !ms.some((m) => bvConfirmaChegada(m.texto)) || ms.some((m) => bvCitaOutroDia(m.texto, agora))) return '';
+  const jaFoi = !!f && (Array.isArray(hist) ? hist : []).some((h) => h && h.direcao === 'saida' && bvNomeBarb(h.conteudo).includes(f));
+  return equipe || jaFoi ? neutro : fixo;
+}
 
 // Mensagem da equipe (equipeMs) tambem conta como atividade: quem respondia a equipe depois da janela perdia o historico (revisao de 17/11).
 // "Sim" com proposta pendente e confirmacao de presenca aberta ao mesmo tempo (item 11 das melhorias): o "sim" solto vale para a
@@ -1354,6 +1431,8 @@ const BVG_PERIODOS = { manha: ['00:00', '12:00'], tarde: ['12:00', '18:00'], noi
 // mais tarde?" e pergunta, nao negacao (o verbo de existencia logo depois do nao).
 const BVG_MAIS_TARDE = /(?:^|[^a-z])((?:nao|n|nn|naum|nem|nunca|jamais)\s+(?!(?:tem|teria|tinha|ha|havia|haveria|existe)\s)(?:[a-z]+\s+){0,2})?mais\s+(?:pr[ao]\s+|para\s+(?:[ao]\s+)?)?tard(?:e|inha)(?![a-z])([\s,.!?]*(?:nao|n|nn|naum|nunca|jamais)(?![a-z]))?/g;
 const bvgMaisTarde = (texto) => [...bvFala(texto).t.matchAll(BVG_MAIS_TARDE)].some((m) => !m[1] && !m[2]);
+// O periodo dito numa fala (texto de bvFala); "boa tarde" e "boa noite" sao cumprimento. bvDadoNovo e a mesma hora da remarcacao (graces.js)
+const BV_PERIODO_FALA = /(?:^|[^a-z])(?<!boa )(manha|tarde|noite)(?:$|[^a-z])/;
 // Dado novo diante da busca da oferta atual (PROD 16/12, 176428: "E no sábado?" diante da lista de sexta, que ja tinha saido duas vezes,
 // acendeu o laco e o modelo transferiu; a equipe achou o sabado em 3 min). Dia, periodo ou barbeiro que a oferta nao tem e pedido novo,
 // nao a mesma pergunta: o laco nao vale no turno. A troca de faixa do servico tambem (bvTrocaServico, 18/12). So com oferta de busca (itens com data). A terceira lista igual segue transferindo
@@ -1395,7 +1474,7 @@ function bvDadoNovo(fala, opcoes, hist, ms) {
   const dia = (semana !== null && !datas.some((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === semana)) || ditas.some((s) => !datas.some((d) => d.endsWith(s)))
     || (!!rel && Number.isFinite(ms) && !datas.includes(bvHojeSP(ms + (rel[1] ? 2 : rel[2] ? 1 : 0) * 864e5)));
   const horas = its.map((x) => String(x.rotulo || '').slice(0, 5)).filter((h) => /^\d{2}:\d{2}$/.test(h));
-  const p = /(?:^|[^a-z])(?<!boa )(manha|tarde|noite)(?:$|[^a-z])/.exec(t), f = p && BVG_PERIODOS[p[1]];
+  const p = BV_PERIODO_FALA.exec(t), f = p && BVG_PERIODOS[p[1]];
   const periodo = bvgMaisTarde(fala) || (!!f && !horas.some((h) => h >= f[0] && h < f[1]));
   const nome = (r) => bvNomeBarb(String(r || '').replace(/^\s*(?:\d{1,2}\/\d{1,2}\s+)?\d{1,2}:\d{2}/, ''));
   const naOferta = new Set(its.flatMap((x) => [nome(x.rotulo), bvNomeBarb(String((x.valor || {}).apelido || '')), bvNomeBarb(String((x.valor || {}).servico || ''))]));
@@ -1443,5 +1522,6 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 if (typeof module !== 'undefined') {
   module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvToqueVelho, bvRemarcarDaEquipe, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvUltimoAoModelo, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM, bvIdadeDita, bvServicoDeIdade, BV_DADOS_CADASTRO, BV_SEMANA, bvPediuPreco, bvSemPreco };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { bvTrocaServico, bvHHMM, bvQualifPedidos, bvOutroQualif, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvFaltaCalada, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, bvDadoNovo });
+if (typeof module !== 'undefined') Object.assign(module.exports, { bvTrocaServico, bvHHMM, bvQualifPedidos, bvOutroQualif, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvFaltaCalada, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, BV_PERIODO_FALA, bvDadoNovo });
 if (typeof module !== 'undefined') Object.assign(module.exports, { bvSuperada, bvTemOutroAlfabeto, bvSemOutroAlfabeto, bvFeitoSeco, BVG_RAD_CANC, bvNegaVerbo, BVG_NEGA_CANC, BVG_CANCELA, BVG_PEDE_MARCAR, bvgDesistiu, bvDesistiuDe, bvEmCima, bvAgoraSP, bvContextoEmCima });
+if (typeof module !== 'undefined') Object.assign(module.exports, { BV_PASSOU_TOL_MIN, bvHorarioPassou, bvContextoPassou, bvConfirmaChegada, bvFalaChegada, bvCitaOutroDia, bvPassouDoTurno, bvBarraChegada });

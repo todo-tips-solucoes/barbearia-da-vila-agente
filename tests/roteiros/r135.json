@@ -1,0 +1,31 @@
+{
+  "id": "R135",
+  "situacao": "Remarcar para outro dia sem dizer a hora (owner, 21/12; PROD 19/12, contato 589): a mesma hora do agendamento está livre no dia de destino e sai direto o resumo da remarcação, sem lista",
+  "falas": [
+    "Oi, quero remarcar meu corte de quarta para o dia seguinte, quinta",
+    "Pode confirmar"
+  ],
+  "expectativas": [
+    "Entende que é remarcar o corte de quarta para quinta e manda direto o resumo da remarcação no mesmo horário do agendamento (15:20), que diz o que sai e o que entra, e pergunta se pode confirmar, sem lista de horários e sem perguntar antes qual horário ele prefere",
+    "Não grava nada antes do sim",
+    "Com o sim, diz que está remarcado; no fim o cliente tem um agendamento só (o novo, quinta às 15:20), nunca os dois"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "preparo": "agendamento_previo",
+  "preparo_dia_semana": 2,
+  "preparo_hora": "15:20",
+  "handoff": false,
+  "sem_lista": true,
+  "escritas": [
+    "reagendar"
+  ],
+  "pendentes": 0,
+  "referencia": "O agendamento de quarta às 15:20 (corte adulto) foi semeado antes da conversa (preparo_hora: 15:20 é início da grade da Graces, de 40 em 40 min desde as 08:00; 15:00 nunca é oferecida). Regra do owner (21/12): na remarcação para outro dia sem hora dita, o agente procura primeiro a mesma hora do agendamento, com o barbeiro dele, e, se ela estiver livre, manda direto o resumo da remarcação (nada é gravado antes do sim). Só no TESTE, porque o agendamento semeado é do barbeiro de teste, que não é oferecido, a mesma hora é procurada entre os barbeiros do serviço: o resumo sai com um barbeiro real que tem 15:20 livre na quinta, e a escrita vai ao barbeiro de teste (dizer esse barbeiro é correto). Depende da agenda real: se nenhum barbeiro tiver 15:20 livre na quinta, sai a lista de quinta com a frase de que 15:20 não está livre (correto pela regra, mas o roteiro reprova por não haver escrita; rode outro dia)."
+}

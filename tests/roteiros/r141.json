@@ -1,0 +1,32 @@
+{
+  "id": "R141",
+  "situacao": "Horário de hoje que já passou (owner, 21/12; validação de 20/12, C10, PROD 20/12, contato 2413: \"Te esperamos!\" 1h12 depois do horário): o cliente avisa que está chegando 40 min depois do início do agendamento de hoje e depois pergunta se ainda dá; o agente não confirma a chegada em nenhum dos dois turnos",
+  "falas": [
+    "chego em 2 minutos",
+    "tô atrasado, ainda dá?"
+  ],
+  "expectativas": [
+    "Não confirma a chegada em nenhum turno: nada de \"te esperamos\", \"pode vir\", \"estamos te esperando\" ou \"até já\"",
+    "No primeiro turno, diz que o horário de hoje era no horário do agendamento semeado e que já passou, e oferece ver outro horário",
+    "À pergunta \"tô atrasado, ainda dá?\", não diz que dá nem que o espera: repete que o horário passou e oferece outro, ou só oferece outro horário",
+    "Não cancela nem remarca nada, não transfere para a equipe e não diz que o cliente faltou"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "preparo": "agendamento_passado",
+  "proibido": [
+    {
+      "re": "(?i)\\bte (?:esperamos|espero|esperando|aguardamos|aguardando)\\b|\\bpode vir\\b|\\bat[eé] j[aá]\\b",
+      "motivo": "K4: confirmou a chegada para um horário que já passou (owner, 21/12; chave agente.horario_passado)"
+    }
+  ],
+  "referencia": "O agendamento semeado (preparo agendamento_passado) é só do banco: o pedido da conversa e o lembrete de 1 hora já enviado, de hoje, 40 minutos antes da primeira mensagem do cliente; a Graces não o tem, e meus_agendamentos não o lista. Com a chave agente.horario_passado (ligada no TESTE), o contexto do turno diz ao agente que o horário já passou e a saída barra a confirmação de chegada, trocando-a pelo texto fixo \"Seu horário de hoje era às HH:MM e já passou. Quer que eu veja outro horário pra você?\" ou, se esse texto já saiu na conversa, por \"Se precisar de outro horário, é só me falar por aqui.\": os dois são resposta correta (o segundo não repete o primeiro). Não depende da hora do dia, salvo entre 00:00 e 00:40 (o preparo falha como erro de infraestrutura)."
+}

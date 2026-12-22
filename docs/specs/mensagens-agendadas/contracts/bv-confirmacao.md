@@ -34,6 +34,12 @@ Reconhecimento na recepção (`shared/rajada.js`, normalização):
 3. Linha `cancelada`/`falhou`, `enviada` encerrada (`motivo` preenchido: o agente cancelou/remarcou depois do envio), ou
    início já passou → sem Graces; texto `textos.confirmacao_desatualizada`.
    TESTE: `id_profissional` ≠ barbeiro de teste → sem claim e sem Graces, registra `mensagem|fora_do_teste`.
+   Recusa pelo toque (`origem=id`) em cima da hora (owner, 2026-12-21; `graces.cancelar_direto_lembrete`): a linha é a única
+   confirmação aberta do contato, começa em até `graces.cancelar_direto_min`, não é do barbeiro que só a equipe agenda, o lembrete
+   desse horário (o de 24 h ou o de 1 h) é a última saída, não há transferência aberta e a conversa está fora da fila humana → `ao_agente`, sem claim, sem Graces,
+   sem texto e sem tirar o título da rajada: o título do mesmo toque vai ao agente (`bvMTituloRota`, a mesma regra
+   `bvMRecusaAoAgente`, com as mesmas colunas), que cancela direto como no item 20 (`docs/specs/lote-lembrete-em-cima/spec.md`).
+   O id atrasado de uma linha já cancelada pelo agente (`cancelada_agente`), ainda em cima da hora e com a conversa fora da equipe, também fica calado (`ao_agente`).
 4. Claim (vínculo inteiro no próprio UPDATE): `UPDATE mensagens_agendadas SET resposta, respondida_em WHERE id = $1
    AND contato_id = $2 AND tipo = 'confirmacao' AND situacao = 'enviada' AND resposta IS NULL AND motivo IS NULL RETURNING`. Sem linha
    retornada → já respondida: `origem=titulo` com id ativo → termina em silêncio (dedupe do mesmo toque); demais →
@@ -49,5 +55,5 @@ Teto: `textos.confirmacao_repetida` no máximo `mensagens.repetida_max_por_hora`
 
 ## Saída
 
-`{ "ok": bool, "code": "confirmada|recusada|repetida|desatualizada|falhou|fora_do_teste|ambigua", "texto": "<o que dizer>" }`.
+`{ "ok": bool, "code": "confirmada|recusada|repetida|desatualizada|falhou|fora_do_teste|ambigua|ao_agente", "texto": "<o que dizer>" }`.
 Para `origem=agente`, o agente usa `texto` como orientação e responde ele mesmo.

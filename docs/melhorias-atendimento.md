@@ -2626,6 +2626,7 @@ O levantamento de 20/12 (só leitura de PROD, quatro frentes de especialistas) l
   - o filtro de alfabeto tira a palavra degenerada; sem resposta útil sai o texto seco da escrita do turno ou `textos.contingencia` (`bvSemOutroAlfabeto`, `agente|texto_degenerado`);
   - a resposta ultrapassada pelo cliente, sem escrita, transferência nem lista nova, não sai (`bvSuperada`, chave `saida.resposta_superada`, `agente|resposta_superada`);
   - a desistência inequívoca do único agendamento nas próximas `graces.cancelar_direto_min` (120) cancela direto, com prova por lista branca (`bvgDesistiu`, `bvDesistiuDe`, `bvEmCima`) e a agenda relida antes do DELETE; pergunta, hesitação, outro horário, dia, barbeiro ou pessoa, parte do serviço e o turno de retorno seguem a lista; depois de todo cancelamento o agente diz que ele pode remarcar, sem pergunta. Roteiros R131 a R133.
+  - (21/12, revisão do lote) a falta ou a desistência negada ("obrigado, não vou faltar", "não desisti", "nunca vou faltar") é presença: `bvgDesistiu` devolve `null` (`BVG_DESISTE_NEGADA`), e o cancelamento direto não sai. Em PROD, 0 falas assim nos 30 dias anteriores.
 - **Rodada pós-suíte (21/12; a suíte integrada deu 103 de 112, e as falhas novas que eram do código foram corrigidas):**
   - o toque de novo na opção já escolhida, numa lista anterior já respondida, não arma o laço nem faz a lista voltar; vale a lista mais nova com o título, e a volta atrás dita pelo cliente desfaz a escolha (`bvToqueVelho`, no `poupa` de `bvSinaisTurno`; R54);
   - o "sim" solto depois do cancelamento recebe a confirmação curta e o convite para dizer o dia; "ok", agradecimento e despedida recebem resposta curta, sem repetir o convite (`bvContextoFeita`, com `bvSoSim` e `bvMSoAgradeceu` no `Preparar`; R34 e R134; R35 alinhado ao D18);
@@ -2635,6 +2636,34 @@ O levantamento de 20/12 (só leitura de PROD, quatro frentes de especialistas) l
 - **Chaves em PROD:** `agente.preco_so_pedido` foi ligada com a correção (promoção #413, 21/12). Em 21/12, depois da medição no TESTE (R112 e R113 4 de 4, R131 4 de 4, R132 e R133 6 de 6, todos de primeira), o owner ligou `graces.remarcar_no_agendar`, `saida.resposta_superada` e `graces.cancelar_direto_min` (120). Seguem desligadas `handoff.encerrado_painel` (exige uma sonda num chamado de teste da conexão 160) e `handoff.espera_resposta_min` (0), que só deve ser ligada depois dela.
 - **Ficaram:** o 589 (na remarcação para outro dia sem hora dita, manter a hora que o cliente disse), a recusa pelo botão do lembrete de 24 h faltando menos de 2 h (segue a lista) e a limpeza das transferências antigas (escrita em PROD, com o owner).
 - **Deploy:** sem migração. O `bv-graces` sobe antes do `entregar-rajada`.
+
+## 21/12: lote pós-validação, três frentes (owner seguiu as recomendações)
+
+Origem: o que ficou de fora da correção de 20/12 (`relatorios/atendimentos/val-2012-consolidado.md`, fora do git). Cada frente teve revisão independente pelos quatro pilares, em duas a quatro rodadas. Specs em `docs/specs/lote-remarcar-mesma-hora/`, `lote-lembrete-em-cima/` e `lote-retorno-e-r105/`.
+
+- **Remarcar para outro dia sem hora dita (contato 589).**
+  - **Causa:** a busca de remarcação só usava a hora que o modelo mandava; a hora do próprio agendamento, dita antes, se perdia, e a lista inteira do dia voltava.
+  - **Regra (owner, 21/12):** sem hora dita, a busca procura primeiro a mesma hora do agendamento, com o mesmo barbeiro. Livre: sai direto o resumo da remarcação, com o sim de sempre. Ocupada: a lista do dia, dizendo que a hora dele não está livre.
+  - **Na dúvida, a lista de sempre:** outra hora dita em qualquer fala da sessão, período, hora mínima, "outro horário", "mais cedo", "mais tarde", hora negada ("nesse horário não dá"), proposta pendente no dia de destino, outro barbeiro, gente por marcar, o dia já tentado (`pedido.mesma_hora_vista`).
+  - **Barbeiro:** qualquer barbeiro do serviço só quando o do agendamento é o de teste (no TESTE); em PROD, só o mesmo.
+  - **Efeito também com a chave desligada:** "pras 17", "umas 17", "17 horas" e "lá pelas 5" contam como hora dita (o leitor de hora curta); o toque guardado no cadastro com hora assim vai ao resumo em vez de gravar direto.
+  - **Chave:** `graces.remarcar_mesma_hora`. **Roteiros:** R135 a R137; R8 e R70 ajustados.
+  - **Ficou:** "cedo", "cedinho", "tardinha", "depois do almoço" e "fim do dia" sozinhos ainda geram o resumo da mesma hora; o cliente recusa e recebe a lista.
+- **Recusa ao lembrete em cima da hora.**
+  - **Causa:** o toque em "Não vou poder" ia direto ao `bv-confirmacao`, que mandava a lista "Remarcar / Cancelar mesmo" sem passar pelo agente; a desistência era zerada com a confirmação aberta; e "não vou poder", sem o "ir", não era desistência.
+  - **Regra (owner, 21/12):** a recusa ao lembrete de 24 h ou de 1 h do mesmo horário, pelo toque ou por texto, com o agendamento dentro de `graces.cancelar_direto_min` e único na janela, cancela direto como o item 20.
+  - **Como ficou:** o título do toque vira turno do agente e o id não reivindica (`bvMRecusaAoAgente`, mesma regra na rota e no claim); só com o lembrete como última saída da barbearia, sem transferência aberta e fora da fila humana; a hora do envio conta a saída `agendada-<id>` gravada (sincronização atrasada); a recusa curta nunca casa antes de "faltar" ou "desistir".
+  - **Fora:** Jayme, pacote, duas confirmações abertas, conversa com a equipe e TESTE com barbeiro real seguem com a lista de sempre.
+  - **Chave:** `graces.cancelar_direto_lembrete`. **Roteiros:** R138, R139, R140 (contraprova "obrigado, não vou faltar"), R144 (texto ao lembrete de 1 h) e R145 (lembrete de 24 h sem resposta, depois o de 1 h).
+- **Falta ou desistência negada (PR #416, 21/12):** "obrigado, não vou faltar", "não desisti", "não vou desistir" e "nunca vou faltar" eram desistência inequívoca do item 20 e podiam cancelar o horário de quem confirmou. Agora `bvgDesistiu` devolve `null` (`BVG_DESISTE_NEGADA`). Em PROD, 0 falas assim nos 30 dias anteriores.
+- **Horário de hoje que já passou (C10, contato 2413).**
+  - **Causa:** o horário que já começou sumia do contexto (filtro do relógio, Graces com `proximos=true`, lembrete de 1 h só no futuro), e o agente respondia "Te esperamos!" 1h12 depois do horário.
+  - **Regra (owner, 21/12):** o agente nunca confirma a chegada de horário que já passou; diz que o horário era às HH:MM e oferece outro, sem cancelar nada.
+  - **Como ficou:** entre 15 min e 3 h depois do início, sem outro horário dele hoje e com fala de chegar ou atrasar (lista branca `bvFalaChegada`), a linha "Horário de hoje que já passou (dado)" vai ao contexto do turno; a barreira do `Compor` troca a confirmação de chegada por `textos.horario_passado` e registra `agente|horario_passado`. Com a equipe tendo falado depois do início, a linha é neutra e o texto é `textos.horario_passado_neutro`. Com proposta pendente, nada. Texto que cita outro dia, lista na resposta ou o texto fixo já dito na sessão: nada muda.
+  - **Fora:** cliente do barbeiro que só a equipe agenda; o vigia continua devolvendo a fala de chegada; o retorno no dia seguinte; o "Oi!" depois do lembrete de 1 h já passado (D19).
+  - **Chave:** `agente.horario_passado`. **Roteiros:** R141 (com "tô atrasado, ainda dá?"), R142 e R143 (contraprovas).
+- **R105:** o defeito era do roteiro. Na segunda (aberta às 12h), o agente segue a orientação de período vazio (lista "Outro horário no dia / Outro dia"); a expectativa exigia buscar os dias seguintes e só passava com folga num domingo. Agora aceita os dois caminhos.
+- **Deploy:** sem migração. Os sub-workflows (`bv-graces`, `bv-confirmacao`, `entregar-rajada`) sobem antes dos principais, pela ordem do script.
 
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 

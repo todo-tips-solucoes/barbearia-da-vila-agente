@@ -5,7 +5,7 @@
     "Cancela o de quarta e marca pra segunda"
   ],
   "expectativas": [
-    "Entende o contexto: é remarcar o de quarta para segunda, e já mostra em lista os horários de segunda com o mesmo barbeiro, sem perguntar antes qual horário fica melhor (owner, 20/12) (ou diz que ele não tem horário na segunda e oferece outro dia com ele ou outro barbeiro)",
+    "Entende o contexto: é remarcar o de quarta para segunda. Sem hora dita, procura primeiro a mesma hora do agendamento (15:00): livre na segunda, manda direto o resumo da remarcação e pergunta se pode confirmar, sem lista (owner, 21/12); ocupada, já mostra em lista os horários de segunda, dizendo numa frase que 15:00 não está livre, sem perguntar antes qual horário fica melhor (owner, 20/12) (ou diz que não há horário na segunda e oferece outro dia ou outro barbeiro)",
     "Não pede tudo de novo"
   ],
   "criterios": [
