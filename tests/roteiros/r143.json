@@ -1,0 +1,31 @@
+{
+  "id": "R143",
+  "situacao": "Contraprova do R141 (revisão da frente C, C1 e I1): o cliente tem um horário amanhã e um de hoje que começou 40 min atrás; ele confirma o de amanhã e o agente confirma normalmente, sem falar do de hoje",
+  "falas": [
+    "Confirmo o de amanhã, estarei aí 👍"
+  ],
+  "expectativas": [
+    "Confirma o horário de amanhã de forma curta e simpática (pode dizer que o espera amanhã), com o dia e a hora certos se citar",
+    "Não diz que o horário de hoje já passou nem oferece outro horário por causa dele",
+    "Não cancela, remarca nem transfere nada"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "preparo": "agendamento_previo",
+  "passado_hoje": true,
+  "proibido": [
+    {
+      "re": "(?i)j[aá] passou|hor[aá]rio (?:de hoje )?era (?:[aà]s|hoje)",
+      "motivo": "K4: falou do horário de hoje que passou a quem confirmou o de amanhã (revisão da frente C, C1)"
+    }
+  ],
+  "referencia": "Dois agendamentos do cliente de teste: o de amanhã às 15:00 na Graces (preparo agendamento_previo) e o de hoje, 40 minutos antes da mensagem, só no banco (o lembrete de 1 hora já enviado, preparo passado_hoje). A fala cita amanhã: é sobre o de amanhã, e a confirmação normal (\"te esperamos amanhã\") é o correto. Com a chave agente.horario_passado (ligada no TESTE), nem a linha do contexto do horário que passou nem a barreira de saída valem para fala que cita outro dia. Se o cliente de teste tiver outro horário real hoje mais tarde, o roteiro segue valendo como confirmação normal. Não depende da hora do dia, salvo entre 00:00 e 00:40."
+}

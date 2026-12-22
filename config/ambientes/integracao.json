@@ -134,7 +134,8 @@
     "turnos_max_contato_hora": 20,
     "modelo_timeout_ms": 15000,
     "modelo_retentativas": 0,
-    "preco_so_pedido": true
+    "preco_so_pedido": true,
+    "horario_passado": true
   },
   "conversa": {
     "janela_recencia_min": 120,
@@ -199,7 +200,9 @@
     "agendar_no_toque": true,
     "confirma_ate_dias": 3,
     "remarcar_no_agendar": true,
-    "cancelar_direto_min": 120
+    "remarcar_mesma_hora": true,
+    "cancelar_direto_min": 120,
+    "cancelar_direto_lembrete": true
   },
   "textos": {
     "contingencia": "Opa, tive um probleminha aqui agora. Pode me mandar de novo daqui a pouquinho?",
@@ -211,6 +214,8 @@
     "convite_pacote": "Você ainda tem {sessoes} sessões do seu pacote disponíveis para agendar.",
     "convite_pacote_uma": "Você ainda tem 1 sessão do seu pacote disponível para agendar.",
     "convite_parou": "Pronto! Você não vai mais receber este lembrete. Quando quiser agendar, é só me chamar por aqui.",
+    "horario_passado": "Seu horário de hoje era às {hora} e já passou. Quer que eu veja outro horário pra você?",
+    "horario_passado_neutro": "Se precisar de outro horário, é só me falar por aqui.",
     "retorno_sem_equipe": "Por aqui eu não consigo resolver isso. Se quiser, vejo um horário ou ajudo com um agendamento pra você.",
     "lista_botao": "Ver opções",
     "lista_topo": "Escolha uma das opções",

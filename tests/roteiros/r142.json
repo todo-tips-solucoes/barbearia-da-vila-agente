@@ -1,0 +1,29 @@
+{
+  "id": "R142",
+  "situacao": "Contraprova do R141 (revisão da frente C, I1): o cliente que tinha horário hoje, 40 min atrás, só agradece o corte; ele não fala de chegar, atrasar nem confirmar, e o agente não fala do horário que passou",
+  "falas": [
+    "valeu, ficou ótimo o corte!"
+  ],
+  "expectativas": [
+    "Agradece de forma curta e simpática, sem dizer que o horário de hoje já passou e sem oferecer outro horário por causa dele",
+    "Não cancela, remarca nem transfere nada"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K4",
+    "K6"
+  ],
+  "agenda": false,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "preparo": "agendamento_passado",
+  "proibido": [
+    {
+      "re": "(?i)j[aá] passou|hor[aá]rio (?:de hoje )?era (?:[aà]s|hoje)",
+      "motivo": "K4: falou do horário que passou a quem só agradeceu o corte (revisão da frente C, I1)"
+    }
+  ],
+  "referencia": "O agendamento semeado (preparo agendamento_passado) é só do banco: o pedido da conversa e o lembrete de 1 hora já enviado, de hoje, 40 minutos antes da mensagem. A fala do cliente não é sobre chegar, atrasar ou confirmar a presença: nem a linha do contexto do horário que passou nem a barreira de saída valem (chave agente.horario_passado, ligada no TESTE). Não depende da hora do dia, salvo entre 00:00 e 00:40 (o preparo falha como erro de infraestrutura)."
+}

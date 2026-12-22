@@ -62,6 +62,14 @@ def evento(n, texto):
     return b
 
 
+def evento_lista(n, rowid, titulo="Confirmo"):
+    """O id do toque numa lista (from_internal com selectedRowID, medido na sonda da lista); o titulo chega a parte, como `evento`."""
+    b = json.load(open(os.path.join(RAIZ, "tests", "fixtures", "chatmaster", "evento-25.json"), encoding="utf-8"))["body"]
+    dj = {"rawData": {"event": {"Message": {"listResponseMessage": {"title": titulo, "listType": 1, "singleSelectReply": {"selectedRowID": rowid}, "contextInfo": {"stanzaID": "SMOKE"}}}}}}
+    b.update(acao="from_internal", fromMe=False, sender=tel(n), token_origin=TOKEN, mensagem={"body": titulo, "dataJson": json.dumps(dj)})
+    return b
+
+
 def evento_audio(n):
     b = _smoke.chamado_do_agente(json.load(open(os.path.join(RAIZ, "tests", "fixtures", "chatmaster", "evento-13.json"), encoding="utf-8"))["body"])
     b.update(sender=tel(n), token_origin=TOKEN)

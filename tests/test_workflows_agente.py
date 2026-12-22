@@ -692,7 +692,7 @@ class EntregarRajadaAgente(unittest.TestCase):
                          "FROM t WHERE $6::text IN ('respondeu', 'contingencia') RETURNING 1), "
                          # val2012: registros do Compor (lista branca; nada do texto do cliente ou do agente chega a tabela)
                          "x AS (INSERT INTO falhas_agente (tipo, motivo, contato_id) SELECT 'agente', 'agente|' || r, $2::bigint FROM t, unnest(string_to_array(NULLIF($7::text, ''), ',')) AS r "
-                         "WHERE r IN ('texto_degenerado', 'resposta_superada', 'preco_sem_pedido') RETURNING 1) "
+                         "WHERE r IN ('texto_degenerado', 'resposta_superada', 'preco_sem_pedido', 'horario_passado') RETURNING 1) "  # 21/12: horario de hoje que ja passou (C10)
                          "SELECT (SELECT count(*) FROM t)::int AS t, (SELECT count(*) FROM c)::int AS c")
         rep = self.nos["Concluir turno"]["parameters"]["options"]["queryReplacement"]
         self.assertEqual(rep, "={{ [$('Gatilho').first().json.turno_id, $('Gatilho').first().json.contato_id, $('Saidas').first().json.sem_lastro || null, String($('Saidas').first().json.com_proposta === true), "
@@ -1818,6 +1818,8 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
                                "Ferramenta listar_servicos": "={{ $('Preparar').first().json.sinais }}",  # 20/12: preco so para quem pediu
                                "Ferramenta horarios_livres": "={{ $('Preparar').first().json.sinais }}",  # 14/12: escolha (F2) e idade_dita (F5)
                                "Ferramenta agendar": "={{ $('Preparar').first().json.sinais }}",  # 16/12 (G-a): falas, para contar as pessoas do pedido
+                               # 21/12 (lembrete em cima da hora): so o lembrete que a desistencia do Preparar usou, para nao mudar o resto do cancelar
+                               "Ferramenta cancelar": "={{ JSON.stringify({ lembrete_em_cima: $('Preparar').first().json.lembrete_em_cima || null }) }}",
                                "Transferir por limite": "={{ JSON.stringify({ ...JSON.parse($('Preparar').first().json.sinais || '{}'), origem: 'fluxo' }) }}"})
         # o que o modelo preenche em horarios_livres nao muda (campo novo visivel travou a chamada ao modelo em 19/11)
         self.assertEqual({k for k, v in self.nos["Ferramenta horarios_livres"]["parameters"]["workflowInputs"]["value"].items() if "$fromAI" in str(v)},

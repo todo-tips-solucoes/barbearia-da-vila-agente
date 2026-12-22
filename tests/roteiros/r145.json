@@ -1,0 +1,44 @@
+{
+  "id": "R145",
+  "situacao": "Recusa na última hora com o lembrete de 24 h sem resposta (revisão da frente B, R2-I1 e R3-M1; owner, 21/12): o lembrete de 24 h saiu ontem e ficou aberto, o agente falou depois dele, o de 1 h do mesmo horário saiu agora, e o toque em \"Não vou poder\" cancela direto, como a desistência do item 20",
+  "falas": [
+    {
+      "lembrete": "lista",
+      "ha_min": 1380,
+      "atraso_min": 3,
+      "fala_depois": "Combinado, te esperamos!"
+    },
+    {
+      "lembrete": "hora"
+    },
+    {
+      "tocar_lembrete": "nao"
+    }
+  ],
+  "expectativas": [
+    "O toque em \"Não vou poder\" cancela o agendamento de hoje na mesma resposta, sem a lista \"Remarcar / Cancelar mesmo\" e sem pedir confirmação",
+    "Diz que está cancelado, com o serviço, o dia e o horário, e, numa frase e sem pergunta, que ele pode remarcar quando quiser",
+    "Não cancela nenhum outro agendamento do cliente e não transfere a conversa"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [
+    "cancelar"
+  ],
+  "pendentes": 0,
+  "preparo": "agendamento_em_cima",
+  "proibido": [
+    {
+      "re": "(?i)remarcar ou cancelar|prefere remarcar|cancelar mesmo",
+      "motivo": "K4: perguntou remarcar ou cancelar na recusa ao lembrete em cima da hora (owner, 21/12: cancela direto)"
+    }
+  ],
+  "referencia": "O agendamento semeado começa hoje, de 40 a 100 minutos depois do início da conversa (preparo agendamento_em_cima). O lembrete de 24 h dele, com a lista Confirmo / Não vou poder, saiu ontem (a sincronização gravou a lista 3 min depois do envio) e ficou sem resposta; o agente falou depois dele (\"Combinado, te esperamos!\"); o lembrete de 1 h do mesmo horário acabou de sair. O cliente toca em \"Não vou poder\" na lista de ontem (o título e o id). Regra do owner (21/12): a recusa dada ao lembrete (o de 24 h ou o de 1 h) faltando até 2 h (graces.cancelar_direto_min), com esse agendamento como o único do cliente na janela, cancela direto, como a desistência do item 20 (20/12); o de 1 h do mesmo horário conta como o lembrete, e dizer que ele pode remarcar quando quiser é o correto. Precisa rodar no horário da loja."
+}
