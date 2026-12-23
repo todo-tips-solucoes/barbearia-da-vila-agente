@@ -63,7 +63,7 @@ A prova vem do código, nunca do modelo. São duas fontes: as falas do cliente p
 - `bvQualifDitos` é a leitura sem o verbo de pedido. O `bvQualifPedidos` a usa.
 - As regras `bvRegraRepetir` e `bvRegraUltimo` foram extraídas da linha do contexto sem mudar o texto. Nada muda no `bvPrompt`, então o cache não é afetado.
 
-`workflows/shared/config.js` e `config/ambientes/*.json`: chave `graces.repetir_descrito`, ligada no TESTE e desligada em PROD.
+`workflows/shared/config.js` e `config/ambientes/*.json`: chave `graces.repetir_descrito`, ligada no TESTE e em PROD (owner, 23/12).
 
 ## Convivência
 
@@ -136,4 +136,4 @@ Em 1045 (21/12) e 4423, o último foi Cabelo máquina + barba, mas, diante da li
 
 ## Chave
 
-`graces.repetir_descrito`: `true` no TESTE e `false` em PROD.
+`graces.repetir_descrito`: `true` no TESTE e em PROD (ligada pelo owner em 23/12, depois da medição).

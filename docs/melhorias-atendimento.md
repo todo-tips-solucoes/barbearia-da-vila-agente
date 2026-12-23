@@ -2720,7 +2720,7 @@ Com o pacote em pauta, o pacote decide. Criança, duas pessoas, outra pessoa, o 
 - A decisão leva o mesmo item "Outro dia com <ele>" do D5.
 - Com "qualquer barbeiro", nada muda.
 
-Não há chamada a mais à Graces nem ao modelo. Chave `graces.costume_depois`. Teste: `tests/mais-tarde.test.js`, bloco 7. Roteiros: R149 e a contraprova R151.
+Não há chamada a mais à Graces nem ao modelo. Chave `graces.costume_depois`. Teste: `tests/mais-tarde.test.js`, bloco 7. Roteiros: R149 e a contraprova R151. Ligada em PROD pelo owner em 23/12, junto com `graces.repetir_descrito`.
 
 **Avaliados sem mudança.**
 - **2460:** o barbeiro pedido pelo nome perdeu para o de costume. Foi o modelo: nenhum código descarta o barbeiro pelo nome do cliente, e ele não chamou `listar_barbeiros`.
