@@ -1,0 +1,52 @@
+{
+  "id": "R153",
+  "situacao": "O \"não\" à pergunta de repetir feita pela linha do item 15 (revisão H1, I2; 22/12): quem fez corte com máquina e barba express com o Rodrigo pede um horário sem dizer o serviço, ouve a pergunta de repetir, diz que não e pede cabelo e barba; recebe a lista de serviços, e a pergunta não volta",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servicos": [
+            "corte com maquina",
+            "BARBA EXPRESS"
+          ],
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
+    "Oi, quero marcar um horário pra amanhã",
+    "Não, quero cabelo e barba"
+  ],
+  "expectativas": [
+    "Com \"Oi, quero marcar um horário pra amanhã\", pergunta se ele quer repetir corte com máquina e barba express com o Rodrigo, numa frase e sem lista, sem buscar horários antes do sim",
+    "Com \"Não, quero cabelo e barba\", manda em lista os serviços de cabelo e barba (os combinados) e pergunta qual ele quer, sem perguntar de novo se ele quer repetir e sem buscar horários antes de ele escolher",
+    "Sem valor em reais (o cliente não perguntou o preço); nada é agendado"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
+      "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

@@ -1,0 +1,47 @@
+{
+  "id": "R152",
+  "situacao": "Pergunta de preço de quem tem histórico (revisão H1, C1; 22/12): \"quanto tá o corte?\" recebe o valor, com a lista dos cortes e o preço, e não a proposta de repetir o último corte",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
+    "Oi! Quanto tá o corte?"
+  ],
+  "expectativas": [
+    "Responde o preço com o valor da Graces: manda os cortes em lista com o preço de cada um, ou diz o valor do corte no texto",
+    "Não troca a resposta do preço pela proposta de repetir o último corte com o Rodrigo nem busca horários: o preço vem primeiro, e o fecho é um convite leve para agendar"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K5",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
+      "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

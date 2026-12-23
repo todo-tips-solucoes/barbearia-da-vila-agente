@@ -117,4 +117,85 @@ const horas = (r) => r.final.resultado.opcoes.map((x) => (x.barbeiro && x.barbei
   assert.deepEqual(rd.final.efeitos.opcoes.itens.map((x) => [x.rotulo, x.valor.a_partir || null]), [['18:40 Black', null], ['21:20 Kiel', null], ['Outro dia com Pedro', '18:00']]);
 }
 
+// 7. PROD 22/12 (contato 2742): o de costume sem horario no periodo e com horario depois dele no mesmo dia, e os outros tambem sem o
+// periodo. O texto diz o primeiro horario DELE depois do periodo e o dos outros com o nome do dono, a decisao leva "Outro dia com <ele>"
+// e "Outro horario no dia" busca o dia dele (antes: "o Kiel nao tem de manha; ha horarios a partir das 12h40", e o 12:40 era do Black).
+// Chave graces.costume_depois; revisao 22/12 (I1 a I3, M1, M2).
+{
+  const cd = { ...cfg, graces: { outro_dia_dias: 6, max_consultas_estagio: 20, costume_depois: true } };
+  const sem = { ...cd, graces: { ...cd.graces, costume_depois: false } };
+  const deCostume = { idCliente: 'c1', ultimo: { servico: SV, barbeiro: KIEL } };
+  // o de costume (1 grade), quem faz o servico e os outros (as grades na ordem da lista de quem faz, sem ele)
+  const rodar = (o, c, kiel, outros, faz = [KIEL, BLACK, PEDRO], pedido = deCostume) => {
+    let s = g.bvGPlano(norm(o), { opcoes: {}, pedido }, c);
+    s = g.bvGPasso(s.st, [grade(kiel), livre()], c);
+    s = g.bvGPasso(s.st, [ok(faz)], c);
+    return s.final || g.bvGPasso(s.st, [...outros.map(grade), ...outros.map(livre)], c).final;
+  };
+  const rot = (r) => r.resultado.opcoes.map((x) => x.rotulo || `${x.hora} ${x.barbeiro}`);
+  // o toque num item da decisao, no turno seguinte: o plano e a resposta da Graces a cada consulta (grades por barbeiro)
+  const tocar = (r, rotulo, grades) => {
+    const it = r.efeitos.opcoes.itens.find((x) => x.rotulo === rotulo);
+    let s = g.bvGPlano(norm({ id_opcao: it.id }), { opcoes: r.efeitos.opcoes, pedido: { ...deCostume, ...r.efeitos.pedido } }, cd);
+    const log = [];
+    while (s.reqs) { log.push(...s.reqs); s = g.bvGPasso(s.st, s.reqs.map((q) => (q.path === '/agenda/horarios-livres' ? grade(grades[q.qs.idProfissional] || []) : livre())), cd); }
+    return { it, f: s.final, quem: [...new Set(log.filter((q) => q.qs && q.qs.idProfissional).map((q) => q.qs.idProfissional))] };
+  };
+  // 7a. o caso de 22/12: ninguem tem de manha; o Kiel tem 16:00 e 16:40, o Black 12:40. Fatos curtos, o nome junto de cada hora, sem
+  // "que nao e Kiel", e a busca seguinte sem periodo
+  const r = rodar({ periodo: 'manha' }, cd, ['16:00', '16:40'], [['12:40', '17:20'], []]);
+  assert.deepEqual(rot(r), ['Outro horário no dia', 'Outro dia com Kiel']);
+  assert.equal(r.resultado.orientacao, 'Kiel, o barbeiro de costume do cliente, não tem horário de manha nesse dia, e nenhum outro barbeiro tem. O primeiro horário dele mais tarde, no mesmo dia, é 16:00. De outro barbeiro, o primeiro é 12:40, com o Black.'
+    + ' Diga isso em uma ou duas frases curtas, sempre com o nome do barbeiro junto da hora (por exemplo: "De manhã, o Kiel não tem horário, nem os outros barbeiros, mas ele tem a partir das 16:00. Se preferir mais cedo, o Black tem às 12:40."), e pergunte o que ele prefere; as opções vão em lista junto ("Outro dia com Kiel" busca os próximos dias dele).'
+    + ' Se o cliente escolher a hora do Kiel, chame horarios_livres com essa hora, sem periodo e sem qualquer; se escolher a do Black, com qualquer=true e essa hora, sem periodo.');
+  assert.doesNotMatch(r.resultado.orientacao, /não é Kiel|mas tem depois|lotad/);
+  // o item "Outro dia com Kiel" da decisao e o mesmo do D5: o toque busca os proximos dias so do Kiel
+  const od = tocar(r, 'Outro dia com Kiel', {});
+  assert.deepEqual([od.it.valor, od.quem], [{ acao: 'outro_dia', data: D, ag: null, periodo: 'manha', a_partir: null }, ['b3']]);
+  // 7b. I2: o Black tambem tem 16:00 e vem antes na lista de quem faz; "Outro horario no dia" mostra o dia do Kiel, nunca o 16:00 com o Black
+  const r2 = rodar({ periodo: 'manha' }, cd, ['16:00', '16:40'], [['12:40', '16:00'], []], [BLACK, KIEL, PEDRO]);
+  assert.equal(r2.efeitos.opcoes.itens[0].valor.qualquer, false);
+  const oh = tocar(r2, 'Outro horário no dia', { b2: ['12:40', '16:00'], b3: ['16:00', '16:40'] });
+  assert.deepEqual([oh.quem, oh.f.resultado.opcoes.map((x) => [x.hora, x.barbeiro])], [['b3'], [['16:00', 'Kiel'], ['16:40', 'Kiel']]]);
+  // o horario do outro barbeiro depois do do de costume nao e citado (o "mais cedo" e o dele)
+  assert.doesNotMatch(rodar({ periodo: 'manha' }, cd, ['13:20'], [['16:00'], []]).resultado.orientacao, /Black|qualquer=true/);
+  // 7c. I1: os outros sem nada no dia e o de costume mais tarde: a decisao com o item dele, sem "dia lotado"
+  const r3 = rodar({ periodo: 'manha' }, cd, ['16:00', '16:40'], [[], []]);
+  assert.deepEqual(rot(r3), ['Outro horário no dia', 'Outro dia com Kiel']);
+  assert.match(r3.resultado.orientacao, /^Kiel, o barbeiro de costume do cliente, não tem horário de manha nesse dia, e nenhum outro barbeiro tem\. O primeiro horário dele mais tarde, no mesmo dia, é 16:00\. Diga isso/);
+  assert.doesNotMatch(r3.resultado.orientacao, /lotad|De outro barbeiro|qualquer=true/);
+  assert.deepEqual(tocar(r3, 'Outro horário no dia', { b3: ['16:00', '16:40'] }).quem, ['b3']);
+  // 7d. os outros tem de manha: a lista e a deles, e o texto diz tambem o primeiro horario do de costume no dia
+  const l = rodar({ periodo: 'manha' }, cd, ['16:00', '16:40'], [['10:00', '12:40'], []]);
+  assert.deepEqual(rot(l), ['10:00 Black', 'Outro dia com Kiel']);
+  assert.match(l.resultado.orientacao, /^Kiel, o barbeiro de costume do cliente, não tem horário de manha nesse dia\. O primeiro horário dele mais tarde, no mesmo dia, é 16:00\. .*"De manhã, o Kiel não tem horário, mas ele tem a partir das 16:00\. Com outros barbeiros, tem estes horários:".*\("Outro dia com Kiel" busca os próximos dias dele\)\. Se o cliente escolher a hora do Kiel, chame horarios_livres com essa hora, sem periodo e sem qualquer\. a lista mostra um barbeiro por horário/);
+  // 7e. o de costume sem nada no dia: sem horario dele; o do outro barbeiro com o nome, e a decisao leva o item dele
+  const n = rodar({ periodo: 'manha' }, cd, [], [['12:40'], []]);
+  assert.deepEqual([rot(n), n.efeitos.opcoes.itens[0].valor.qualquer], [['Outro horário no dia', 'Outro dia com Kiel'], true]);
+  assert.match(n.resultado.orientacao, /^Kiel, o barbeiro de costume do cliente, não tem horário de manha nesse dia, e nenhum outro barbeiro tem\. De outro barbeiro, o primeiro é 12:40, com o Black\. .*"De manhã, o Kiel não tem horário, nem os outros barbeiros\. O Black tem às 12:40\."/);
+  // R2-2: so os outros sem o periodo (pedido de noite; o Kiel so 14:00, o Black so 15:20), sem horario de ninguem depois dele: o texto diz
+  assert.match(rodar({ periodo: 'noite' }, cd, ['14:00'], [['15:20'], []]).resultado.orientacao, /^Kiel, o barbeiro de costume do cliente, não tem horário de noite nesse dia, e nenhum outro barbeiro tem\. Diga isso/);
+  // 7f. M1: so o de costume faz o servico e tem horario mais tarde: a mesma decisao, com a lista do dia dele (antes, escolha em texto)
+  const u = rodar({ periodo: 'manha' }, cd, ['16:00'], [], [KIEL]);
+  assert.deepEqual([rot(u), u.efeitos.opcoes.itens[0].valor.qualquer], [['Outro horário no dia', 'Outro dia com Kiel'], false]);
+  assert.match(u.resultado.orientacao, /^Kiel, o barbeiro de costume do cliente, não tem horário de manha nesse dia\. O primeiro horário dele mais tarde, no mesmo dia, é 16:00\. /);
+  assert.equal(rodar({ periodo: 'manha' }, cd, [], [], [KIEL]).resultado.orientacao, 'Kiel não tem horário nesse dia e não há outro barbeiro para este serviço; sugira outro dia');
+  // 7g. chave desligada: como antes (o "depois" dos outros sem o nome, "Outro dia" sem o de costume)
+  const d = rodar({ periodo: 'manha' }, sem, ['16:00', '16:40'], [['12:40', '17:20'], []]);
+  assert.deepEqual([rot(d), d.efeitos.opcoes.itens[0].valor.qualquer], [['Outro horário no dia', 'Outro dia'], true]);
+  assert.match(d.resultado.orientacao, /^Kiel, o barbeiro de costume do cliente, não tem horário de manha nesse dia: diga isso ao cliente; sem horário livre de manha nesse dia, mas tem depois, a partir das 12:40 \(/);
+  assert.doesNotMatch(JSON.stringify(d.resultado), /16:00|com o Black/);
+  assert.equal(rodar({ periodo: 'manha' }, sem, ['16:00', '16:40'], [[], []]).resultado.orientacao, 'Kiel, o barbeiro de costume do cliente, não tem horário de manha nesse dia: diga isso ao cliente; dia lotado; sugira outro dia');
+  assert.match(rodar({ periodo: 'manha' }, sem, ['16:00'], [], [KIEL]).resultado.orientacao, /^Kiel não tem horário nesse dia e não há outro/);
+  // 7h. M2: o barbeiro do agendamento (servico a mais no dia dele, doAg) segue o texto de antes, com a chave ligada
+  const ag = { opcao_id: 'a1', idAgenda: 'g1', idServico: 'sx', servico: 'barba', horaInicio: `${D}T16:00:00`, idProfissional: 'b3', profissional: 'Kiel' };
+  const pa = (c) => rodar({ periodo: 'manha', id_opcao_agendamento: 'a1', id_opcao_servico: '1' }, c, ['16:40'], [['12:40'], []], [KIEL, BLACK, PEDRO], { ...deCostume, servico: SV, servicos_vistos: [{ id: '1', ...SV }], agendamentos: [ag] });
+  assert.deepEqual([pa(cd).resultado, rot(pa(cd))], [pa(sem).resultado, ['Outro horário no dia', 'Outro dia']]);
+  assert.match(pa(cd).resultado.orientacao, /^Kiel, o barbeiro do agendamento, não tem horário de manha nesse dia: diga isso ao cliente; sem horário livre de manha nesse dia, mas tem depois, a partir das 12:40 \(/);
+  // 7i. qualquer barbeiro (contraprova do R151): como antes, com a chave ligada
+  const q = g.bvGPasso(g.bvGPlano(norm({ periodo: 'manha', qualquer: true }), { opcoes: {}, pedido: { idCliente: 'c1', servico: SV, barbeiros: [{ opcao_id: '1', ...KIEL }, { opcao_id: '2', ...BLACK }], ultimo: deCostume.ultimo } }, cd).st, [grade(['16:00', '16:40']), grade(['12:40']), livre(), livre()], cd);
+  assert.deepEqual(rot(q.final), ['Outro horário no dia', 'Outro dia']);
+  assert.match(q.final.resultado.orientacao, /^sem horário livre de manha nesse dia, mas tem depois, a partir das 12:40 \(se ele quiser, busque de novo com a hora que ele escolher\)/);
+}
+
 console.log('mais-tarde.test.js ok');

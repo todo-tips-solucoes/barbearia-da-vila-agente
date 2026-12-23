@@ -263,7 +263,7 @@ function bvCompor(textoModelo, oferta, cfg, ofertaNova = false, aguardaConfirmac
   // D20 (PROD 18-20/12): texto que ja diz "hoje" ou "amanhã" do dia da lista dispensa a linha; nome todo em maiusculas sai em minusculas
   const hojeSP = bvHojeSP(cfg.agora_ms || Date.now());
   const relativo = (dOf === hojeSP && /(?:^|[^a-z])hoje(?:$|[^a-z])/.test(txtN)) || (dOf === bvHojeSP(Date.parse(`${hojeSP}T12:00:00-03:00`) + 864e5) && /(?:^|[^a-z])amanha(?:$|[^a-z])/.test(txtN));
-  const svDia = svOf === svOf.toUpperCase() ? svOf.toLowerCase() : svOf;
+  const svDia = bvNomeMinusc(svOf);
   const diaOf = dOf && !outroDia && !relativo && !citadas.includes(ddmmOf) ? `Horários ${svDia ? `de ${svDia} ` : ''}para ${semOf}, ${ddmmOf}.` : '';
   // promessa sem lista: resposta vazia, e quem chama manda o pedido de repetir (textos.sem_entrega); com lista, a lista segue
   if (promessa && !itens.length) return [];
@@ -375,7 +375,18 @@ function bvClienteRelido(pedido, r, agora) {
 }
 // Frase-modelo do barbeiro de costume (owner, 17/12): o de costume e quem mais atendeu nos ultimos cortes, nao o da ultima visita:
 // a frase nunca diz "como da ultima vez".
+// D20 (PROD 18-20/12): nome de servico todo em maiusculas sai em minusculas no texto ao cliente ("BARBA EXPRESS" -> "barba express")
+const bvNomeMinusc = (s) => (s === s.toUpperCase() ? s.toLowerCase() : s);
 const bvComCostume = (b, crianca = false) => `com o ${b}, que ${crianca ? 'costuma fazer o corte das crianças do seu cadastro' : 'costuma te atender'}`;
+// O que fazer com a visita do ultimo corte, num lugar so: a linha do contexto (bvContextoCliente) e a ferramenta listar_servicos diante do
+// servico descrito pelo cliente (graces.js, bvgRepetirDescrito) dizem o mesmo. ss/s: os nomes; com: ' ' + bvComCostume(b) ou ''.
+// D4 e item 15 (20/12): mais de um servico na visita, pergunta antes de buscar. busca: o que fazer com o sim (o combinado como ultimo,
+// owner 22/12, busca o servico do ultimo atendimento).
+const BV_BUSCA_REPETIR = 'chame listar_servicos com o nome de cada um (um termo por chamada) e horarios_livres com id_opcoes_servicos com os ids devolvidos';
+const bvRegraRepetir = (ss, com, busca = BV_BUSCA_REPETIR) => 'pergunte, numa frase só e sem lista, se ele quer repetir ' + ss + com + ' (é pergunta, não afirmação); se faltar o dia, pergunte-o na mesma frase; se ele já disse o dia, diga que, aceitando, você já mostra os horários desse dia. Antes do sim, nada de lista de serviços, listar_servicos, horarios_livres, resumo ou "posso confirmar?". Se ele quiser outro serviço, siga o fluxo normal com o que ele disser. Só com o sim a repetir, ' + busca + '.';
+// Um servico so: proposta em afirmacao e, com o barbeiro de costume, a busca no mesmo turno.
+const bvRegraUltimo = (s, b, com) => 'proponha, em afirmação, ' + s + com + (com ? ',' : '') + ' e pergunte só '
+  + (b ? 'o dia (se faltar), sem listar serviços nem barbeiros; com o dia dito, busque no mesmo turno' : 'o barbeiro, com a lista (listar_barbeiros com id_opcao_servico ult)') + '; para buscar, horarios_livres sem id_opcao_servico.';
 function bvContextoCliente(c, neutralizar, agora) {
   const n = (x) => neutralizar(String(x));
   let t = '\nNome do cliente (dado): ' + (c.nome ? n(c.nome) + '. Cliente já identificado pelo telefone: não chame identificar_cliente.' : 'desconhecido; não chame o cliente por nome.');
@@ -418,14 +429,13 @@ function bvContextoCliente(c, neutralizar, agora) {
   const b = u.barbeiro ? n(u.barbeiro) : '', com = b ? ' ' + bvComCostume(b) : '';
   const ec = [u.servico, ...(Array.isArray(u.servicos) ? u.servicos : [])].some(bvEhCorte), rot = ec ? '\nCorte do cliente (dado): ' : '\nÚltimo serviço do cliente (dado): ';
   if (Array.isArray(u.servicos) && u.servicos.length > 1) { // D4: a visita do ultimo corte teve mais de um servico; a pergunta ja cita o barbeiro
-    const ss = u.servicos.map(n).join(' e ');
+    const ss = u.servicos.map((x) => bvNomeMinusc(n(x))).join(' e ');
     t += rot + (ec ? 'na visita do último corte' : 'no último atendimento') + ' ele fez ' + ss + (b ? '; barbeiro de costume, ' + b : '') + '.'
-      + ' Pedido de agendamento para ele mesmo sem dizer o serviço (cumprimento sozinho não é pedido: só cumprimente e pergunte como pode ajudar): pergunte, numa frase só e sem lista, se ele quer repetir ' + ss + com + ' (é pergunta, não afirmação); se faltar o dia, pergunte-o na mesma frase; se ele já disse o dia, diga que, aceitando, você já mostra os horários desse dia. Antes do sim, nada de lista de serviços, listar_servicos, horarios_livres, resumo ou "posso confirmar?". Se ele quiser outro serviço, siga o fluxo normal com o que ele disser. Só com o sim a repetir, chame listar_servicos com o nome de cada um (um termo por chamada) e horarios_livres com id_opcoes_servicos com os ids devolvidos.';
+      + ' Pedido de agendamento para ele mesmo sem dizer o serviço (cumprimento sozinho não é pedido: só cumprimente e pergunte como pode ajudar): ' + bvRegraRepetir(ss, com);
   } else if (u.servico) {
-    const s = n(u.servico);
+    const s = bvNomeMinusc(n(u.servico));
     t += rot + 'o último foi ' + s + (b ? '; barbeiro de costume, ' + b : '') + '.'
-      + ' Pedido de agendamento para ele mesmo sem outro serviço' + (ec ? ' ("um corte" é este)' : '') + ' (cumprimento sozinho não é pedido): proponha, em afirmação, ' + s + com + (com ? ',' : '') + ' e pergunte só '
-      + (b ? 'o dia (se faltar), sem listar serviços nem barbeiros; com o dia dito, busque no mesmo turno' : 'o barbeiro, com a lista (listar_barbeiros com id_opcao_servico ult)') + '; para buscar, horarios_livres sem id_opcao_servico.'
+      + ' Pedido de agendamento para ele mesmo sem outro serviço' + (ec ? ' ("um corte" é este)' : '') + ' (cumprimento sozinho não é pedido): ' + bvRegraUltimo(s, b, com)
       + (bvServicoDeIdade(u.servico) ? ' Atenção: esse último serviço é de criança ou adolescente e o telefone pode ser de um responsável: se a mensagem não falar do filho ou da criança, não presuma; pergunte para quem é o atendimento e qual serviço, com listar_servicos.' : '');
   }
   if (k) { // D3 e D6: o corte das criancas tem ranking proprio; o barbeiro da equipe no topo dele leva o pedido da crianca para a equipe
@@ -1440,7 +1450,7 @@ const BV_PERIODO_FALA = /(?:^|[^a-z])(?<!boa )(manha|tarde|noite)(?:$|[^a-z])/;
 // shortcut: barbeiro so pelo titulo de uma lista ja enviada na sessao (sem hora; servico e decisao tambem contam como dado novo); o nome
 // que o cliente conhece de fora nao conta e o laco fica como era. Upgrade: os barbeiros do pedido no bvSinaisTurno.
 // Troca de servico diante da lista de horarios (18/12, R18 no TESTE): a fala muda a faixa do servico da oferta atual (lista de crianca e
-// "adulto", ou lista de adulto e crianca, filho ou filha). E dado novo do laco (bvDadoNovo); no Preparar vira a linha que manda buscar de
+// "adulto", ou lista de adulto e crianca citada, bvgCitaCrianca). E dado novo do laco (bvDadoNovo); no Preparar vira a linha que manda buscar de
 // novo; no Compor, sem busca nova no turno, a lista antiga nao volta nem transfere pelo laco: ela e de outro servico, e o toque marcaria o
 // servico errado (o modelo mandava a lista da crianca de novo como se fosse a do adulto, e na terceira vez o Compor transferia).
 // Mesma faixa (PROD 19/12, 10759: trocar o corte com maquina pelo simples, e a lista do corte com maquina voltou): a fala pede (troca,
@@ -1448,22 +1458,61 @@ const BV_PERIODO_FALA = /(?:^|[^a-z])(?<!boa )(manha|tarde|noite)(?:$|[^a-z])/;
 // que o servico da lista nao tem; a pergunta de preco ("quanto fica o corte com barba?") nao pede. shortcut: so pelo vocabulario de
 // BV_QUALIF; "corte com maquina" diante da lista do maquina simples nao conta (os dois tem maquina); ampliar se aparecer outro caso.
 // -> linha do contexto ou ''.
-const BV_QUALIF = /(?:^|[^a-z])(adult[oa]s?|maquina|simples|pente|tesoura|degrade|navalhad[oa]|barbas?|sobrancelhas?|pigment[a-z]*|luzes|platinad[oa])(?=$|[^a-z])/g;
+const BV_QUALIF_PALAVRAS = 'adult[oa]s?|maquina|simples|pente|tesoura|degrade|navalhad[oa]|barbas?|sobrancelhas?|pigment[a-z]*|luzes|platinad[oa]'; // tambem em graces.js (BVG_QUALIF_SERVICO)
+const BV_QUALIF = new RegExp(`(?:^|[^a-z])(${BV_QUALIF_PALAVRAS})(?=$|[^a-z])`, 'g');
 const BV_PEDE_SERVICO = /(?:^|[^a-z])(?:troc[a-z]*|mud[a-z]*|no lugar|na verdade|prefiro|quero|queria|pode ser)(?:$|[^a-z])/;
 // O qualificador negado nao pede servico ("sem barba", "não precisa de barba"; o mesmo prefixo do BVG_NAO_E_OS_DOIS de graces.js).
 // shortcut: "faço a barba em casa" segue contando; ampliar se aparecer em PROD.
 const BV_NEGA_ANTES = /(?:^|[^a-z])(?:sem|nao|nem)\s+(?:(?:a|o|de|fazer|quero|precisa|vou)\s+){0,2}$/;
-// Os qualificadores que a fala (ja em bvFala) pede, nas 5 primeiras letras; [] sem pedido. Tambem no agendar (graces.js, qualif_pedidos).
-const bvQualifPedidos = (t) => (BV_PEDE_SERVICO.test(t) ? [...t.matchAll(BV_QUALIF)].filter((m) => !BV_NEGA_ANTES.test(t.slice(0, m.index + m[0].length - m[1].length))).map((m) => m[1].slice(0, 5)) : []);
+// Os qualificadores que a fala (ja em bvFala) diz sem negar, nas 5 primeiras letras (re: BV_QUALIF ou outra lista no mesmo formato, global
+// e com a palavra no grupo 1). bvQualifPedidos: so com pedido; [] sem ele. Tambem no agendar (graces.js, qualif_pedidos).
+const bvQualifDitos = (t, re = BV_QUALIF) => [...t.matchAll(re)].filter((m) => !BV_NEGA_ANTES.test(t.slice(0, m.index + m[0].length - m[1].length))).map((m) => m[1].slice(0, 5));
+const bvQualifPedidos = (t) => (BV_PEDE_SERVICO.test(t) ? bvQualifDitos(t) : []);
 // Algum qualificador pedido que nenhum dos servicos tem no nome
 const bvOutroQualif = (qs, servs) => qs.some((q) => !servs.some((s) => bvNormalizarDescricao(String(s || '')).toLowerCase().includes(q)));
+// Outra pessoa citada na fala ("corte do meu filho"): o vocabulario das pessoas, tambem do graces.js (BVG_OUTRA_PESSOA, BVG_PROX_PROVA).
+const BVG_GENTE = '(?:filh[oa]s?|sobrinh[oa]s?|net[oa]s?|criancas?|menin[oa]s?)';
+// Pedido para crianca (S12 e RS3, 17/12): filho, filha, neto, sobrinho, crianca, menino ou enteado (o vocabulario de BVG_GENTE) na fala
+// do turno ou da sessao (sinais.falas, do fluxo; derivado na normalizacao do bv-graces) ou na busca anterior (busca.crianca). Leva o
+// servico adulto ao ranking das criancas na barreira da equipe (bvgDaEquipe), do lado conservador; "pro meu marido" nao.
+const BVG_CRIANCA = new RegExp(`\\b(?:${BVG_GENTE}|entead[oa]s?)\\b`);
+const bvgCitaCrianca = (falas) => falas.some((f) => BVG_CRIANCA.test(bvNormalizarDescricao(String(f || '').slice(0, 600)).toLowerCase()));
+// Idade de adulto (owner, 22/12: a crianca "com idade de criança"; revisao M1 a M3): as idades ditas de outra pessoa, nunca a de quem
+// escreve ("eu tenho 40 anos"): "N anos", o numero logo depois de filho, neto... ("meu filho 8", "filho, ele tem 25") e "ele é adulto",
+// "são adultos". Todas de adulto (18 ou mais, dezena por extenso) -> true. shortcut: o numero sem "anos" longe da pessoa nao conta.
+// A hora logo depois da pessoa ("eu e meu filho, 10:00") e "tem 2 anos que" nao sao idade (revisao da rodada 3).
+const BV_DEZENA = '(?:vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)(?:\\s+e\\s+[a-z]+)?', BV_DEZENA_RE = new RegExp(`^${BV_DEZENA}$`);
+const BV_IDADE_N = `(${BV_DEZENA}|${BV_NUM_IDADE})(?!\\s*(?:anos?|mes|meses)\\s+que\\b)`; // "tem 2 anos que" e tempo, nao idade
+const BV_IDADES = new RegExp(`(?:^|[^a-z0-9])(?:(eu|tenho)\\s+(?:(?:uns|umas|ja|com)\\s+)?)?${BV_IDADE_N}\\s*(?:anos?|aninhos?)(?![a-z])`
+  + `|\\b${BVG_GENTE}[\\s,]+(?:(?:de|tem|com|ja|e|ele|ela|esta|ta|que|uns|umas|fez|vai|fazer)\\s+){0,3}${BV_IDADE_N}(?![a-z0-9:])`
+  + '|\\b(?:ele|ela|eles|elas|outr[oa]s?|sao|ja)\\s+(?:(?:e|sao|ja)\\s+){0,2}(adult)[oa]s?\\b', 'g');
+const bvIdadesDitas = (t) => [...t.replace(BV_DURACAO, ' ').matchAll(BV_IDADES)].filter((m) => !m[1]).map((m) => m[2] || m[3] || m[4]);
+const bvAdulta = (n) => n === 'adult' || n === 'dezoito' || BV_DEZENA_RE.test(n) || Number(n) >= 18;
+const bvIdadeAdulta = (t) => { const ns = bvIdadesDitas(t); return ns.length > 0 && ns.every(bvAdulta); };
+// Prova forte (revisao I3, rodada 4): a idade de crianca dita de outra pessoa, ou "infantil", "juvenil", "kids", "adolescente" ("criança"
+// sozinha nao: "vocês atendem criança?" e pergunta). So ela recusa o sim da sequencia de adultos (outro_e_crianca, graces.js).
+const bvCriancaProvada = (ts) => ts.some((t) => bvServicoDeIdade(t.replace(/(?:^|[^a-z])criancas?(?=$|[^a-z])/g, ' '))) || bvIdadesDitas(ts.join(' . ')).some((n) => !bvAdulta(n));
+// Crianca com idade de crianca nas falas (ja em bvFala), a prova fraca: a forte, ou servico de idade ou filho, neto... (bvgCitaCrianca)
+// sem que todas as idades ditas de outra pessoa sejam de adulto. Um lugar so: a troca de servico (a fala do turno) e o portao e a
+// pergunta do resumo da sequencia (as falas da sessao, i.crianca_idade do graces.js). A barreira do Jayme segue no bvgCitaCrianca puro.
+const bvCriancaDeIdade = (ts) => bvCriancaProvada(ts) || ((ts.some(bvServicoDeIdade) || bvgCitaCrianca(ts)) && !bvIdadeAdulta(ts.join(' . ')));
+// Sequencia so de adultos com dois cortes ou mais (revisao I1): uma pessoa nao faz dois cortes, entao so ela pode ter o corte da crianca;
+// "cabelo e barba" e de uma pessoa so. servs: os servicos de uma sequencia, com repeticao.
+const bvSeqDeAdultos = (servs) => !servs.some(bvServicoDeIdade) && servs.filter(bvEhCorte).length >= 2;
+// Sequencia (R113, owner 22/12): "dois horários de corte" virou a sequencia de dois adultos, e a resposta a "o outro é para quem?" citou o
+// filho de 9 anos; nada dizia ao modelo que a sequencia ficou velha (ora buscava de novo, ora pedia "escolha novamente" sem lista). So a
+// crianca citada diante da sequencia so de adultos com dois cortes e troca, e a linha e condicional (revisao M2: a crianca pode so
+// acompanhar); o qualificador e o "adulto" ficam com a lista de horarios ("adulto" diante de adulto + infantil e o pedido da sequencia).
 function bvTrocaServico(fala, opcoes) {
-  const its = opcoes && opcoes.tipo === 'horario' && Array.isArray(opcoes.itens) ? opcoes.itens.filter(Boolean) : [];
-  const servs = [...new Set(its.map((x) => String((x.valor || {}).servico || '').trim()).filter(Boolean))];
+  const seq = !!opcoes && opcoes.tipo === 'sequencia';
+  const its = opcoes && (seq || opcoes.tipo === 'horario') && Array.isArray(opcoes.itens) ? opcoes.itens.filter(Boolean) : [];
+  const doItem = (x) => ((seq ? (x.valor || {}).itens : [x.valor]) || []).map((v) => String((v || {}).servico || '').trim()).filter(Boolean);
+  const servs = [...new Set(its.flatMap(doItem))];
   if (!servs.length) return '';
-  const { t } = bvFala(fala), outro = bvOutroQualif(bvQualifPedidos(t), servs);
-  const troca = outro || (servs.some(bvServicoDeIdade) ? /(?:^|[^a-z])adult[oa]s?(?:$|[^a-z])/.test(t) : bvServicoDeIdade(t) || /(?:^|[^a-z])filh[oa]s?(?:$|[^a-z])/.test(t));
-  return troca ? `\nA mensagem nova troca o serviço da lista de horários atual, que é de ${bvNeutralizar(servs.join(', '))} (dado): essa lista não vale para o pedido de agora. Busque os horários de novo (horarios_livres) com o serviço que ele pediu antes de oferecer horário.` : '';
+  const { t } = bvFala(fala), crianca = bvCriancaDeIdade([t]), lista = bvNeutralizar(servs.join(', '));
+  if (seq) return crianca && its.some((x) => bvSeqDeAdultos(doItem(x))) ? `\nA mensagem nova cita uma criança diante da lista de horários atual, que é só de serviço de adulto (${lista}) (dado): se algum dos horários é dela, essa lista não vale; busque os horários de novo (horarios_livres) com o serviço de cada pessoa antes de oferecer horário. Se ela não vai cortar, siga com essa lista.` : '';
+  const troca = bvOutroQualif(bvQualifPedidos(t), servs) || (servs.some(bvServicoDeIdade) ? /(?:^|[^a-z])adult[oa]s?(?:$|[^a-z])/.test(t) : crianca);
+  return troca ? `\nA mensagem nova troca o serviço da lista de horários atual, que é de ${lista} (dado): essa lista não vale para o pedido de agora. Busque os horários de novo (horarios_livres) com o serviço que ele pediu antes de oferecer horário.` : '';
 }
 function bvDadoNovo(fala, opcoes, hist, ms) {
   const its = (Array.isArray(opcoes && opcoes.itens) ? opcoes.itens : []).filter(Boolean);
@@ -1486,6 +1535,10 @@ function bvDadoNovo(fala, opcoes, hist, ms) {
 // A ultima saida do agente (ou da loja: lembrete, confirmacao, retomada) perguntou algo: o "ok" pode ser o sim a ela, e nao so confirmacao
 // (val2012, 278; bv-graces, transferir_atendimento). Em sessao nova o Preparar o aplica a conversa anterior (revisao B1)
 const bvPerguntou = (hist) => { const u = (Array.isArray(hist) ? hist : []).filter((h) => h && h.direcao === 'saida' && !h.equipe).pop(); return !!u && String(u.conteudo || '').includes('?'); };
+// A saida do agente que propos repetir a visita do ultimo corte (a linha do item 15 ou a ferramenta; revisao H1, 22/12). Na sessao
+// (repetir_perguntado): a pergunta nao volta. Na ultima saida (repetir_pendente): o sim e a ela, e busca os servicos da visita
+// (graces.js, bvgRepetirDescrito, bvgAceitouRepetir e bvgListarOsDois)
+const bvSaidaRepetir = (h) => !!h && h.direcao === 'saida' && !h.equipe && /(?:^|[^a-z])repetir(?![a-z])/.test(bvFala(h.conteudo).t);
 function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
   const corrida = bvCorrida(itens, hist);
   const ts = bvToques(itens, opcoes).filter((x) => x.o != null), ids = [...new Set(ts.map((x) => String(x.o.id)))];
@@ -1515,6 +1568,8 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
     // shortcut: so as falas do historico do turno (agente.mensagens_contexto); o pedido mais antigo da sessao some, e o valor so volta se ele perguntar de novo
     preco: bvPediuPreco(falas),
     ...(bvPerguntou(hist) ? { perguntou: true } : {}),
+    ...((Array.isArray(hist) ? hist : []).some(bvSaidaRepetir) ? { repetir_perguntado: true } : {}),
+    ...(bvSaidaRepetir(ult) ? { repetir_pendente: true } : {}),
     ...(velho ? { toque_velho: velho } : {}), // o Preparar diz ao modelo que a lista atual continua valendo (o Compor nao a reenvia: escolheu_opcao)
   };
 }
@@ -1522,6 +1577,6 @@ function bvSinaisTurno({ itens, hist, opcoes, fala, retorno }) {
 if (typeof module !== 'undefined') {
   module.exports = { bvAssuntoPergunta, bvListaCabe, bvNomeBarb, bvEquipeAntes, bvToques, bvToqueVelho, bvRemarcarDaEquipe, bvEscolhaNaLista, bvToqueDireto, bvSaidaDoToque, bvOfereceEquipe, bvPediuPessoa, bvNegou, bvPrometeu, bvCitados, bvLastro, bvSemLastro, bvSoSaudacao, bvPerguntaAberta, bvDatas, bvContextoFeita, bvContextoOferta, bvUltimaPergunta, bvPerguntas, bvVezesDaPergunta, bvVezesDaLista, bvSemDecisaoRepetida, bvFerrEscolha, bvLaco, bvRepetePergunta, bvTerceiraVez, bvDiaSemana, bvCorrigirDiaSemana, bvDiaDito, bvHojeSP, bvLinhaHistorico, bvCorrida, bvQuaseIgual, bvSemRepetir, bvBarbeiroHumano, bvRegraBarbeiros, bvClienteDoResultado, bvClienteDoPedido, bvUltimoAoModelo, bvContextoCliente, bvNeutralizar, bvMontarTurno, bvPromptImagem, bvFiltrarBarbeiros, bvFiltrarServicos, bvSegundaVez, bvNormalizarDescricao, bvResolverOpcao, bvMontarOferta, bvCompor, bvRecencia, bvTransferido, bvContextoRetorno, bvPrometeEquipe, bvDigitacaoMs, bvPrompt, bvFrases, bvSaudar, bvContextoPedido, bvSinaisTurno, bvDisseSim, bvFala, BV_SIM, bvPrimeiroHorario, bvLojaFalouPrimeiro, BV_HHMM, bvIdadeDita, bvServicoDeIdade, BV_DADOS_CADASTRO, BV_SEMANA, bvPediuPreco, bvSemPreco };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { bvTrocaServico, bvHHMM, bvQualifPedidos, bvOutroQualif, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvFaltaCalada, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, BV_PERIODO_FALA, bvDadoNovo });
+if (typeof module !== 'undefined') Object.assign(module.exports, { bvTrocaServico, bvHHMM, bvQualifPedidos, bvQualifDitos, BV_QUALIF_PALAVRAS, bvRegraRepetir, bvRegraUltimo, bvComCostume, BV_BUSCA_REPETIR, bvNomeMinusc, bvOutroQualif, BV_ROTULO_CONTEXTO, bvEntradaTurno, BV_CAB, bvEhCorte, bvFuturosDe, bvClienteRelido, bvCitaSumido, bvTextoAgenda, bvPessoasDitas, bvTextoFaltam, bvFaltaCalada, bvSoSim, BV_NUM_EXTENSO, BVG_PERIODOS, bvgMaisTarde, BV_PERIODO_FALA, bvDadoNovo, BVG_GENTE, bvgCitaCrianca, bvCriancaDeIdade, bvCriancaProvada, bvSeqDeAdultos });
 if (typeof module !== 'undefined') Object.assign(module.exports, { bvSuperada, bvTemOutroAlfabeto, bvSemOutroAlfabeto, bvFeitoSeco, BVG_RAD_CANC, bvNegaVerbo, BVG_NEGA_CANC, BVG_CANCELA, BVG_PEDE_MARCAR, bvgDesistiu, bvDesistiuDe, bvEmCima, bvAgoraSP, bvContextoEmCima });
 if (typeof module !== 'undefined') Object.assign(module.exports, { BV_PASSOU_TOL_MIN, bvHorarioPassou, bvContextoPassou, bvConfirmaChegada, bvFalaChegada, bvCitaOutroDia, bvPassouDoTurno, bvBarraChegada });

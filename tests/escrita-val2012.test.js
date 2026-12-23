@@ -320,9 +320,68 @@ const pac = (p, c = cfg) => (p.reqs && p.reqs.every((q) => q.path === '/agenda/p
   assert.match(inf.f.resultado.para_quem, /^o cliente pediu 2 horários e ninguém disse para quem: este resultado é de um deles/); // depois da escrita, como no item 4
   // Rodada 5 (I4-1): o sim ao resumo dos dois cortes de adulto que diz que o outro e crianca nao grava (barreira da fase 2)
   const prop = { id: T1, acao: 'agendar_conjunto', dados: f.efeitos.proposta_nova.dados };
-  const sim = (fala) => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: T1, texto_cliente: fala }), { opcoes: {}, pedido: { idCliente: 'c1', futuros: [] }, proposta: prop, dia: { agendados: 0 } }, cfg);
+  const sim = (fala, falas = [], pr = prop) => g.bvGPlano(ent({ operacao: 'agendar', proposta_id: T1, texto_cliente: fala, sinais: { falas: [...falas, fala] } }), { opcoes: {}, pedido: { idCliente: 'c1', futuros: [] }, proposta: pr, dia: { agendados: 0 } }, cfg);
   const cr = sim('pode confirmar, o outro é do meu filho de 9 anos');
   assert.deepEqual([cr.reqs, cr.final.resultado.code, cr.final.efeitos.proposta_upd.estado, cr.final.efeitos.falha.motivo], [undefined, 'outro_e_crianca', 'falhou', 'graces|outro_e_crianca']);
   assert.ok(sim('pode confirmar, o outro é do meu irmão').reqs, 'adulto: segue para a escrita');
+  // R113 (owner, 22/12): a crianca citada diante da sequencia so de adultos com dois cortes e troca de servico; o contexto manda buscar de
+  // novo com o servico de cada pessoa, se algum horario e dela (revisao M2). "Adulto" diante de adulto + infantil, o qualificador, o filho
+  // de idade adulta e a sequencia de uma pessoa so (cabelo e barba) nao sao
+  const mista = sq({ idServico: 'sI', servico: 'Corte Infantil ate 11 anos', valor: 70 }), maq = sq({ idServico: 'sM', servico: 'corte com maquina', valor: 80 }), barba = sq({ idServico: 'sB', servico: 'barba', valor: 50 });
+  const LINHA_SEQ = /cita uma criança diante da lista de horários atual, que é só de serviço de adulto \(corte adulto(, corte com maquina)?\) \(dado\): se algum dos horários é dela, essa lista não vale; busque os horários de novo \(horarios_livres\) com o serviço de cada pessoa antes de oferecer horário\. Se ela não vai cortar, siga com essa lista\.$/;
+  for (const f of ['Um é pra mim, corte adulto, e o outro é pro meu filho de 9 anos, corte infantil', 'o outro é do meu filho', 'é pro menino, corte juvenil', 'pra minha filha de dez anos', 'eu tenho 35 anos e meu filho 9 anos', 'eu tenho 40 anos e meu filho 8'])
+    for (const of of [sq(), maq]) assert.match(a.bvTrocaServico(f, of), LINHA_SEQ, f);
+  for (const [f, of] of [['o outro é pro meu filho de 25 anos', sq()], ['meu filho, ele tem 18 anos', sq()], ['o outro é pro meu filho, ele tem 25', sq()], ['meu filho tem vinte e cinco anos', sq()],
+    ['meu filho, ele já é adulto', sq()], ['corte adulto', sq()], ['quero com barba', sq()], ['12:00 Kiel', sq()], ['o outro é do meu filho', barba], ['Boa tarde meninos', barba],
+    ['na verdade os dois adultos', mista], ['Um é pra mim, corte adulto, e o outro é pro meu filho de 9 anos, corte infantil', mista], ['12:00 Kiel', mista]]) assert.equal(a.bvTrocaServico(f, of), '', f);
+  // R113, rodada 2: o modelo ignora a linha e traz outra sequencia so de adultos; o toque com prova nela gravava os dois adultos direto,
+  // um deles para o filho de 9 anos. Com a crianca de idade de crianca citada na sessao (crianca_idade), vai ao resumo, que manda perguntar
+  // para quem e o outro corte (rodada 3, I2), e o sim nao grava os dois adultos (outro_e_crianca, com a mesma condicao do portao)
+  const FILHO = [...DOIS, 'Um é pra mim, corte adulto, e o outro é pro meu filho de 9 anos, corte infantil', '12:00 Kiel'];
+  for (const of of [sq(), maq]) {
+    const r2 = roda(FILHO, of, { para_quem: T1 });
+    assert.equal(r2.posts, 0, 'nada gravado antes do sim');
+    assert.deepEqual([r2.f.resultado.aguardando_confirmacao, r2.f.efeitos.proposta_nova.acao], [true, 'agendar_conjunto']);
+    assert.match(r2.f.resultado.crianca, /^o cliente citou uma criança nesta conversa e este resumo só tem serviço de adulto: na mesma mensagem do resumo, pergunte para quem é o outro corte: sendo de criança, busque de novo \(horarios_livres\) com o serviço de cada pessoa, o da criança pela idade dela; se ele disser que os dois são adultos, siga com este resumo$/);
+    const pr = { id: T1, acao: 'agendar_conjunto', dados: r2.f.efeitos.proposta_nova.dados };
+    for (const fala of ['sim', 'pode sim', 'pode confirmar', 'sim, o outro é do meu filho de 9']) {
+      const x = sim(fala, FILHO, pr);
+      assert.deepEqual([x.reqs, x.final.resultado.code, x.final.efeitos.proposta_upd.estado], [undefined, 'outro_e_crianca', 'falhou'], fala); // nenhum grava os dois adultos
+      assert.match(x.final.resultado.orientacao, /^o cliente disse nesta conversa a idade de uma criança ou um serviço de criança, e este resumo só tem serviço de adulto: nada foi marcado e esta confirmação deixou de valer\. Diga isso numa frase e busque de novo \(horarios_livres\) com o serviço de cada pessoa, o da criança pela idade dela$/);
+    }
+  }
+  assert.equal(roda(FILHO, mista, { para_quem: T1 }).posts, 2); // com o servico da crianca na sequencia, o toque grava como antes
+  // revisao I1: uma pessoa nao faz dois cortes; "cabelo e barba" com cumprimento no plural ou o filho citado de passagem grava no toque
+  for (const f of ['Boa tarde meninos, quero cabelo e barba amanhã à tarde', 'Oi, meu filho me indicou, quero cabelo e barba amanhã à tarde']) {
+    const r3 = roda([f, '12:00 Kiel'], barba);
+    assert.deepEqual([r3.posts, r3.f.resultado.crianca], [2, undefined], f);
+  }
+  // revisao M3: o filho de idade adulta, dito ou dito adulto depois, nao e recusado no sim
+  const DOISF = ['Oi! Quero marcar dois cortes amanhã à tarde, pra mim e pro meu filho', '12:00 Kiel'];
+  for (const fala of ['pode confirmar, o outro é do meu filho de 25 anos', 'pode confirmar, os dois são adultos', 'sim, ele já é adulto']) assert.ok(sim(fala, DOISF).reqs, fala);
+  // revisao I3 (rodada 4): so a prova forte recusa o sim, a idade de crianca dita ou "infantil", "juvenil", "kids", "adolescente". A
+  // palavra de crianca sem idade (cumprimento, "meu filho me indicou", "vocês atendem criança?", o filho adulto) so leva ao resumo, que
+  // pergunta; o sim grava. A hora depois da pessoa ("eu e meu filho, 10:00") e "tem 2 anos que" nao sao idade
+  const FRACAS = [['Boa tarde meninos, quero dois cortes amanhã à tarde, pra mim e pro meu irmão', '12:00 Kiel'], ['Bom dia meninas! Dois cortes adulto amanhã, eu e meu pai', '12:00 Kiel'],
+    ['Oi, meu filho me indicou. Quero dois cortes amanhã, pra mim e pro meu amigo', '12:00 Kiel'], ['Vocês atendem criança?', 'ah ok. Então dois cortes amanhã pra mim e meu irmão', '12:00 Kiel'],
+    DOISF, ['Quero dois cortes amanhã, eu e meu filho, pode ser 10:00?', '12:00 Kiel'], ['Quero dois cortes amanhã pra mim e pro meu filho, tem 2 anos que a gente não corta aqui', '12:00 Kiel']];
+  for (const c of FRACAS) {
+    const t = roda(c, sq(), { para_quem: T1 });
+    assert.deepEqual([t.posts, !!t.f.resultado.crianca], [0, true], c[0]); // a fraca: resumo com a pergunta
+    const pr = { id: T1, acao: 'agendar_conjunto', dados: t.f.efeitos.proposta_nova.dados };
+    assert.ok(sim('sim', c, pr).reqs, c[0]);
+    for (const r of ['é pro meu irmão', 'dois adultos', 'ele tem 25', 'é maior de idade']) assert.ok(sim('pode confirmar', [...c, r], pr).reqs, `${c[0]} / ${r}`);
+  }
+  // a forte recusa: o R113 (filho de 9, corte infantil) e a idade de crianca dita sem o servico
+  for (const c of [FILHO, ['Quero dois cortes amanhã, pra mim e pro meu filho de 9 anos', '12:00 Kiel'], ['Dois cortes amanhã, pra mim e pro Pedro', 'ele tem 9 anos', '12:00 Kiel']]) {
+    const t = roda(c, sq(), { para_quem: T1 }), pr = { id: T1, acao: 'agendar_conjunto', dados: t.f.efeitos.proposta_nova.dados };
+    assert.deepEqual([t.posts, sim('sim', c, pr).final.resultado.code], [0, 'outro_e_crianca'], c[0]);
+  }
+  assert.equal(roda([...DOISF.slice(0, 1), 'ele tem 30 anos', '12:00 Kiel']).posts, 2); // e o toque grava direto (sem o resumo extra)
+  // a lista de horarios le o mesmo vocabulario e a mesma idade: o filho adulto nao troca, o sobrinho troca, e a idade de quem escreve
+  // nao conta (revisao M1)
+  for (const f of ['e pro meu filho de 30 anos?', 'meu filho tem 25']) assert.equal(a.bvTrocaServico(f, oferta([item('1', '15:00')])), '', f);
+  for (const f of ['e pro meu sobrinho?', 'eu tenho 40 anos e meu filho 8', 'meu filho tem 8 e eu 40 anos', 'eu tenho 35 anos e o outro é do meu filho'])
+    assert.match(a.bvTrocaServico(f, oferta([item('1', '15:00')])), /com o serviço que ele pediu antes de oferecer horário\.$/, f);
   console.log('escrita-val2012 rodada 4 (R113) ok');
 }
