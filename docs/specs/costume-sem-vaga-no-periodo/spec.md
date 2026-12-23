@@ -48,7 +48,7 @@ Nenhuma chamada a mais à Graces nem ao modelo; o `bvPrompt` não muda. As barre
 
 ## Chave
 
-`graces.costume_depois`: ligada no TESTE (`integracao.json`), desligada em PROD (`producao.json`). Desligada, o passo é o de antes.
+`graces.costume_depois`: ligada no TESTE (`integracao.json`) e em PROD (`producao.json`, pelo owner em 23/12, depois da medição). Desligada, o passo é o de antes.
 
 ## Testes
 

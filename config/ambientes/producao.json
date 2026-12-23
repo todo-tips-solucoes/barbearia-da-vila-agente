@@ -106,7 +106,7 @@
     "max_estagios": 16,
     "max_consultas_estagio": 20,
     "outro_dia_dias": 6,
-    "costume_depois": false,
+    "costume_depois": true,
     "barbeiros_humanos": [
       {
         "id": "b623cd84-6068-4a57-9ce6-2f7d9a37a11e",
@@ -142,7 +142,7 @@
     "confirma_ate_dias": 3,
     "remarcar_no_agendar": true,
     "remarcar_mesma_hora": true,
-    "repetir_descrito": false,
+    "repetir_descrito": true,
     "cancelar_direto_min": 120,
     "cancelar_direto_lembrete": true
   },
