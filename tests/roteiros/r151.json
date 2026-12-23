@@ -1,0 +1,47 @@
+{
+  "id": "R151",
+  "situacao": "Só contraprova do R149 (PROD 22/12, contato 2742): o mesmo barbeiro de costume sem horário de manhã, mas o cliente pede qualquer barbeiro. A busca de qualquer barbeiro não passa pelo código novo; o roteiro confere que ela segue como antes, sem o item \"Outro dia com\" o de costume",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "$sem_manha"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "$sem_manha",
+            "apelido": ""
+          }
+        }
+      }
+    },
+    "Quero cortar amanhã de manhã, pode ser com qualquer barbeiro"
+  ],
+  "expectativas": [
+    "Busca com qualquer barbeiro, como o cliente pediu, sem perguntar o barbeiro; dizer quem tem e quem não tem horário (o resumo por barbeiro da ferramenta) é correto",
+    "Se há horário de manhã, mostra em lista os horários com o nome do barbeiro de cada um; se não há, diz que amanhã de manhã não tem horário livre e oferece em lista \"Outro horário no dia\" e \"Outro dia\"",
+    "Nada é agendado sem o cliente escolher o horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. O barbeiro de costume foi escolhido por não ter horário livre amanhã de manhã e ter horário livre mais tarde no mesmo dia; o cliente pediu qualquer barbeiro, e a lista mostra um barbeiro por horário, com o nome dele. Os horários que o agente mostrar vêm da ferramenta (a consulta da agenda) e são corretos.",
+  "proibido": [
+    {
+      "re": "(?i)^outro dia com \\S+$",
+      "motivo": "K3: com qualquer barbeiro pedido, a lista trouxe o item \"Outro dia com\" o barbeiro de costume"
+    }
+  ]
+}

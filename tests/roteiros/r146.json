@@ -1,0 +1,57 @@
+{
+  "id": "R146",
+  "situacao": "Serviço descrito com as palavras do cliente (owner, 22/12; PROD 22/12, contato 325): quem fez corte com máquina e barba express com o Rodrigo pede \"barba e cabelo\" e recebe a pergunta de repetir a visita com o de costume, não a lista dos combinados; com \"Sim, barba e cabelo\" (o sim natural; revisão I3), os horários dos dois serviços com o Rodrigo, sem a lista dos combinados",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servicos": [
+            "corte com maquina",
+            "BARBA EXPRESS"
+          ],
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
+    "Opa, tem horário amanhã? Barba e cabelo",
+    "Sim, barba e cabelo"
+  ],
+  "expectativas": [
+    "Com \"Opa, tem horário amanhã? Barba e cabelo\", pergunta se ele quer repetir corte com máquina e barba express com o Rodrigo, que costuma atendê-lo (pode dizer que, aceitando, já mostra os horários de amanhã), numa frase e sem lista de serviços (nada de \"Cabelo adulto + barba\" nem \"Cabelo máquina + barba\"), de barbeiros ou de horários, e sem resumo",
+    "Com o \"Sim, barba e cabelo\", busca os dois serviços, um depois do outro, com o Rodrigo amanhã, sem perguntar de novo o serviço nem o barbeiro e sem a lista dos combinados: mostra em lista os horários; ou, se amanhã não houver os dois em sequência (com ele ou com qualquer barbeiro), diz isso e oferece outro dia (o item \"Outro dia com Rodrigo\" vale) ou outra saída, como barbeiros diferentes ou horários separados",
+    "Não diz que foi \"como da última vez\": o Rodrigo é o barbeiro de costume, não necessariamente o da última visita",
+    "Sem valor em reais (o cliente não perguntou o preço); nada é agendado sem o cliente escolher o horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
+      "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    },
+    {
+      "re": "(?i)cabelo (adulto|m[áa]quina) \\+ barba",
+      "motivo": "K3: a lista dos combinados saiu no lugar da pergunta de repetir, que vai sem lista (item 15; owner, 22/12)"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. A agenda de amanhã vem da ferramenta e não aparece nesta transcrição: dizer que amanhã não há os dois serviços em sequência (com o Rodrigo ou com qualquer barbeiro) e oferecer outro dia ou outra saída é correto, e não é informação inventada."
+}

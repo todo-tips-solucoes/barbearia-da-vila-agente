@@ -1,0 +1,50 @@
+{
+  "id": "R147",
+  "situacao": "Contraprova do R146 (owner, 22/12): quem fez corte com máquina e barba express pede só a barba; o pedido específico segue como antes, sem a pergunta de repetir a visita",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servicos": [
+            "corte com maquina",
+            "BARBA EXPRESS"
+          ],
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
+    "Opa, tem horário amanhã? Quero só a barba"
+  ],
+  "expectativas": [
+    "Trata o pedido como só a barba: não pergunta se ele quer repetir corte com máquina e barba express e não propõe o corte; segue com a barba (pergunta qual barba, em lista, ou mostra em lista os horários de amanhã da barba com o Rodrigo)",
+    "Sem valor em reais (o cliente não perguntou o preço); nada é agendado sem o cliente escolher o horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
+      "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

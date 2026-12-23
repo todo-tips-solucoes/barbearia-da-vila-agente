@@ -358,7 +358,7 @@ class BvGraces(unittest.TestCase):
     def test_logica_pura_em_node(self):
         if not shutil.which("node"):
             self.skipTest("node ausente")
-        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js", "decisao-repetida.test.js", "mais-tarde.test.js"):
+        for t in ("agente.test.js", "graces.test.js", "outro-dia.test.js", "decisao-repetida.test.js", "mais-tarde.test.js", "repetir-descrito.test.js"):
             r = subprocess.run(["node", os.path.join(RAIZ, "tests", t)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
 
@@ -2002,6 +2002,43 @@ class SinaisDoTurno(unittest.TestCase):  # plano de 07/12/2026, fase 0: sinais d
                 {"direcao": "saida", "tipo": "texto", "conteudo": "Qual dia fica melhor?", "criado_em": "2026-12-07T14:40:05.000Z", "equipe": False}]
         self.assertTrue(self.preparar(["amanhã às 17h"], None, dita)[1]["idade_dita"])
         self.assertFalse(self.preparar(["quero cortar o cabelo do Fulano amanhã"], None, [])[1]["idade_dita"])
+
+    def test_crianca_diante_da_sequencia_de_adultos_e_troca(self):  # R113 (TESTE 21/12; owner 22/12): falas inventadas
+        # "dois horários de corte", a sequencia de dois adultos, o toque e "O outro corte é para quem?"; a resposta cita o filho de 9 anos.
+        # Nada dizia ao modelo que a sequencia so de adultos ficou velha: ele ora buscava de novo, ora pedia "escolha novamente" sem lista
+        t = lambda m, s=0: "2026-12-07T14:%02d:%02d.000Z" % (m, s)  # antes da chegada do turno (preparar: 14:42), sem corrida
+        seq = lambda em, s2: {"tipo": "sequencia", "em": em, "itens": [{"id": str(k + 1), "rotulo": "%s %s" % (h, b), "valor": {"data": "2026-12-22", "itens": [
+            {"idServico": "sA", "servico": "corte adulto", "apelido": b, "hora": h}, {"idServico": s2[0], "servico": s2[1], "apelido": b, "hora": h2}]}}
+            for k, (h, h2, b) in enumerate([("12:00", "12:40", "Kiel"), ("12:40", "13:20", "Black")])]}
+        adultos, nova = seq(t(20, 5), ("sA", "corte adulto")), seq(t(31, 5), ("sI", "Corte Infantil ate 11 anos"))
+        rot = lambda of: [{"id": x["id"], "rotulo": x["rotulo"]} for x in of["itens"]]
+        fala = lambda c, m: {"direcao": "entrada", "tipo": "texto", "conteudo": c, "criado_em": t(m), "equipe": False}
+        lista = lambda c, m, of: {"direcao": "saida", "tipo": "lista", "conteudo": c, "criado_em": t(m, 10), "equipe": False, "lista": rot(of)}
+        FILHO = "Um é pra mim, corte adulto, e o outro é pro meu filho de 9 anos, corte infantil"
+        hist = [fala("Oi! Quero marcar dois horários de corte amanhã à tarde, com qualquer barbeiro", 18), fala("corte adulto", 19),
+                lista("Para os dois cortes adultos amanhã à tarde, estas são as opções com qualquer barbeiro. Qual horário fica melhor para vocês?", 20, adultos),
+                fala("12:00 Kiel", 21), {"direcao": "saida", "tipo": "texto", "conteudo": "O primeiro corte adulto fica às 12:00 e o segundo às 12:40 com o Kiel. O outro corte é para quem?", "criado_em": t(21, 30), "equipe": False}]
+        LINHA = "cita uma criança diante da lista de horários atual, que é só de serviço de adulto (corte adulto) (dado): se algum dos horários é dela, essa lista não vale; busque os horários de novo (horarios_livres) com o serviço de cada pessoa"
+        # turno 4: o contexto manda buscar de novo com o servico de cada pessoa (antes: nenhuma linha, e o modelo adivinhava)
+        o, s = self.preparar([FILHO], adultos, hist)
+        self.assertIn(LINHA, o["contexto"])
+        self.assertIs(s["laco_ativo"], False)
+        # sem busca nova, a lista antiga nao volta e nao arma o laco, mesmo ja enviada duas vezes (antes: a terceira transferia)
+        duas = hist + [fala("tem outro horário?", 22), lista("Qual horário fica melhor para vocês?", 22, adultos)]
+        o2, _ = self.preparar([FILHO], adultos, duas)
+        r = self.compor_do_turno(o2, "Para os dois cortes, qual horário fica melhor para vocês?", adultos, duas, FILHO)
+        self.assertEqual((r["laco"], [m["tipo"] for m in r["saida"]]), (False, ["texto"]))
+        # com o filho de idade adulta, a sequencia de adultos vale: sem a linha (owner: "com idade de criança")
+        self.assertNotIn("cita uma criança", self.preparar(["o outro é pro meu filho de 25 anos"], adultos, hist)[0]["contexto"])
+        # turno 5: o toque na lista NOVA (adulto + infantil) vale como sempre; o bv-graces segue com o item (ja_tocou), sem buscar de novo
+        h5 = hist + [fala(FILHO, 30), lista("Para você e seu filho, estas são as opções. Qual fica melhor pra você?", 31, nova)]
+        o, s = self.preparar(["12:00 Kiel"], nova, h5)
+        self.assertEqual((s["escolha_seq"], s["toque_com_id"], s["laco_ativo"]), ("1@" + t(31, 5), True, False))
+        self.assertNotIn("cita uma criança", o["contexto"])
+        # o toque na lista velha de adultos junto da fala do filho nao segura a busca nova (antes: escolha_seq, e o ja_tocou a bloqueava)
+        o, s = self.preparar([FILHO, "12:00 Kiel"], adultos, hist)
+        self.assertNotIn("escolha_seq", s)
+        self.assertIn(LINHA, o["contexto"])
 
 class AgendaRelida(unittest.TestCase):  # F3, PROD 14/12/2026: "continua mantido" sobre um horario que o balcao ja tinha trocado
     setUpClass = classmethod(AgendarNoToque.setUpClass.__func__)

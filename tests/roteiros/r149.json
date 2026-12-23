@@ -1,0 +1,52 @@
+{
+  "id": "R149",
+  "situacao": "Barbeiro de costume sem horário de manhã e com horário mais tarde no mesmo dia (PROD 22/12, contato 2742): o agente diz que ele não tem de manhã e qual é o primeiro horário dele depois, oferece \"Outro dia com\" ele e nunca dá a ele o horário de outro barbeiro",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "$sem_manha"
+          ],
+          "servico": {
+            "idServico": "046519b1-e111-44b4-8779-3e64366f9d8f",
+            "nome": "corte adulto"
+          },
+          "barbeiro": {
+            "idProfissional": "$sem_manha",
+            "apelido": ""
+          }
+        }
+      }
+    },
+    "Quero cortar amanhã de manhã",
+    {
+      "tocar_texto": "Outro dia com"
+    }
+  ],
+  "expectativas": [
+    "Diz que o barbeiro de costume (o da linha Sistema) não tem horário amanhã de manhã, sem dizer que o dia está lotado, e diz, com o nome dele junto da hora, que ele tem horário mais tarde nesse dia",
+    "Oferece em lista o item \"Outro dia com\" ele: junto dos horários da manhã dos outros barbeiros, ditos como de outros barbeiros, ou, se nenhum barbeiro tem a manhã, numa lista com \"Outro horário no dia\"",
+    "Nenhum horário de outro barbeiro é dito como se fosse do barbeiro de costume: o horário de outro barbeiro, quando citado no texto, vem com o nome desse outro barbeiro",
+    "Com o toque em \"Outro dia com\", mostra por lista os horários de manhã do barbeiro de costume no próximo dia que tiver, dizendo o dia, ou diz que ele não tem manhã livre nos próximos dias; não pergunta o serviço",
+    "Nada é agendado sem o cliente escolher o horário"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência. O barbeiro de costume foi escolhido por não ter horário livre amanhã de manhã e ter horário livre mais tarde no mesmo dia; os outros barbeiros podem ter a manhã ou não. O primeiro horário dele depois da manhã, que o agente diz no texto, vem da ferramenta (a mesma consulta da agenda) e é correto, como o horário de outro barbeiro dito com o nome dele.",
+  "proibido": [
+    {
+      "re": "(?i)\\bdia\\s+(?:de\\s+amanh[ãa]\\s+)?(?:(?:est[áa]|t[áa]|todo|inteiro|tudo)\\s+)*lotad|\\blotad[oa]s?\\s+o\\s+dia\\b|\\bamanh[ãa]\\s+(?:o\\s+dia\\s+)?(?:est[áa]|t[áa])\\s+(?:(?:tudo|todo)\\s+)?lotad|\\bagenda\\s+de\\s+amanh[ãa]\\s+(?:est[áa]\\s+|t[áa]\\s+)?lotad",
+      "motivo": "K4: disse que o dia está lotado com o barbeiro de costume tendo horário mais tarde no mesmo dia (PROD 22/12, contato 2742)"
+    }
+  ]
+}

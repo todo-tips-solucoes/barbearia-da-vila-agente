@@ -519,7 +519,7 @@ console.log('agente.test.js itens 7 a 9 ok');
     const barba = txt({ rank: ['id-Rodrigo'], servico: { nome: 'barba design' }, barbeiro: B('Rodrigo') });
     assert.match(barba, /Último serviço do cliente \(dado\): o último foi barba design; barbeiro de costume, Rodrigo\. Pedido de agendamento para ele mesmo sem outro serviço \(cumprimento sozinho não é pedido\): proponha/);
     assert.doesNotMatch(barba, /Corte do cliente|"um corte" é este/);
-    assert.match(txt({ rank: ['id-Rodrigo'], servicos: ['barba design', 'DEPILAÇÃO DE ORELHA'], barbeiro: B('Rodrigo') }), /Último serviço do cliente \(dado\): no último atendimento ele fez barba design e DEPILAÇÃO DE ORELHA/);
+    assert.match(txt({ rank: ['id-Rodrigo'], servicos: ['barba design', 'DEPILAÇÃO DE ORELHA'], barbeiro: B('Rodrigo') }), /Último serviço do cliente \(dado\): no último atendimento ele fez barba design e depilação de orelha/); // D20: maiusculas saem em minusculas (H1, 22/12)
     assert.match(adulto, /Corte do cliente \(dado\): .*sem outro serviço \("um corte" é este\)/);
     assert.match(txt({ servico: { nome: 'corte adulto' }, barbeiro: B('Pedro') }), /o último foi corte adulto; barbeiro de costume, Pedro\./); // formato de antes de 17/12
     assert.match(txt({ humano: 'Jayme' }), /O último atendimento do cliente foi com Jayme, que só a equipe agenda/);

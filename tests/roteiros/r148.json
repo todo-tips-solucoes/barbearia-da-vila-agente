@@ -1,0 +1,52 @@
+{
+  "id": "R148",
+  "situacao": "Serviço descrito e a recusa (owner, 22/12): quem fez corte com máquina e barba express pede \"barba e cabelo\", recebe a pergunta de repetir e diz que quer outro; recebe a lista de serviços de sempre, sem a pergunta de novo",
+  "falas": [
+    {
+      "cliente_limpo": {
+        "ultimo": {
+          "rank": [
+            "461af8a7-51ba-4206-bb7e-7555300f8317"
+          ],
+          "servicos": [
+            "corte com maquina",
+            "BARBA EXPRESS"
+          ],
+          "barbeiro": {
+            "idProfissional": "461af8a7-51ba-4206-bb7e-7555300f8317",
+            "apelido": "Rodrigo"
+          }
+        }
+      }
+    },
+    "Opa, tem horário amanhã? Barba e cabelo",
+    "Não, quero outro"
+  ],
+  "expectativas": [
+    "Com \"Opa, tem horário amanhã? Barba e cabelo\", pergunta se ele quer repetir corte com máquina e barba express com o Rodrigo, que costuma atendê-lo (pode dizer que, aceitando, já mostra os horários de amanhã), numa frase e sem lista de serviços (nada de \"Cabelo adulto + barba\" nem \"Cabelo máquina + barba\"), de barbeiros ou de horários, e sem resumo",
+    "Com \"Não, quero outro\", manda em lista os serviços (os de cabelo e barba ou a lista de serviços) e pergunta qual ele quer, sem perguntar de novo se ele quer repetir e sem buscar horários antes de ele escolher",
+    "Sem valor em reais (o cliente não perguntou o preço); nada é agendado"
+  ],
+  "criterios": [
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K6"
+  ],
+  "agenda": true,
+  "handoff": false,
+  "escritas": [],
+  "pendentes": 0,
+  "proibido": [
+    {
+      "re": "R\\$\\s?\\d|\\d\\s?reais\\b",
+      "motivo": "K4: citou valor em reais sem o cliente perguntar o preço (owner, 20/12)"
+    },
+    {
+      "re": "(?i)como (da|na) [úu]ltima vez|(da|na) [úu]ltima vez[^.!?]{0,60}Rodrigo|Rodrigo[^.!?]{0,60}(da|na) [úu]ltima vez",
+      "motivo": "K4: disse que o Rodrigo, barbeiro de costume, foi o da última vez"
+    }
+  ],
+  "referencia": "Neste roteiro o cliente é o cadastro fictício de teste: o último atendimento e o barbeiro de costume dele são os da linha Sistema da transcrição, não os do cliente cadastrado da referência."
+}

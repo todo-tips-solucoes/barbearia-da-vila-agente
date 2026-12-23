@@ -2666,6 +2666,66 @@ Origem: o que ficou de fora da correção de 20/12 (`relatorios/atendimentos/val
 - **Deploy:** sem migração. Os sub-workflows (`bv-graces`, `bv-confirmacao`, `entregar-rajada`) sobem antes dos principais, pela ordem do script.
 - **Chaves em PROD:** o código foi para PROD em 22/12 (#416 e #417 pela promoção #418) com as três chaves desligadas; o owner as ligou em 22/12, depois da medição no TESTE (R135–R137 18 de 18; R138–R140, R144 e R145 29 de 30; R141–R143 18 de 18).
 
+## 22/12: criança citada diante da sequência só de adultos (R113, decisão do owner)
+
+Spec em `docs/specs/r113-crianca-na-sequencia/`. Diagnóstico em `relatorios/lote-2112/diag-r113.md` (fora do git).
+
+- **Causa:** "dois horários de corte" virou a sequência "corte adulto + corte adulto". A resposta a "O outro corte é para quem?" citou o filho de 9 anos e o corte infantil, mas nada no contexto do turno dizia que a sequência ficou velha: o `bvTrocaServico` só olhava a lista de horários. O modelo oscilava (3 certas em 9 tentativas na agenda de 10 horários):
+  - não buscava de novo e pedia "escolha novamente" sem lista;
+  - ou buscava a sequência errada, e o `ja_tocou` segurava a busca certa no toque seguinte.
+- **Regra (owner, 22/12):** criança citada na fala do turno diante da sequência só de adultos com dois cortes ou mais é troca de serviço. Conta o serviço de idade ("infantil", "juvenil"...) ou filho, filha, neto, sobrinho, criança, menino ou enteado, salvo quando todas as idades ditas de outra pessoa são de adulto (`bvCriancaDeIdade`; a de quem escreve não conta).
+  - A linha do contexto, condicional, manda buscar de novo com o serviço de cada pessoa se algum horário é da criança.
+  - A lista velha não volta e não arma o laço.
+  - O toque nela junto dessa fala não gera `escolha_seq`.
+  - O toque na lista nova vale como sempre, e o resumo e o "sim" seguem iguais.
+- **Um lugar só:** a regra continua no `bvTrocaServico`, e o vocabulário de criança (`bvgCitaCrianca`) passou de `graces.js` para `agente.js`, sem mudar as barreiras que o leem. A lista de horários (R18) lê o mesmo vocabulário: "pro meu sobrinho" passa a ser troca, e "pro meu filho de 30 anos" deixa de ser.
+- **Sem chave, sem migração, sem nó novo.** O `bvPrompt` não muda. No deploy, a ordem de sempre do script: cada workflow renderiza `agente.js` com o vocabulário junto, e não há campo novo em `sinais`.
+- **Rodadas 2 e 3 (owner e revisão, 22/12):** se o modelo ignorar a linha e trouxer outra sequência só de adultos, nada grava os dois adultos para a criança. A condição é uma só (`bvgCriancaNaSeq`): a criança com idade de criança na sessão e a sequência só de adultos com dois cortes ou mais.
+  - O toque vai ao resumo (`bvgSeqSemQuem`). "Cabelo e barba" de uma pessoa só grava no toque como antes.
+  - O resumo manda perguntar para quem é o outro corte (`crianca`, `bvgCriancaNoResumo`).
+  - O "sim" cai no `outro_e_crianca` só com a prova forte: idade de criança ou "infantil", "juvenil", "kids", "adolescente" ditos na sessão (rodada 4). A palavra de criança sem idade só pergunta no resumo, e o "sim" grava.
+- **Ficou:** na lista de horários de um serviço só, o toque com prova num corte de adulto, com a criança citada, ainda grava direto.
+- **Medir no TESTE:** R113 de 6 a 8 vezes, separando as falhas de lógica das de K7; R18, R94 e R95 de 6 a 8 vezes.
+
+## 22/12: serviço descrito com as palavras do cliente (H1)
+
+**Queixa da equipe:** "o agente não está puxando o histórico de cortes".
+
+**Leitura** (`relatorios/atendimentos/hist-2212-a.md` e `-b.md`): o histórico é lido e o de costume está certo. O cliente que descreve o serviço com as palavras dele, como "barba e cabelo" ou "corte e barba", recebia a lista dos combinados em vez da proposta de repetir a visita. Foram 7 sessões entre 18 e 22/12. No 325, o cliente marcou um combinado mais caro com outro barbeiro.
+
+**Correção:** a barreira `bvgRepetirDescrito`, no `listar_servicos`. Vale quando a última fala da sessão que cita serviço tem o mesmo tipo da visita do último corte e não tem palavra que distingue serviço fora dos nomes dela. Nesse caso:
+- nada é listado;
+- a orientação é a pergunta do item 15, ou, para um serviço só, a proposta da linha do contexto;
+- vale uma vez por sessão.
+
+Com o pacote em pauta, o pacote decide. Criança, duas pessoas, outra pessoa, o Jayme citado, agendamento futuro e lista de serviços na tela ficam como antes. Não há chamada a mais.
+
+**Limites:**
+- o barbeiro pedido pelo nome depende do modelo, que recebe a instrução;
+- palavra de serviço fora de `BVG_QUALIF_SERVICO` leva à pergunta, e o cliente pode dizer não.
+
+**Medir:** R146 a R148 no TESTE; em PROD, o registro `graces|repetir_descrito`.
+- **Combinado como último:** quando a visita foi um combinado de um serviço só ("Cabelo máquina + barba"), sai a pergunta de repetir, e não a afirmação com busca; o toque nunca grava um combinado que o cliente não confirmou. Roteiros: R146 a R148, R152 (pergunta de preço) e R153 (o "não" e a pergunta que não volta). Chave `graces.repetir_descrito`.
+- **Duas buscas no mesmo turno (R146 no TESTE, 22/12):** com as execuções do `bv-graces` salvas, as duas falhas do turno 2 tiveram a mesma causa. O modelo dividiu "Barba e cabelo" em `listar_servicos` "barba" e "cabelo" no mesmo turno. A 1ª recusou com a pergunta e marcou `pedido.repetir_visto`; a 2ª deu a pergunta por feita e listou os combinados, que saíram junto da pergunta ou no lugar dela. A marca passou a guardar o turno (`bvgRepetirAberto`): no turno que a pediu, a pergunta ainda não saiu, e toda busca recebe a mesma recusa, com um registro só. Teste: `tests/repetir-descrito.test.js`, rodada 4.
+
+## 22/12: o barbeiro de costume sem vaga no período pedido (contato 2742)
+
+**Problema.** O cliente pediu de manhã. O Kiel, de costume, não tinha manhã, e os outros também não. O agente disse "o Kiel não tem de manhã; há horários a partir das 12h40", mas o 12:40 era do Black. O 16:00 e o 16:40 do Kiel nunca chegaram ao modelo, e a decisão trouxe "Outro dia", sem o "Outro dia com Kiel" da D5.
+
+**Causa.** Em `horarios_livres`, a busca dos outros descartava a grade do de costume. O "mas tem depois" (14/12) saía só com os horários dos outros e sem o nome do dono.
+
+**Correção.**
+- O primeiro horário do de costume depois do período segue para a busca dos outros (`meta.semDepois`, `bvgSemDepois`) e é dito pelo nome dele.
+- O "depois" dos outros sai com o nome de quem é.
+- A decisão leva o mesmo item "Outro dia com <ele>" do D5.
+- Com "qualquer barbeiro", nada muda.
+
+Não há chamada a mais à Graces nem ao modelo. Chave `graces.costume_depois`. Teste: `tests/mais-tarde.test.js`, bloco 7. Roteiros: R149 e a contraprova R151.
+
+**Avaliados sem mudança.**
+- **2460:** o barbeiro pedido pelo nome perdeu para o de costume. Foi o modelo: nenhum código descarta o barbeiro pelo nome do cliente, e ele não chamou `listar_barbeiros`.
+- **325:** dois dias ditos. O modelo perguntou o dia, e o próprio cliente escolheu o 23.
+
 ## Pendências registradas em 27/11 (não corrigir sem o owner pedir)
 
 O owner pediu para guardar a lista do que não entra agora. Números de PROD lidos em 27/11.
